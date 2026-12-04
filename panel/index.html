@@ -4,7 +4,953 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Golden Gate (macOS 27)</title>
-  <link rel="stylesheet" href="./styles.css">
+  <style id="gg-inline-styles">
+/* Reims Golden Gate Sandbox Panel — macOS Tahoe aesthetic matching Reims-Go */
+
+:root {
+  color-scheme: light;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+  --surface-0: #ffffff;
+  --surface-1: #f5f6f8;
+  --surface-input: #ffffff;
+  --surface-hover: rgba(15, 23, 42, 0.048);
+  --surface-active: rgba(15, 23, 42, 0.085);
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06);
+
+  --text: #1d1d1f;
+  --text-2: #424247;
+  --text-3: #6e6e73;
+
+  --accent: #007aff;
+  --accent-hover: #006be6;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(0, 122, 255, 0.11);
+  --accent-soft-text: #0066d6;
+  --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.28);
+
+  --ok-soft: rgba(40, 205, 65, 0.13);
+  --ok-border: rgba(40, 205, 65, 0.28);
+  --ok-text: #188c2c;
+
+  --warn-soft: rgba(255, 159, 10, 0.12);
+  --warn-border: rgba(255, 159, 10, 0.30);
+  --warn-text: #a86200;
+
+  --danger: #ff3b30;
+  --danger-soft: rgba(255, 59, 48, 0.10);
+  --danger-border: rgba(255, 59, 48, 0.28);
+  --danger-text: #d70015;
+
+  --info-soft: rgba(0, 122, 255, 0.09);
+  --info-border: rgba(0, 122, 255, 0.24);
+  --seg-thumb: #ffffff;
+
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #1b1c20;
+  --surface-1: rgba(255, 255, 255, 0.048);
+  --surface-input: rgba(0, 0, 0, 0.28);
+  --surface-hover: rgba(255, 255, 255, 0.075);
+  --surface-active: rgba(255, 255, 255, 0.12);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.22);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.32);
+
+  --text: #f5f5f7;
+  --text-2: #c2c2ca;
+  --text-3: #92929c;
+
+  --accent: #0a84ff;
+  --accent-hover: #2492ff;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(10, 132, 255, 0.20);
+  --accent-soft-text: #64b0ff;
+  --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.42);
+
+  --ok-soft: rgba(48, 209, 88, 0.16);
+  --ok-border: rgba(48, 209, 88, 0.32);
+  --ok-text: #30d158;
+
+  --warn-soft: rgba(255, 214, 10, 0.14);
+  --warn-border: rgba(255, 214, 10, 0.30);
+  --warn-text: #ffd60a;
+
+  --danger: #ff453a;
+  --danger-soft: rgba(255, 69, 58, 0.15);
+  --danger-border: rgba(255, 69, 58, 0.34);
+  --danger-text: #ff8b83;
+
+  --info-soft: rgba(10, 132, 255, 0.16);
+  --info-border: rgba(10, 132, 255, 0.34);
+  --seg-thumb: #3c3e47;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-0);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+.gg-shell {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 16px 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gg-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gg-hstack {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Header */
+.gg-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gg-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.gg-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* Badges */
+.gg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.gg-badge-ok {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.gg-badge-warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.gg-badge-danger {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.gg-badge-accent {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+/* Notices */
+.gg-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+}
+
+.gg-notice-warn {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.gg-notice-warn .gg-notice-icon {
+  color: var(--warn-text);
+}
+
+.gg-notice-error {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+.gg-notice-error .gg-notice-icon {
+  color: var(--danger-text);
+}
+
+.gg-notice-ok {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+}
+
+.gg-notice-ok .gg-notice-icon {
+  color: var(--ok-text);
+}
+
+.gg-notice-info {
+  background: var(--info-soft);
+  border-color: var(--info-border);
+}
+
+.gg-notice-info .gg-notice-icon {
+  color: var(--accent-soft-text);
+}
+
+.gg-notice-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.gg-notice-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.gg-notice-title {
+  font-size: 13px;
+  font-weight: 580;
+  color: var(--text);
+}
+
+.gg-notice-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+/* Cards & Setting Rows */
+.gg-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.gg-card-head {
+  padding: 9px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-card-sub-note {
+  padding: 7px 14px;
+  font-size: 11.5px;
+  color: var(--warn-text);
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-locked-vm-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-kv-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.gg-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-kv-row:last-child {
+  border-bottom: none;
+}
+
+.gg-kv-label {
+  font-size: 12.5px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.gg-kv-val {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.gg-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.gg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-row:last-child {
+  border-bottom: none;
+}
+
+.gg-row.is-disabled {
+  opacity: 0.56;
+}
+
+.gg-row-block {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.gg-row-notice {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-row-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.gg-row-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text);
+}
+
+.gg-row-desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  word-break: break-word;
+}
+
+.gg-row-ctrl {
+  flex-shrink: 0;
+}
+
+.gg-row-block-ctrl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gg-field-error {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 520;
+  color: var(--danger-text);
+}
+
+.gg-warn-text {
+  color: var(--warn-text);
+}
+
+.gg-path-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-input-path {
+  flex: 1;
+  min-width: 180px;
+  font-size: 12px;
+}
+
+/* Segmented Tabs */
+.gg-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+
+.gg-seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 540;
+  padding: 6px 12px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease, box-shadow 130ms ease;
+}
+
+.gg-seg-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.gg-seg-btn.is-active {
+  background: var(--seg-thumb);
+  color: var(--text);
+  box-shadow: var(--shadow-btn);
+}
+
+.gg-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Form Controls */
+.gg-input, .gg-select {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  padding: 5px 9px;
+  height: 30px;
+  outline: none;
+  transition: border-color 130ms ease, box-shadow 130ms ease;
+}
+
+.gg-input:focus, .gg-select:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.gg-input:disabled, .gg-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gg-input-name {
+  width: 220px;
+}
+
+.gg-input-num {
+  width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-select {
+  min-width: 190px;
+  max-width: 280px;
+}
+
+.gg-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gg-num-unit {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.gg-range {
+  width: 116px;
+  accent-color: var(--accent);
+}
+
+/* Pill presets */
+.gg-pill-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gg-pill {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-input);
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 520;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.gg-pill:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.gg-pill.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-soft-text);
+}
+
+.gg-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Buttons */
+.gg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-input);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 540;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--shadow-btn);
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.gg-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.gg-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.gg-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.gg-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.gg-btn-ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.gg-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.gg-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.gg-btn-danger-ghost {
+  background: transparent;
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+  box-shadow: none;
+}
+
+.gg-btn-danger-ghost:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.gg-btn-lg {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.gg-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+/* Switch */
+.gg-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.gg-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.gg-switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 140ms ease;
+}
+
+.gg-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 140ms ease;
+}
+
+.gg-switch input:checked + .gg-switch-track {
+  background: var(--accent);
+}
+
+.gg-switch input:checked + .gg-switch-track::after {
+  transform: translateX(16px);
+}
+
+.gg-switch input:focus-visible + .gg-switch-track {
+  box-shadow: var(--focus-ring);
+}
+
+.gg-switch input:disabled + .gg-switch-track {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Advanced Collapsible */
+.gg-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gg-advanced-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  padding: 2px 4px;
+}
+
+.gg-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gg-chevron {
+  width: 14px;
+  height: 14px;
+  transition: transform 150ms ease;
+}
+
+.gg-advanced[open] .gg-chevron {
+  transform: rotate(90deg);
+}
+
+/* Progress Card & 5-Step Stepper */
+.gg-op-card {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gg-op-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gg-op-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gg-op-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.gg-op-sub {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 1px;
+}
+
+.gg-op-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.gg-op-percent {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-soft-text);
+}
+
+.gg-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.gg-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
+.gg-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.gg-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.gg-step-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.gg-step.is-done {
+  color: var(--ok-text);
+  border-color: var(--ok-border);
+  background: var(--ok-soft);
+}
+
+.gg-step.is-done .gg-step-dot {
+  background: var(--ok-text);
+}
+
+.gg-step.is-active {
+  color: var(--accent-soft-text);
+  border-color: var(--info-border);
+  background: var(--info-soft);
+  font-weight: 600;
+}
+
+.gg-step.is-active .gg-step-dot {
+  background: var(--accent);
+}
+
+.gg-op-keepalive {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--accent-soft-text);
+  font-size: 11.5px;
+}
+
+/* Result & Details */
+.gg-result-paths {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.gg-result-line {
+  word-break: break-all;
+}
+
+.gg-details {
+  margin-top: 6px;
+}
+
+.gg-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.gg-pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 11px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.gg-mono {
+  font-family: var(--font-mono);
+}
+
+.gg-mono-sm {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+/* Footer */
+.gg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.gg-footer-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* Spinner */
+.gg-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  flex-shrink: 0;
+  animation: gg-spin 750ms linear infinite;
+}
+
+@keyframes gg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 600px) {
+  .gg-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .gg-row-ctrl {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .gg-input-name, .gg-select {
+    width: 100%;
+    max-width: none;
+  }
+  .gg-stepper {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+</style>
 </head>
 <body>
   <div id="app" class="gg-shell">
@@ -630,6 +1576,2150 @@
     </form>
   </div>
 
-  <script src="./app.js"></script>
+  <script id="gg-inline-app">
+'use strict';
+
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  }
+  if (root && typeof root === 'object') {
+    root.GoldenGatePanel = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  const VM_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+  const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+  const SSH_USER_RE = /^[A-Za-z0-9._-]+$/;
+  const STEP_ORDER = ['download', 'prepare', 'assemble', 'upload', 'complete'];
+
+  const FILE_FILTERS = {
+    ipsw: 'IPSW (*.ipsw)|*.ipsw|All Files (*.*)|*.*',
+    kdk: 'KDK Disk Image (*.dmg)|*.dmg|All Files (*.*)|*.*',
+    manifest: 'JSON (*.json)|*.json|All Files (*.*)|*.*',
+    sig: 'Signature (*.sig)|*.sig|All Files (*.*)|*.*',
+    disk: 'Disk Images (*.qcow2;*.img;*.vmdk;*.raw)|*.qcow2;*.img;*.vmdk;*.raw|All Files (*.*)|*.*',
+    openCore: 'OpenCore Images (*.qcow2;*.img;*.raw)|*.qcow2;*.img;*.raw|All Files (*.*)|*.*',
+  };
+
+  const MESSAGES = {
+    'zh-CN': {
+      title: 'Golden Gate (macOS 27)',
+      experimentalTag: '实验性',
+      subtitle: 'macOS {version} ({build}) · 通过停机供体构建或导入已有磁盘',
+      refresh: '刷新状态',
+      retry: '重试',
+      clear: '清除',
+      useDefault: '恢复默认',
+      browse: '浏览',
+      notSelected: '未选择',
+      pathPlaceholderFile: '输入本地文件路径或点击“浏览”',
+      pathPlaceholderDir: '输入本地目录路径或点击“浏览”',
+      riskTitle: '实验性 macOS 27 支持',
+      riskBody: 'Golden Gate 为实验性插件流程（目标 {version} / {build}）。构建阶段会启动已授权的停机供体 VM 完成镜像装配，请确保工作目录具备充足磁盘空间。',
+      statusLoading: '正在检测 Golden Gate 运行时环境…',
+      statusLoadFailed: '无法获取 Golden Gate 状态',
+      unavailableTitle: '当前运行时暂不支持 Golden Gate',
+      statusGroup: '环境与运行时状态',
+      statusRuntime: '运行时支持',
+      statusRuntimeReady: '已就绪 ({commit})',
+      statusRuntimeReadyShort: '已就绪',
+      statusRuntimeUnavailable: '不可用',
+      statusKexts: 'Reims GPU 驱动包',
+      statusKextsReady: '已就绪',
+      statusKextsMissing: '未就绪',
+      statusDonors: '已授权停机供体',
+      statusDonorsCount: '{n} 台可用',
+      statusDonorsNone: '无可用供体',
+      statusTargetSpec: '目标规格',
+      statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
+      lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
+      lockedVMsHint: '在主仓支持锁定保护前，请通过此处安全启动，可防止自定义 OpenCore 引导镜像被覆盖。',
+      launchSafely: '锁定启动',
+      launching: '正在启动…',
+      vmStateRunning: '运行中',
+      vmStateStopped: '已停机',
+      vmBuildTag: '构建 {build}',
+      launchSucceeded: '虚拟机 {name} 已通过锁定模式安全启动。',
+      launchFailed: '启动虚拟机 {name} 失败：{err}',
+      tabBuild: '从供体构建',
+      tabImport: '导入已有磁盘',
+      sectionBasics: '基本信息与目标目录',
+      fieldName: '虚拟机名称',
+      fieldNameHint: '1–64 个字母、数字、点、下划线或连字符，不能以句点结尾。',
+      errNameInvalid: '名称需为 1–64 个字母、数字、点、下划线或连字符，且不能以句点开头或结尾。',
+      errNameReserved: '不能使用 Windows 保留设备名（如 CON、PRN、AUX、NUL、COM1–9、LPT1–9）。',
+      errNameSameAsDonor: '目标虚拟机名称不能与所选供体虚拟机相同。',
+      fieldTargetDir: '目标目录',
+      fieldTargetDirDefault: '默认保存在 Reims 虚拟机目录中',
+      sectionBuildInputs: '供体与系统镜像',
+      donorEmptyTitle: '未找到已授权的停机供体虚拟机',
+      donorEmptyDesc: '请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。',
+      switchToImport: '切换导入磁盘',
+      fieldDonor: '供体虚拟机',
+      fieldDonorDesc: '用于离线装配 macOS 27 系统盘的停机供体（推荐供体版本 {donorBuild}）。',
+      fieldSSHUser: 'SSH 用户名（可选覆盖）',
+      fieldSSHUserDescDefault: '留空将使用供体已保存的默认 SSH 用户名。',
+      fieldSSHUserDescSaved: '留空将使用供体已保存用户名：{user}',
+      errSSHUserInvalid: 'SSH 用户名仅支持字母、数字、点、下划线或连字符。',
+      fieldDownloadIPSW: '自动下载 macOS 27 IPSW',
+      fieldDownloadIPSWDesc: '开启后由构建流程自动下载并校验所需 IPSW，否则使用下方选择的本地 IPSW。',
+      fieldIPSW: '本地 IPSW 固件',
+      fieldIPSWDesc: '选择本地 macOS 27 Restore IPSW，或留空以使用已缓存文件。',
+      inspectIPSW: '检查 IPSW',
+      inspectingIPSW: '检查中…',
+      ipswValid: '受支持的 IPSW：macOS {version} ({build}) · {size}',
+      ipswInvalid: '不支持的 IPSW：macOS {version} ({build}) {reason}',
+      ipswError: '检查 IPSW 失败：{err}',
+      fieldKDK: '本地 Tahoe KDK',
+      fieldKDKDesc: '需本地提供 Tahoe {donorBuild} KDK（Kernel_Debug_Kit_26.7.3_build_25G342.dmg），或提前预置在插件缓存目录中；构建流程不会自动下载 KDK。',
+      sectionAdvanced: '高级选项（自定义 Release Manifest）',
+      fieldReleaseManifest: 'Release Manifest JSON',
+      fieldReleaseManifestDesc: '可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。',
+      fieldReleaseSig: 'Manifest 签名文件（.sig）',
+      fieldReleaseSigDesc: '使用自定义 Manifest 时默认需要配套签名文件。',
+      errReleaseSigRequired: '已选择自定义 Release Manifest，请提供签名文件或开启“允许未签名 Manifest”。',
+      fieldAllowUnsigned: '允许未签名 Manifest',
+      fieldAllowUnsignedDesc: '仅用于本地开发调试，跳过 Manifest 签名校验。',
+      sectionStorage: '存储与工作目录',
+      fieldDiskSize: '目标磁盘大小',
+      fieldDiskSizeHint: '最小 {min} GiB，推荐 128 GiB 或 256 GiB。',
+      errDiskSizeInvalid: '磁盘大小不能小于 {min} GiB。',
+      fieldWorkDir: '临时工作目录',
+      fieldWorkDirDefault: '默认使用系统临时目录（建议至少保留 {minFree} GiB 可用空间）。',
+      sectionImportFiles: '已有磁盘与引导文件',
+      fieldImportDisk: '系统磁盘镜像（必选）',
+      fieldImportDiskDesc: '选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。',
+      errImportDiskRequired: '请选择系统磁盘镜像文件。',
+      fieldOpenCore: 'OpenCore 引导镜像',
+      fieldOpenCoreDesc: '选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。',
+      errImportBootRequired: '请至少选择 OpenCore 引导镜像或 EFI 目录之一。',
+      fieldOVMFDir: '配套 OVMF 目录（可选）',
+      fieldOVMFDirRequired: '配套 OVMF 目录（必选）',
+      fieldOVMFDirDesc: '可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。',
+      fieldOVMFDirRequiredDesc: '使用已有 OpenCore 镜像且未通过 EFI 目录重建时，必须选择配套的 OVMF 固件目录。',
+      errImportOVMFRequired: '已选择 OpenCore 引导镜像，请提供配套的 OVMF 目录，或改用 EFI 目录并开启 Reims GPU 驱动注入重建。',
+      fieldEFIDir: 'EFI 目录',
+      fieldEFIDirDesc: '选择包含 OpenCore 引导文件的 EFI 目录（选择后支持在导入时注入 Reims GPU 驱动）。',
+      fieldImportIPSW: '源 IPSW 固件（可选）',
+      fieldImportIPSWDesc: '可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。',
+      sectionHardware: '硬件与启动配置',
+      fieldCPUs: 'CPU 核心数',
+      fieldCPUsDesc: '宿主共 {total} 个逻辑线程，建议分配 {rec} 核。',
+      unitCores: '核',
+      fieldMemory: '内存容量',
+      fieldMemoryDesc: '宿主总内存 {total} GB，建议分配 {rec} GB。',
+      fieldResolution: '显示分辨率',
+      fieldGPU: '图形适配器',
+      fieldGPUAuto: '自动选择最佳 GPU',
+      fieldInjectGPU: '注入 Reims GPU 驱动（kext）',
+      fieldInjectGPUDesc: '自动注入预构建的 Reims Metal-over-Vulkan GPU 驱动包。',
+      fieldInjectGPUNoKexts: '未检测到预构建 GPU 驱动包，当前不可启用。',
+      fieldInjectGPUNeedsEFI: '导入模式下仅在选择 EFI 目录后支持注入 GPU 驱动。',
+      fieldStartAfter: '注册完成后立即启动',
+      fieldStartAfterDesc: '默认关闭，建议先确认配置后再通过“锁定启动”手动启动。',
+      submitBuild: '开始构建 macOS 27',
+      submitImport: '导入 macOS 27 虚拟机',
+      runningBuild: '正在构建 {name}…',
+      runningImport: '正在导入 {name}…',
+      keepOpenHint: '构建期间请保持本页面打开，避免宿主回收后台进程。',
+      cancelTask: '取消',
+      cancelingTask: '正在取消…',
+      stepDownload: '下载',
+      stepPrepare: '准备',
+      stepAssemble: '构建',
+      stepUpload: '导入',
+      stepComplete: '完成',
+      canceledTitle: '已取消 {name}',
+      canceledDesc: '操作已中止，你可以调整参数后重新开始。',
+      backToEdit: '返回编辑重试',
+      rawDetailsToggle: '查看技术详情',
+      resultTitle: '虚拟机 {name} 已准备就绪',
+      resultDir: '目录',
+      resultDisk: '磁盘',
+      resultOpenCore: 'OpenCore',
+      resultEFI: 'EFI',
+      newOperation: '新建',
+      startFailedTitle: '虚拟机已创建，但自动启动失败',
+      retryStart: '重试启动',
+      retryingStart: '正在启动…',
+      startSucceeded: '虚拟机 {name} 已成功启动。',
+      footerReadyBuild: '将通过所选停机供体构建并注册新虚拟机。',
+      footerReadyImport: '将注册已有磁盘并生成虚拟机配置。',
+      footerBlocked: '请先完善上方必填项或修复校验错误。',
+      pickTargetDirTitle: '选择虚拟机目标目录',
+      pickWorkDirTitle: '选择构建临时工作目录',
+      pickIPSWTitle: '选择 macOS 27 IPSW 文件',
+      pickKDKTitle: '选择本地 KDK 镜像 (.dmg)',
+      pickManifestTitle: '选择 Release Manifest (.json)',
+      pickSigTitle: '选择 Release Manifest 签名 (.sig)',
+      pickDiskTitle: '选择系统磁盘镜像',
+      pickOpenCoreTitle: '选择 OpenCore 引导镜像',
+      pickEFITitle: '选择 EFI 目录',
+      pickOVMFTitle: '选择配套 OVMF 目录',
+    },
+    'en-US': {
+      title: 'Golden Gate (macOS 27)',
+      experimentalTag: 'Experimental',
+      subtitle: 'macOS {version} ({build}) · Build from a stopped donor or import an existing disk',
+      refresh: 'Refresh',
+      retry: 'Retry',
+      clear: 'Clear',
+      useDefault: 'Use Default',
+      browse: 'Browse',
+      notSelected: 'Not selected',
+      pathPlaceholderFile: 'Enter a local file path or click Browse',
+      pathPlaceholderDir: 'Enter a local folder path or click Browse',
+      riskTitle: 'Experimental macOS 27 Support',
+      riskBody: 'Golden Gate is an experimental plugin workflow (target {version} / {build}). Building boots a stopped donor VM to assemble the target disk. Ensure sufficient free disk space.',
+      statusLoading: 'Checking Golden Gate runtime environment…',
+      statusLoadFailed: 'Failed to load Golden Gate status',
+      unavailableTitle: 'Current runtime does not support Golden Gate',
+      statusGroup: 'Environment & Runtime',
+      statusRuntime: 'Runtime Support',
+      statusRuntimeReady: 'Ready ({commit})',
+      statusRuntimeReadyShort: 'Ready',
+      statusRuntimeUnavailable: 'Unavailable',
+      statusKexts: 'Reims GPU Kexts',
+      statusKextsReady: 'Ready',
+      statusKextsMissing: 'Unavailable',
+      statusDonors: 'Stopped Donor VMs',
+      statusDonorsCount: '{n} available',
+      statusDonorsNone: 'None available',
+      statusTargetSpec: 'Target Spec',
+      statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
+      lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',
+      lockedVMsHint: 'Launch from here until the main app supports lock protection, so your custom OpenCore image is not overwritten.',
+      launchSafely: 'Launch Safely',
+      launching: 'Starting…',
+      vmStateRunning: 'Running',
+      vmStateStopped: 'Stopped',
+      vmBuildTag: 'Build {build}',
+      launchSucceeded: 'VM {name} launched safely with locked OpenCore.',
+      launchFailed: 'Failed to launch VM {name}: {err}',
+      tabBuild: 'Build from Donor',
+      tabImport: 'Import Existing Disk',
+      sectionBasics: 'Basics & Target Directory',
+      fieldName: 'VM Name',
+      fieldNameHint: '1–64 letters, numbers, dots, underscores, or hyphens; cannot end with a dot.',
+      errNameInvalid: 'Name must be 1–64 alphanumeric, dot, underscore, or hyphen characters and cannot start or end with a dot.',
+      errNameReserved: 'Windows reserved device names (CON, PRN, AUX, NUL, COM1–9, LPT1–9) are not allowed.',
+      errNameSameAsDonor: 'Target VM name cannot match the selected donor VM.',
+      fieldTargetDir: 'Target Directory',
+      fieldTargetDirDefault: 'Uses default Reims VM directory',
+      sectionBuildInputs: 'Donor & System Image',
+      donorEmptyTitle: 'No stopped donor VM found',
+      donorEmptyDesc: 'Keep an existing macOS donor VM powered off to build from it, or switch directly to “Import Existing Disk”.',
+      switchToImport: 'Switch to Import',
+      fieldDonor: 'Donor VM',
+      fieldDonorDesc: 'Stopped donor VM used to assemble macOS 27 (recommended donor {donorBuild}).',
+      fieldSSHUser: 'SSH User (Optional Override)',
+      fieldSSHUserDescDefault: 'Leave blank to use the donor VM’s saved SSH username.',
+      fieldSSHUserDescSaved: 'Leave blank to use saved donor username: {user}',
+      errSSHUserInvalid: 'SSH username may only contain letters, digits, dots, underscores, or hyphens.',
+      fieldDownloadIPSW: 'Download macOS 27 IPSW Automatically',
+      fieldDownloadIPSWDesc: 'Download and verify the required IPSW automatically, or turn off to pick a local IPSW.',
+      fieldIPSW: 'Local IPSW Firmware',
+      fieldIPSWDesc: 'Pick a local macOS 27 Restore IPSW, or leave empty to reuse a cached file.',
+      inspectIPSW: 'Inspect IPSW',
+      inspectingIPSW: 'Inspecting…',
+      ipswValid: 'Supported IPSW: macOS {version} ({build}) · {size}',
+      ipswInvalid: 'Unsupported IPSW: macOS {version} ({build}) {reason}',
+      ipswError: 'IPSW inspection failed: {err}',
+      fieldKDK: 'Local Tahoe KDK',
+      fieldKDKDesc: 'Provide a local Tahoe {donorBuild} KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg), or pre-place it in the plugin cache directory; KDK is not downloaded automatically.',
+      sectionAdvanced: 'Advanced Options (Custom Release Manifest)',
+      fieldReleaseManifest: 'Release Manifest JSON',
+      fieldReleaseManifestDesc: 'Optional: provide a custom release manifest. Without a release manifest, source input files must be pre-placed in the plugin data directory (cache/source-inputs/).',
+      fieldReleaseSig: 'Manifest Signature (.sig)',
+      fieldReleaseSigDesc: 'Required when using a custom manifest unless unsigned is explicitly allowed.',
+      errReleaseSigRequired: 'Custom Release Manifest requires a signature file unless “Allow Unsigned Manifest” is enabled.',
+      fieldAllowUnsigned: 'Allow Unsigned Manifest',
+      fieldAllowUnsignedDesc: 'For local testing only; skips manifest signature verification.',
+      sectionStorage: 'Storage & Work Directory',
+      fieldDiskSize: 'Target Disk Size',
+      fieldDiskSizeHint: 'Minimum {min} GiB; 128 GiB or 256 GiB recommended.',
+      errDiskSizeInvalid: 'Disk size must be at least {min} GiB.',
+      fieldWorkDir: 'Work Directory',
+      fieldWorkDirDefault: 'Uses system temp directory (at least {minFree} GiB free space recommended).',
+      sectionImportFiles: 'Existing Disk & Boot Files',
+      fieldImportDisk: 'System Disk Image (Required)',
+      fieldImportDiskDesc: 'Pick an existing macOS 27 disk image (.qcow2 / .img / .vmdk / .raw).',
+      errImportDiskRequired: 'Please select a system disk image.',
+      fieldOpenCore: 'OpenCore Image',
+      fieldOpenCoreDesc: 'Pick an OpenCore image (.qcow2 / .img / .raw). Provide OpenCore image or EFI directory.',
+      errImportBootRequired: 'Provide at least an OpenCore image or an EFI directory.',
+      fieldOVMFDir: 'Companion OVMF Directory (Optional)',
+      fieldOVMFDirRequired: 'Companion OVMF Directory (Required)',
+      fieldOVMFDirDesc: 'Optional: OVMF firmware directory paired with the OpenCore image.',
+      fieldOVMFDirRequiredDesc: 'Required when importing an existing OpenCore image without rebuilding from an EFI directory.',
+      errImportOVMFRequired: 'Companion OVMF directory is required for an existing OpenCore image unless rebuilding from an EFI directory with Reims GPU injection.',
+      fieldEFIDir: 'EFI Directory',
+      fieldEFIDirDesc: 'Pick an EFI directory containing OpenCore boot files (enables GPU kext injection on import).',
+      fieldImportIPSW: 'Source IPSW Firmware (Optional)',
+      fieldImportIPSWDesc: 'Optional: pick the matching macOS 27 IPSW to verify its version and record the source filename.',
+      sectionHardware: 'Hardware & Launch',
+      fieldCPUs: 'CPU Cores',
+      fieldCPUsDesc: 'Host has {total} logical threads; {rec} cores recommended.',
+      unitCores: 'cores',
+      fieldMemory: 'Memory',
+      fieldMemoryDesc: 'Host has {total} GB RAM; {rec} GB recommended.',
+      fieldResolution: 'Display Resolution',
+      fieldGPU: 'Graphics Adapter',
+      fieldGPUAuto: 'Auto-select best GPU',
+      fieldInjectGPU: 'Inject Reims GPU Kexts',
+      fieldInjectGPUDesc: 'Inject prebuilt Reims Metal-over-Vulkan GPU drivers automatically.',
+      fieldInjectGPUNoKexts: 'Prebuilt GPU kexts are not ready in this runtime.',
+      fieldInjectGPUNeedsEFI: 'GPU kext injection in import mode requires selecting an EFI directory.',
+      fieldStartAfter: 'Start VM Immediately After Registration',
+      fieldStartAfterDesc: 'Off by default so you can review settings and launch safely afterwards.',
+      submitBuild: 'Build macOS 27 VM',
+      submitImport: 'Import macOS 27 VM',
+      runningBuild: 'Building {name}…',
+      runningImport: 'Importing {name}…',
+      keepOpenHint: 'Keep this panel open during the build so the host keeps the plugin active.',
+      cancelTask: 'Cancel',
+      cancelingTask: 'Canceling…',
+      stepDownload: 'Download',
+      stepPrepare: 'Prepare',
+      stepAssemble: 'Assemble',
+      stepUpload: 'Import',
+      stepComplete: 'Complete',
+      canceledTitle: 'Canceled {name}',
+      canceledDesc: 'Operation was canceled. Adjust settings and try again when ready.',
+      backToEdit: 'Back to Edit',
+      rawDetailsToggle: 'Technical Details',
+      resultTitle: 'VM {name} is ready',
+      resultDir: 'Directory',
+      resultDisk: 'Disk',
+      resultOpenCore: 'OpenCore',
+      resultEFI: 'EFI',
+      newOperation: 'New',
+      startFailedTitle: 'VM was created, but auto-start failed',
+      retryStart: 'Retry Start',
+      retryingStart: 'Starting…',
+      startSucceeded: 'VM {name} started successfully.',
+      footerReadyBuild: 'Builds and registers a new VM using the selected stopped donor.',
+      footerReadyImport: 'Registers the existing disk image as a new Reims VM.',
+      footerBlocked: 'Complete required fields or resolve validation errors above.',
+      pickTargetDirTitle: 'Choose VM Target Directory',
+      pickWorkDirTitle: 'Choose Build Work Directory',
+      pickIPSWTitle: 'Choose macOS 27 IPSW File',
+      pickKDKTitle: 'Choose Local KDK Image (.dmg)',
+      pickManifestTitle: 'Choose Release Manifest (.json)',
+      pickSigTitle: 'Choose Release Signature (.sig)',
+      pickDiskTitle: 'Choose System Disk Image',
+      pickOpenCoreTitle: 'Choose OpenCore Image',
+      pickEFITitle: 'Choose EFI Directory',
+      pickOVMFTitle: 'Choose Companion OVMF Directory',
+    },
+  };
+
+  function trimPath(value) {
+    return String(value || '').trim();
+  }
+
+  function normalizeLocale(raw) {
+    if (typeof raw === 'string' && raw.toLowerCase().startsWith('zh')) {
+      return 'zh-CN';
+    }
+    return 'en-US';
+  }
+
+  function translate(locale, key, vars) {
+    const lang = normalizeLocale(locale);
+    const dict = MESSAGES[lang] || MESSAGES['en-US'];
+    let text = dict[key] !== undefined ? dict[key] : (MESSAGES['en-US'][key] || key);
+    if (vars && typeof vars === 'object') {
+      for (const k of Object.keys(vars)) {
+        text = text.split(`{${k}}`).join(String(vars[k] ?? ''));
+      }
+    }
+    return text;
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '0 B';
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)} GB`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(1)} KB`;
+    return `${Math.round(n)} B`;
+  }
+
+  function recommendedCPUs(host) {
+    const total = Math.max(Number(host?.logicalCPUs) || 4, 1);
+    if (total <= 2) return total;
+    if (total <= 4) return 2;
+    if (total <= 8) return 4;
+    if (total <= 16) return Math.min(8, Math.floor(total / 2));
+    return Math.min(12, Math.floor(total / 2));
+  }
+
+  function recommendedMemoryGB(host) {
+    const total = Math.max(Number(host?.totalRAMGB) || 16, 4);
+    if (total <= 8) return 4;
+    if (total <= 16) return 8;
+    if (total <= 32) return 16;
+    return 16;
+  }
+
+  function memoryMaxGB(host) {
+    const total = Math.max(Number(host?.totalRAMGB) || 16, 8);
+    return Math.max(4, Math.floor(total * 0.85));
+  }
+
+  function validateVMName(name, options) {
+    const trimmed = String(name || '').trim();
+    if (!trimmed || !VM_NAME_RE.test(trimmed) || trimmed.endsWith('.')) {
+      return 'invalid';
+    }
+    if (WINDOWS_RESERVED_NAME_RE.test(trimmed)) {
+      return 'reserved';
+    }
+    if (options && options.mode === 'build' && options.donorName) {
+      if (trimmed.toLowerCase() === String(options.donorName).trim().toLowerCase()) {
+        return 'sameAsDonor';
+      }
+    }
+    return '';
+  }
+
+  function validateSSHUser(sshUser, mode) {
+    if (mode !== 'build') return '';
+    const trimmed = String(sshUser || '').trim();
+    if (!trimmed) return '';
+    return SSH_USER_RE.test(trimmed) ? '' : 'invalid';
+  }
+
+  function normalizeOperationStatus(raw) {
+    if (raw === 'failed') return 'error';
+    if (raw === 'done' || raw === 'error' || raw === 'canceled' || raw === 'running') {
+      return raw;
+    }
+    return '';
+  }
+
+  function isTerminalOperationStatus(status) {
+    return status === 'done' || status === 'error' || status === 'canceled';
+  }
+
+  function validateForm(state) {
+    const status = state.status;
+    const minDiskGiB = status && status.minDiskSizeGiB > 0 ? status.minDiskSizeGiB : 80;
+    const kextsReady = Boolean(status && status.prebuiltKextsReady);
+    const supported = Boolean(status && status.supported && !state.statusError);
+    const isRunning = Boolean(state.operation && state.operation.status === 'running');
+
+    const nameError = validateVMName(state.name, { mode: state.mode, donorName: state.donorName });
+    const sshUserError = validateSSHUser(state.sshUser, state.mode);
+    const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+    const hasSig = Boolean(trimPath(state.releaseSigPath));
+    const releaseSigError = (state.mode === 'build' && hasManifest && !state.allowUnsignedRelease && !hasSig)
+      ? 'required'
+      : '';
+    const diskNum = Number(state.diskSizeGiB);
+    const diskSizeError = (state.mode === 'build' && (!Number.isFinite(diskNum) || diskNum < minDiskGiB))
+      ? 'tooSmall'
+      : '';
+
+    const hasIpsw = Boolean(trimPath(state.ipswPath));
+    const hasImportDisk = Boolean(trimPath(state.diskPath));
+    const hasOpenCore = Boolean(trimPath(state.openCorePath));
+    const hasEfiDir = Boolean(trimPath(state.efiDir));
+    const hasOvmfDir = Boolean(trimPath(state.ovmfDir));
+    const hasImportBoot = hasOpenCore || hasEfiDir;
+    const willRebuildFromEFI = hasEfiDir && Boolean(state.importInjectGPU) && kextsReady;
+    const ovmfRequired = state.mode === 'import' && hasOpenCore && !willRebuildFromEFI;
+    const importDiskError = (state.mode === 'import' && state.importTouched && !hasImportDisk) ? 'required' : '';
+    const importBootError = (state.mode === 'import' && state.importTouched && !hasImportBoot) ? 'required' : '';
+    const importOvmfError = (ovmfRequired && !hasOvmfDir) ? 'required' : '';
+
+    let canSubmit = false;
+    if (supported && !state.statusLoading && !isRunning && !nameError) {
+      if (state.mode === 'build') {
+        const ipswOk = Boolean(state.downloadIPSW) || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
+        const gpuInjectOk = !state.buildInjectGPU || kextsReady;
+        canSubmit = Boolean(state.donorName) && !sshUserError && !releaseSigError && !diskSizeError && ipswOk && gpuInjectOk;
+      } else {
+        const gpuInjectOk = !state.importInjectGPU || (hasEfiDir && kextsReady);
+        const importIpswOk = !hasIpsw || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
+        canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk && importIpswOk;
+      }
+    }
+
+    return {
+      canSubmit,
+      supported,
+      isRunning,
+      kextsReady,
+      minDiskGiB,
+      nameError,
+      sshUserError,
+      releaseSigError,
+      diskSizeError,
+      importDiskError,
+      importBootError,
+      ovmfRequired,
+      importOvmfError,
+    };
+  }
+
+  function buildInvokeArgs(state, operationId) {
+    const status = state.status || {};
+    const kextsReady = Boolean(status.prebuiltKextsReady);
+    const trimmedName = String(state.name || '').trim();
+    const cpus = Math.max(1, Math.round(Number(state.cpus) || 4));
+    const memGB = Math.max(4, Math.round(Number(state.memGB) || 8));
+    const shared = {
+      operationId,
+      dataRoot: '',
+      name: trimmedName,
+      targetDir: trimPath(state.targetDir),
+      cpus,
+      memory: `${memGB}G`,
+      resolution: state.resolution || '1920x1080',
+      gpu: state.gpu || 'auto',
+      start: Boolean(state.startAfter),
+    };
+
+    if (state.mode === 'build') {
+      const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+      return Object.assign(shared, {
+        donorName: state.donorName || '',
+        sshUser: String(state.sshUser || '').trim(),
+        downloadIPSW: Boolean(state.downloadIPSW),
+        ipswPath: state.downloadIPSW ? '' : trimPath(state.ipswPath),
+        kdkPath: trimPath(state.kdkPath),
+        releaseManifestPath: hasManifest ? trimPath(state.releaseManifestPath) : '',
+        releaseSigPath: (hasManifest && !state.allowUnsignedRelease) ? trimPath(state.releaseSigPath) : '',
+        allowUnsignedRelease: Boolean(hasManifest && state.allowUnsignedRelease),
+        diskSizeGiB: Math.round(Number(state.diskSizeGiB) || 128),
+        workDir: trimPath(state.workDir),
+        injectReimsGPU: Boolean(state.buildInjectGPU && kextsReady),
+      });
+    }
+
+    const efiDir = trimPath(state.efiDir);
+    return Object.assign(shared, {
+      diskPath: trimPath(state.diskPath),
+      openCorePath: trimPath(state.openCorePath),
+      efiDir,
+      ovmfDir: trimPath(state.ovmfDir),
+      ipswPath: trimPath(state.ipswPath),
+      injectReimsGPU: Boolean(state.importInjectGPU && efiDir && kextsReady),
+    });
+  }
+
+  function generateOperationId() {
+    const rand = Math.random().toString(36).slice(2, 8);
+    return `op-${Date.now()}-${rand}`;
+  }
+
+  function createBridgeClient(win, parentWin) {
+    const targetWin = win || (typeof window !== 'undefined' ? window : null);
+    const targetParent = parentWin || (targetWin ? targetWin.parent : null);
+    let seq = 0;
+    const pending = new Map();
+    const eventListeners = new Map();
+
+    function emitEvent(eventName, data) {
+      const set = eventListeners.get(eventName);
+      if (!set) return;
+      for (const fn of set) {
+        try {
+          fn(data);
+        } catch {
+          // Ignore listener errors to keep bridge alive.
+        }
+      }
+    }
+
+    function onMessage(e) {
+      const msg = e && e.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'reims:rpc-result' && typeof msg.id === 'string') {
+        const entry = pending.get(msg.id);
+        if (!entry) return;
+        pending.delete(msg.id);
+        if (msg.ok) {
+          entry.resolve(msg.result);
+        } else {
+          const err = new Error(typeof msg.error === 'string' && msg.error ? msg.error : 'RPC failed');
+          err.detail = msg.errorDetail || '';
+          entry.reject(err);
+        }
+        return;
+      }
+      if (msg.type === 'reims:event' && typeof msg.event === 'string') {
+        emitEvent(msg.event, msg.data);
+        return;
+      }
+      if (msg.type === 'reims:theme') {
+        emitEvent('theme.changed', { appearance: msg.appearance, tokens: msg.tokens });
+        if (msg.locale) {
+          emitEvent('locale.changed', { locale: msg.locale, dir: msg.dir });
+        }
+        return;
+      }
+      if (msg.type === 'reims:i18n' && msg.locale) {
+        emitEvent('locale.changed', { locale: msg.locale, dir: msg.dir });
+      }
+    }
+
+    if (targetWin && typeof targetWin.addEventListener === 'function') {
+      targetWin.addEventListener('message', onMessage);
+    }
+
+    return {
+      call(method, params) {
+        const id = `gg-rpc-${++seq}`;
+        return new Promise((resolve, reject) => {
+          pending.set(id, { resolve, reject });
+          if (!targetParent || typeof targetParent.postMessage !== 'function') {
+            pending.delete(id);
+            reject(new Error('Host bridge is unavailable'));
+            return;
+          }
+          targetParent.postMessage({
+            type: 'reims:rpc',
+            id,
+            method,
+            params: params && typeof params === 'object' ? params : {},
+          }, '*');
+        });
+      },
+      on(eventName, fn) {
+        if (!eventListeners.has(eventName)) {
+          eventListeners.set(eventName, new Set());
+        }
+        eventListeners.get(eventName).add(fn);
+        return () => {
+          const set = eventListeners.get(eventName);
+          if (set) set.delete(fn);
+        };
+      },
+      destroy() {
+        if (targetWin && typeof targetWin.removeEventListener === 'function') {
+          targetWin.removeEventListener('message', onMessage);
+        }
+        for (const entry of pending.values()) {
+          entry.reject(new Error('Bridge closed'));
+        }
+        pending.clear();
+        eventListeners.clear();
+      },
+    };
+  }
+
+  function applyThemeToDocument(doc, appearance, tokens) {
+    if (!doc || !doc.documentElement) return;
+    if (appearance === 'dark' || appearance === 'light') {
+      doc.documentElement.dataset.theme = appearance;
+    }
+    if (tokens && typeof tokens === 'object' && doc.documentElement.style) {
+      for (const [k, v] of Object.entries(tokens)) {
+        if (typeof k === 'string' && k.startsWith('--') && typeof v === 'string' && v.trim()) {
+          doc.documentElement.style.setProperty(k, v.trim());
+        }
+      }
+    }
+  }
+
+  function createPanelController(options) {
+    const bridge = options.bridge;
+    const doc = options.doc || null;
+    const pollIntervalMs = typeof options.pollIntervalMs === 'number' ? options.pollIntervalMs : 2500;
+    const idGenerator = options.generateOperationId || generateOperationId;
+    const listeners = new Set();
+
+    const state = {
+      locale: 'zh-CN',
+      dir: 'ltr',
+      appearance: 'light',
+      visible: true,
+      helloInfo: null,
+      status: null,
+      statusLoading: true,
+      statusError: '',
+      mode: 'build',
+      name: 'macos-goldengate',
+      targetDir: '',
+      cpus: 4,
+      memGB: 8,
+      resolution: '1920x1080',
+      gpu: 'auto',
+      startAfter: false,
+      hardwareInitialized: false,
+
+      // Build mode
+      donorName: '',
+      sshUser: '',
+      downloadIPSW: false,
+      ipswPath: '',
+      ipswInspecting: false,
+      ipswInfo: null,
+      ipswError: '',
+      kdkPath: '',
+      releaseManifestPath: '',
+      releaseSigPath: '',
+      allowUnsignedRelease: false,
+      diskSizeGiB: 128,
+      workDir: '',
+      buildInjectGPU: true,
+
+      // Import mode
+      diskPath: '',
+      openCorePath: '',
+      ovmfDir: '',
+      efiDir: '',
+      importInjectGPU: false,
+      importTouched: false,
+
+      // Operation & Result
+      operation: null,
+      canceling: false,
+      startingVM: false,
+      startedVM: false,
+      startRetryError: '',
+
+      // Locked VM launch feedback
+      launchingVMName: '',
+      launchedVMName: '',
+      launchError: '',
+      launchErrorVMName: '',
+    };
+
+    let ipswReqSeq = 0;
+    let opPollSeq = 0;
+    let inFlightPolls = 0;
+    let pollTimer = null;
+    let destroyed = false;
+    const unsubs = [];
+
+    function notify() {
+      render();
+      for (const fn of listeners) {
+        try {
+          fn(state);
+        } catch {
+          // Ignore subscriber errors.
+        }
+      }
+    }
+
+    function t(key, vars) {
+      return translate(state.locale, key, vars);
+    }
+
+    function stopPolling() {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function startPolling() {
+      stopPolling();
+      if (destroyed || !state.visible || !state.operation || state.operation.status !== 'running') {
+        return;
+      }
+      if (pollIntervalMs <= 0) return;
+      pollTimer = setInterval(() => {
+        void pollOperationStatus();
+      }, pollIntervalMs);
+    }
+
+    function applyActiveOperation(op, extra) {
+      if (!op || typeof op !== 'object') return;
+      const prev = state.operation;
+      const nextOpId = op.operationId || (prev ? prev.operationId : '');
+      const nextStatus = normalizeOperationStatus(op.status) || 'running';
+      if (
+        prev
+        && prev.operationId
+        && nextOpId === prev.operationId
+        && isTerminalOperationStatus(normalizeOperationStatus(prev.status))
+        && nextStatus === 'running'
+      ) {
+        return;
+      }
+      const nextStep = (typeof op.step === 'string' && STEP_ORDER.includes(op.step))
+        ? op.step
+        : (prev && STEP_ORDER.includes(prev.step) ? prev.step : 'download');
+      const autoStarted = (extra && extra.autoStarted !== undefined)
+        ? Boolean(extra.autoStarted)
+        : (prev ? Boolean(prev.autoStarted) : false);
+
+      state.operation = {
+        operationId: nextOpId,
+        mode: op.mode === 'import' ? 'import' : (op.mode === 'build' ? 'build' : state.mode),
+        vmName: op.vmName || (prev ? prev.vmName : state.name),
+        status: nextStatus,
+        step: nextStep,
+        progress: Number.isFinite(Number(op.progress)) ? Math.max(0, Math.min(100, Math.round(Number(op.progress)))) : 0,
+        message: op.message !== undefined ? (op.message || '') : (prev ? prev.message : ''),
+        cancelable: op.cancelable !== undefined ? Boolean(op.cancelable) : true,
+        error: op.error || '',
+        errorDetail: op.errorDetail || '',
+        result: op.result || null,
+        autoStarted,
+      };
+      if (state.operation.mode === 'build' || state.operation.mode === 'import') {
+        state.mode = state.operation.mode;
+      }
+      if (state.operation.status === 'running') {
+        startPolling();
+      } else {
+        stopPolling();
+        state.canceling = false;
+        if (state.operation.status === 'done' && state.operation.autoStarted && state.operation.result && !state.operation.result.startError) {
+          state.startedVM = true;
+        }
+      }
+    }
+
+    async function pollOperationStatus(pollOptions) {
+      const force = Boolean(pollOptions && pollOptions.force);
+      if (destroyed || (!force && inFlightPolls > 0) || !state.operation || state.operation.status !== 'running') {
+        return null;
+      }
+      const reqOpId = state.operation.operationId || '';
+      const reqSeq = ++opPollSeq;
+      inFlightPolls += 1;
+      try {
+        const res = await bridge.call('command.invoke', {
+          command: 'operation-status',
+          args: { operationId: reqOpId },
+        });
+        if (destroyed || reqSeq !== opPollSeq) return null;
+        const cur = state.operation;
+        if (!cur || (reqOpId && cur.operationId !== reqOpId)) return null;
+        if (isTerminalOperationStatus(normalizeOperationStatus(cur.status))) return null;
+        if (res && res.operation) {
+          if (res.operation.operationId && reqOpId && res.operation.operationId !== reqOpId) {
+            return null;
+          }
+          applyActiveOperation(res.operation);
+          notify();
+        }
+        return res;
+      } catch {
+        return null;
+      } finally {
+        inFlightPolls = Math.max(0, inFlightPolls - 1);
+      }
+    }
+
+    async function refreshStatus() {
+      state.statusLoading = true;
+      state.statusError = '';
+      notify();
+      try {
+        const st = await bridge.call('command.invoke', { command: 'status', args: {} });
+        if (destroyed) return null;
+        state.status = st || null;
+        state.statusError = '';
+
+        const donors = Array.isArray(st && st.donors) ? st.donors : [];
+        if (!state.donorName || !donors.some((d) => d.name === state.donorName)) {
+          state.donorName = donors.length > 0 ? donors[0].name : '';
+        }
+
+        const minDisk = st && st.minDiskSizeGiB > 0 ? st.minDiskSizeGiB : 80;
+        if (state.diskSizeGiB < minDisk) {
+          state.diskSizeGiB = Math.max(128, minDisk);
+        }
+
+        if (st && !st.prebuiltKextsReady) {
+          state.buildInjectGPU = false;
+          state.importInjectGPU = false;
+        }
+
+        if (st && st.host && !state.hardwareInitialized) {
+          state.cpus = recommendedCPUs(st.host);
+          state.memGB = recommendedMemoryGB(st.host);
+          state.hardwareInitialized = true;
+        }
+
+        if (st && st.activeOperation) {
+          applyActiveOperation(st.activeOperation);
+        }
+
+        return st;
+      } catch (err) {
+        if (destroyed) return null;
+        state.statusError = err && err.message ? err.message : String(err);
+        return null;
+      } finally {
+        if (!destroyed) {
+          state.statusLoading = false;
+          notify();
+        }
+      }
+    }
+
+    async function init() {
+      unsubs.push(bridge.on('theme.changed', (data) => {
+        if (data && (data.appearance === 'dark' || data.appearance === 'light')) {
+          state.appearance = data.appearance;
+        }
+        applyThemeToDocument(doc, state.appearance, data && data.tokens);
+        notify();
+      }));
+
+      unsubs.push(bridge.on('locale.changed', (data) => {
+        if (data && data.locale) {
+          state.locale = normalizeLocale(data.locale);
+        }
+        if (data && (data.dir === 'rtl' || data.dir === 'ltr')) {
+          state.dir = data.dir;
+        }
+        if (doc && doc.documentElement) {
+          doc.documentElement.lang = state.locale;
+          doc.documentElement.dir = state.dir;
+        }
+        notify();
+      }));
+
+      unsubs.push(bridge.on('view.visibilityChanged', (data) => {
+        const nextVisible = data ? Boolean(data.visible) : true;
+        state.visible = nextVisible;
+        if (nextVisible && state.operation && state.operation.status === 'running') {
+          void pollOperationStatus();
+          startPolling();
+        } else if (!nextVisible) {
+          stopPolling();
+        }
+      }));
+
+      try {
+        const hello = await bridge.call('hello', {});
+        if (!destroyed && hello) {
+          state.helloInfo = hello;
+          if (hello.locale) {
+            state.locale = normalizeLocale(hello.locale);
+          }
+          if (hello.dir === 'rtl' || hello.dir === 'ltr') {
+            state.dir = hello.dir;
+          }
+          if (doc && doc.documentElement) {
+            doc.documentElement.lang = state.locale;
+            doc.documentElement.dir = state.dir;
+          }
+        }
+      } catch {
+        // Continue with fallback locale if hello fails.
+      }
+
+      try {
+        await bridge.call('events.subscribe', {
+          events: ['view.visibilityChanged'],
+        });
+      } catch {
+        // Non-fatal: polling still keeps progress synced.
+      }
+
+      await refreshStatus();
+    }
+
+    function setMode(nextMode) {
+      if (state.operation && state.operation.status === 'running') return;
+      if (nextMode !== 'build' && nextMode !== 'import') return;
+      state.mode = nextMode;
+      if (state.operation && state.operation.status !== 'running') {
+        opPollSeq += 1;
+        state.operation = null;
+        state.startedVM = false;
+        state.startRetryError = '';
+      }
+      notify();
+    }
+
+    function invalidateIpswInspection() {
+      ipswReqSeq += 1;
+      state.ipswInspecting = false;
+      state.ipswInfo = null;
+      state.ipswError = '';
+    }
+
+    function setPath(field, value) {
+      const next = String(value ?? '');
+      if (field === 'targetDir') {
+        state.targetDir = next;
+      } else if (field === 'ipswPath') {
+        state.ipswPath = next;
+        invalidateIpswInspection();
+      } else if (field === 'kdkPath') {
+        state.kdkPath = next;
+      } else if (field === 'releaseManifestPath') {
+        state.releaseManifestPath = next;
+        if (!trimPath(next)) {
+          state.releaseSigPath = '';
+          state.allowUnsignedRelease = false;
+        }
+      } else if (field === 'releaseSigPath') {
+        state.releaseSigPath = next;
+      } else if (field === 'workDir') {
+        state.workDir = next;
+      } else if (field === 'diskPath') {
+        state.importTouched = true;
+        state.diskPath = next;
+      } else if (field === 'openCorePath') {
+        state.importTouched = true;
+        state.openCorePath = next;
+      } else if (field === 'ovmfDir') {
+        state.importTouched = true;
+        state.ovmfDir = next;
+      } else if (field === 'efiDir') {
+        state.importTouched = true;
+        state.efiDir = next;
+        if (!trimPath(next)) {
+          state.importInjectGPU = false;
+        }
+      }
+      notify();
+    }
+
+    async function pickPath(field, kind, titleKey, filter) {
+      if (state.operation && state.operation.status === 'running') return null;
+      const args = {
+        kind: kind === 'dir' ? 'dir' : 'file',
+        title: t(titleKey),
+        initialPath: trimPath(state[field]),
+      };
+      if (args.kind === 'file' && filter) {
+        args.filter = filter;
+      }
+      const picked = await bridge.call('command.invoke', {
+        command: 'pick-path',
+        args,
+      });
+      if (destroyed || !picked || picked.canceled || !trimPath(picked.path)) {
+        return null;
+      }
+      setPath(field, picked.path);
+      return picked;
+    }
+
+    async function inspectIPSW() {
+      const targetPath = trimPath(state.ipswPath);
+      if (!targetPath) return null;
+      const seq = ++ipswReqSeq;
+      state.ipswInspecting = true;
+      state.ipswInfo = null;
+      state.ipswError = '';
+      notify();
+      try {
+        const info = await bridge.call('command.invoke', {
+          command: 'inspect-ipsw',
+          args: { ipswPath: targetPath },
+        });
+        if (destroyed || ipswReqSeq !== seq) return null;
+        state.ipswInfo = info;
+        return info;
+      } catch (err) {
+        if (destroyed || ipswReqSeq !== seq) return null;
+        state.ipswError = err && err.message ? err.message : String(err);
+        return null;
+      } finally {
+        if (!destroyed && ipswReqSeq === seq) {
+          state.ipswInspecting = false;
+          notify();
+        }
+      }
+    }
+
+    async function submit() {
+      if (state.mode === 'import') {
+        state.importTouched = true;
+      }
+      const v = validateForm(state);
+      if (!v.canSubmit) {
+        notify();
+        return null;
+      }
+
+      const frozenMode = state.mode;
+      const frozenName = String(state.name || '').trim();
+      const frozenStart = Boolean(state.startAfter);
+      const operationId = idGenerator();
+      const args = buildInvokeArgs(state, operationId);
+
+      opPollSeq += 1;
+      stopPolling();
+      state.canceling = false;
+      state.startingVM = false;
+      state.startedVM = false;
+      state.startRetryError = '';
+      state.operation = {
+        operationId,
+        mode: frozenMode,
+        vmName: frozenName,
+        status: 'running',
+        step: frozenMode === 'build' ? 'download' : 'prepare',
+        progress: 0,
+        message: '',
+        cancelable: true,
+        error: '',
+        errorDetail: '',
+        result: null,
+        autoStarted: frozenStart,
+      };
+      notify();
+
+      try {
+        const res = await bridge.call('command.invoke', {
+          command: frozenMode,
+          args,
+        });
+        if (destroyed) return null;
+
+        if (res && res.operation && typeof res.operation === 'object') {
+          applyActiveOperation(res.operation, { autoStarted: frozenStart });
+          notify();
+          return res;
+        }
+
+        const resStatus = res ? normalizeOperationStatus(res.status) : '';
+        if (resStatus === 'running') {
+          applyActiveOperation({
+            operationId: (res && res.operationId) || operationId,
+            mode: frozenMode,
+            vmName: frozenName,
+            status: 'running',
+            step: frozenMode === 'build' ? 'download' : 'prepare',
+            progress: 0,
+            message: '',
+            cancelable: true,
+            error: '',
+            errorDetail: '',
+            result: null,
+          }, { autoStarted: frozenStart });
+          notify();
+          return res;
+        }
+
+        // Fallback for synchronous terminal response
+        opPollSeq += 1;
+        stopPolling();
+        state.canceling = false;
+        state.operation = {
+          operationId: (res && res.operationId) || operationId,
+          mode: frozenMode,
+          vmName: (res && res.name) || frozenName,
+          status: 'done',
+          step: 'complete',
+          progress: 100,
+          message: '',
+          cancelable: false,
+          error: '',
+          errorDetail: '',
+          result: res,
+          autoStarted: frozenStart,
+        };
+        if (frozenStart && res && !res.startError) {
+          state.startedVM = true;
+        }
+        notify();
+        return res;
+      } catch (err) {
+        if (destroyed) return null;
+        opPollSeq += 1;
+        stopPolling();
+        const rpcMsg = err && err.message ? err.message : String(err);
+        const rpcDetail = (err && err.detail) || '';
+        const wasCanceling = state.canceling;
+
+        let snapshot = null;
+        try {
+          const statusRes = await bridge.call('command.invoke', {
+            command: 'operation-status',
+            args: { operationId },
+          });
+          if (!destroyed && statusRes && statusRes.operation) {
+            const opSnap = statusRes.operation;
+            if (!opSnap.operationId || opSnap.operationId === operationId) {
+              snapshot = opSnap;
+            }
+          }
+        } catch {
+          // Fallback to RPC error when operation-status is unavailable.
+        }
+        if (destroyed || !state.operation || state.operation.operationId !== operationId) {
+          return null;
+        }
+
+        const snapStatus = snapshot ? normalizeOperationStatus(snapshot.status) : '';
+        const isCanceled = snapStatus === 'canceled'
+          || ((!snapStatus || snapStatus === 'running') && (wasCanceling || /\bcancel/i.test(rpcMsg)));
+        const finalError = isCanceled ? '' : ((snapshot && snapshot.error) || rpcMsg);
+        const finalDetail = isCanceled ? '' : ((snapshot && snapshot.errorDetail) || rpcDetail);
+        const nextStep = (snapshot && typeof snapshot.step === 'string' && STEP_ORDER.includes(snapshot.step))
+          ? snapshot.step
+          : state.operation.step;
+
+        state.canceling = false;
+        state.operation = Object.assign({}, state.operation, {
+          step: nextStep,
+          progress: (snapshot && Number.isFinite(Number(snapshot.progress)))
+            ? Math.max(0, Math.min(100, Math.round(Number(snapshot.progress))))
+            : state.operation.progress,
+          message: (snapshot && typeof snapshot.message === 'string') ? snapshot.message : state.operation.message,
+          status: isCanceled ? 'canceled' : 'error',
+          cancelable: false,
+          error: finalError,
+          errorDetail: finalDetail,
+        });
+        notify();
+        return null;
+      }
+    }
+
+    async function cancel() {
+      if (!state.operation || state.operation.status !== 'running' || !state.operation.cancelable || state.canceling) {
+        return null;
+      }
+      state.canceling = true;
+      notify();
+      try {
+        const res = await bridge.call('command.invoke', {
+          command: 'cancel',
+          args: { operationId: state.operation.operationId },
+        });
+        if (destroyed) return null;
+        if (res && res.status === 'canceled') {
+          opPollSeq += 1;
+          stopPolling();
+          state.canceling = false;
+          state.operation = Object.assign({}, state.operation, {
+            status: 'canceled',
+            cancelable: false,
+          });
+          notify();
+        }
+        return res;
+      } catch {
+        if (!destroyed) {
+          state.canceling = false;
+          notify();
+        }
+        return null;
+      }
+    }
+
+    async function launchVM(vmName) {
+      const name = String(vmName || '').trim();
+      if (!name || state.launchingVMName) return null;
+      const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
+        ? (state.operation.result.name || state.operation.vmName)
+        : '';
+      const isResultVM = Boolean(resultVMName && resultVMName === name);
+
+      state.launchingVMName = name;
+      state.launchError = '';
+      state.launchErrorVMName = '';
+      if (isResultVM) {
+        state.startingVM = true;
+        state.startRetryError = '';
+      }
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'launch-vm',
+          args: { name },
+        });
+        if (destroyed) return null;
+        if (out && out.started) {
+          state.launchedVMName = name;
+          state.launchError = '';
+          state.launchErrorVMName = '';
+          if (state.status && Array.isArray(state.status.lockedVMs)) {
+            for (const vm of state.status.lockedVMs) {
+              if (vm && vm.name === name) {
+                vm.state = 'running';
+              }
+            }
+          }
+          if (isResultVM) {
+            state.startedVM = true;
+            state.startRetryError = '';
+          }
+        } else {
+          const errMsg = (out && out.error) || 'Failed to start VM';
+          state.launchedVMName = '';
+          state.launchError = errMsg;
+          state.launchErrorVMName = name;
+          if (isResultVM) {
+            state.startRetryError = errMsg;
+          }
+        }
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        const errMsg = err && err.message ? err.message : String(err);
+        state.launchedVMName = '';
+        state.launchError = errMsg;
+        state.launchErrorVMName = name;
+        if (isResultVM) {
+          state.startRetryError = errMsg;
+        }
+        return null;
+      } finally {
+        if (!destroyed) {
+          state.launchingVMName = '';
+          state.startingVM = false;
+          notify();
+        }
+      }
+    }
+
+    async function retryStart() {
+      const res = state.operation && state.operation.result;
+      if (!res || state.startingVM || state.launchingVMName) return null;
+      const vmName = res.name || state.operation.vmName;
+      return launchVM(vmName);
+    }
+
+    function clearOperation() {
+      if (state.operation && state.operation.status === 'running') return;
+      opPollSeq += 1;
+      state.operation = null;
+      state.startedVM = false;
+      state.startRetryError = '';
+      notify();
+    }
+
+    // ---- DOM Binding & Rendering ----
+    function el(id) {
+      return doc ? doc.getElementById(id) : null;
+    }
+
+    function setHidden(node, hidden) {
+      if (!node || !node.classList) return;
+      if (hidden) node.classList.add('is-hidden');
+      else node.classList.remove('is-hidden');
+    }
+
+    function setText(node, text) {
+      if (node) node.textContent = text;
+    }
+
+    function bindDOM() {
+      if (!doc) return;
+
+      const on = (id, ev, fn) => {
+        const node = el(id);
+        if (node) node.addEventListener(ev, fn);
+      };
+
+      on('btn-refresh', 'click', () => { void refreshStatus(); });
+      on('btn-status-retry', 'click', () => { void refreshStatus(); });
+      on('btn-unsupported-refresh', 'click', () => { void refreshStatus(); });
+      on('btn-donor-refresh', 'click', () => { void refreshStatus(); });
+      on('btn-switch-import', 'click', () => setMode('import'));
+
+      on('tab-build', 'click', () => setMode('build'));
+      on('tab-import', 'click', () => setMode('import'));
+
+      on('btn-cancel-op', 'click', () => { void cancel(); });
+      on('btn-canceled-back', 'click', () => clearOperation());
+      on('btn-error-back', 'click', () => clearOperation());
+      on('btn-result-new', 'click', () => clearOperation());
+      on('btn-result-launch', 'click', () => { void retryStart(); });
+      on('btn-retry-start', 'click', () => { void retryStart(); });
+
+      const lockedList = el('locked-vms-list');
+      if (lockedList) {
+        lockedList.addEventListener('click', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-launch-vm]') : null;
+          if (!btn || btn.disabled) return;
+          void launchVM(btn.getAttribute('data-launch-vm'));
+        });
+      }
+
+      on('input-name', 'input', (e) => {
+        state.name = e.target.value;
+        notify();
+      });
+
+      on('input-target-dir', 'input', (e) => { setPath('targetDir', e.target.value); });
+      on('btn-pick-target-dir', 'click', () => { void pickPath('targetDir', 'dir', 'pickTargetDirTitle'); });
+      on('btn-clear-target-dir', 'click', () => { setPath('targetDir', ''); });
+
+      on('select-donor', 'change', (e) => {
+        state.donorName = e.target.value;
+        notify();
+      });
+
+      on('input-ssh-user', 'input', (e) => {
+        state.sshUser = e.target.value;
+        notify();
+      });
+
+      on('toggle-download-ipsw', 'change', (e) => {
+        state.downloadIPSW = Boolean(e.target.checked);
+        invalidateIpswInspection();
+        notify();
+      });
+
+      on('input-ipsw', 'input', (e) => { setPath('ipswPath', e.target.value); });
+      on('btn-pick-ipsw', 'click', () => { void pickPath('ipswPath', 'file', 'pickIPSWTitle', FILE_FILTERS.ipsw); });
+      on('btn-clear-ipsw', 'click', () => { setPath('ipswPath', ''); });
+      on('btn-inspect-ipsw', 'click', () => { void inspectIPSW(); });
+
+      on('input-kdk', 'input', (e) => { setPath('kdkPath', e.target.value); });
+      on('btn-pick-kdk', 'click', () => { void pickPath('kdkPath', 'file', 'pickKDKTitle', FILE_FILTERS.kdk); });
+      on('btn-clear-kdk', 'click', () => { setPath('kdkPath', ''); });
+
+      on('input-manifest', 'input', (e) => { setPath('releaseManifestPath', e.target.value); });
+      on('btn-pick-manifest', 'click', () => { void pickPath('releaseManifestPath', 'file', 'pickManifestTitle', FILE_FILTERS.manifest); });
+      on('btn-clear-manifest', 'click', () => { setPath('releaseManifestPath', ''); });
+
+      on('input-sig', 'input', (e) => { setPath('releaseSigPath', e.target.value); });
+      on('btn-pick-sig', 'click', () => { void pickPath('releaseSigPath', 'file', 'pickSigTitle', FILE_FILTERS.sig); });
+      on('btn-clear-sig', 'click', () => { setPath('releaseSigPath', ''); });
+
+      on('toggle-allow-unsigned', 'change', (e) => {
+        state.allowUnsignedRelease = Boolean(e.target.checked);
+        notify();
+      });
+
+      on('input-disk-size', 'input', (e) => {
+        state.diskSizeGiB = Number(e.target.value);
+        notify();
+      });
+
+      const diskPresets = el('disk-presets');
+      if (diskPresets) {
+        diskPresets.addEventListener('click', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-disk]') : null;
+          if (!btn || btn.disabled) return;
+          state.diskSizeGiB = Number(btn.dataset.disk);
+          notify();
+        });
+      }
+
+      on('input-work-dir', 'input', (e) => { setPath('workDir', e.target.value); });
+      on('btn-pick-work-dir', 'click', () => { void pickPath('workDir', 'dir', 'pickWorkDirTitle'); });
+      on('btn-clear-work-dir', 'click', () => { setPath('workDir', ''); });
+
+      on('input-import-disk', 'input', (e) => { setPath('diskPath', e.target.value); });
+      on('btn-pick-import-disk', 'click', () => { void pickPath('diskPath', 'file', 'pickDiskTitle', FILE_FILTERS.disk); });
+      on('btn-clear-import-disk', 'click', () => { setPath('diskPath', ''); });
+
+      on('input-opencore', 'input', (e) => { setPath('openCorePath', e.target.value); });
+      on('btn-pick-opencore', 'click', () => { void pickPath('openCorePath', 'file', 'pickOpenCoreTitle', FILE_FILTERS.openCore); });
+      on('btn-clear-opencore', 'click', () => { setPath('openCorePath', ''); });
+
+      on('input-ovmf-dir', 'input', (e) => { setPath('ovmfDir', e.target.value); });
+      on('btn-pick-ovmf-dir', 'click', () => { void pickPath('ovmfDir', 'dir', 'pickOVMFTitle'); });
+      on('btn-clear-ovmf-dir', 'click', () => { setPath('ovmfDir', ''); });
+
+      on('input-efi-dir', 'input', (e) => { setPath('efiDir', e.target.value); });
+      on('btn-pick-efi-dir', 'click', () => { void pickPath('efiDir', 'dir', 'pickEFITitle'); });
+      on('btn-clear-efi-dir', 'click', () => { setPath('efiDir', ''); });
+
+      on('input-import-ipsw', 'input', (e) => { setPath('ipswPath', e.target.value); });
+      on('btn-pick-import-ipsw', 'click', () => { void pickPath('ipswPath', 'file', 'pickIPSWTitle', FILE_FILTERS.ipsw); });
+      on('btn-clear-import-ipsw', 'click', () => { setPath('ipswPath', ''); });
+      on('btn-inspect-import-ipsw', 'click', () => { void inspectIPSW(); });
+
+      on('range-cpus', 'input', (e) => {
+        state.cpus = Number(e.target.value);
+        notify();
+      });
+      on('input-cpus', 'input', (e) => {
+        state.cpus = Number(e.target.value);
+        notify();
+      });
+
+      on('input-mem', 'input', (e) => {
+        state.memGB = Number(e.target.value);
+        notify();
+      });
+
+      const memPresets = el('mem-presets');
+      if (memPresets) {
+        memPresets.addEventListener('click', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-mem]') : null;
+          if (!btn || btn.disabled) return;
+          state.memGB = Number(btn.dataset.mem);
+          notify();
+        });
+      }
+
+      on('select-resolution', 'change', (e) => {
+        state.resolution = e.target.value;
+        notify();
+      });
+
+      on('select-gpu', 'change', (e) => {
+        state.gpu = e.target.value;
+        notify();
+      });
+
+      on('toggle-inject-gpu', 'change', (e) => {
+        if (state.mode === 'build') state.buildInjectGPU = Boolean(e.target.checked);
+        else state.importInjectGPU = Boolean(e.target.checked);
+        notify();
+      });
+
+      on('toggle-start', 'change', (e) => {
+        state.startAfter = Boolean(e.target.checked);
+        notify();
+      });
+
+      on('gg-form', 'submit', (e) => {
+        e.preventDefault();
+        void submit();
+      });
+    }
+
+    function syncPathInput(inputId, clearBtnId, pickBtnId, value, placeholder, disabled) {
+      const input = el(inputId);
+      if (input) {
+        if (input.value !== value) input.value = value;
+        if (placeholder !== undefined) input.placeholder = placeholder;
+        input.disabled = disabled;
+      }
+      const hasVal = Boolean(trimPath(value));
+      setHidden(el(clearBtnId), !hasVal);
+      if (el(clearBtnId)) el(clearBtnId).disabled = disabled;
+      if (el(pickBtnId)) el(pickBtnId).disabled = disabled;
+    }
+
+    function render() {
+      if (!doc) return;
+      const v = validateForm(state);
+      const st = state.status;
+      const targetVersion = (st && st.targetVersion) || '27.2.1';
+      const targetBuild = (st && st.targetBuild) || '26B131';
+      const donorBuild = (st && st.donorBuild) || '25G342';
+      const minDisk = v.minDiskGiB;
+      const minFree = (st && st.minFreeSpaceGiB > 0) ? st.minFreeSpaceGiB : 120;
+      const donors = Array.isArray(st && st.donors) ? st.donors : [];
+      const lockedVMs = Array.isArray(st && st.lockedVMs) ? st.lockedVMs : [];
+      const host = (st && st.host) || { logicalCPUs: 8, totalRAMGB: 16, gpus: [] };
+      const locked = v.isRunning;
+      const filePh = t('pathPlaceholderFile');
+      const dirPh = t('pathPlaceholderDir');
+
+      // Static i18n nodes
+      if (typeof doc.querySelectorAll === 'function') {
+        const i18nNodes = doc.querySelectorAll('[data-i18n]');
+        for (const node of i18nNodes) {
+          const key = node.getAttribute('data-i18n');
+          if (key) node.textContent = t(key);
+        }
+      }
+
+      setText(el('gg-subtitle'), t('subtitle', { version: targetVersion, build: targetBuild }));
+      setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild }));
+
+      const refreshBtn = el('btn-refresh');
+      if (refreshBtn) refreshBtn.disabled = state.statusLoading || locked;
+
+      // Status banners
+      setHidden(el('status-loading'), !state.statusLoading);
+      setHidden(el('status-error'), state.statusLoading || !state.statusError);
+      setText(el('status-error-text'), state.statusError);
+      setHidden(el('status-unsupported'), state.statusLoading || Boolean(state.statusError) || !st || Boolean(st.supported));
+      setText(el('status-unsupported-reason'), (st && st.reason) || '');
+
+      const showStatusCard = !state.statusLoading && !state.statusError && Boolean(st);
+      setHidden(el('status-card'), !showStatusCard);
+      if (showStatusCard) {
+        const kvRuntime = el('kv-runtime');
+        if (kvRuntime) {
+          kvRuntime.textContent = '';
+          const badge = doc.createElement('span');
+          badge.className = st.supported ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-danger';
+          badge.textContent = st.supported
+            ? (st.runtimeCommit ? t('statusRuntimeReady', { commit: st.runtimeCommit }) : t('statusRuntimeReadyShort'))
+            : t('statusRuntimeUnavailable');
+          kvRuntime.appendChild(badge);
+        }
+
+        const kvKexts = el('kv-kexts');
+        if (kvKexts) {
+          kvKexts.textContent = '';
+          const badge = doc.createElement('span');
+          badge.className = st.prebuiltKextsReady ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-warn';
+          badge.textContent = st.prebuiltKextsReady ? t('statusKextsReady') : t('statusKextsMissing');
+          kvKexts.appendChild(badge);
+          if (!st.prebuiltKextsReady && st.prebuiltKextsReason) {
+            const note = doc.createElement('span');
+            note.className = 'gg-row-desc';
+            note.textContent = st.prebuiltKextsReason;
+            kvKexts.appendChild(note);
+          }
+        }
+
+        const kvDonors = el('kv-donors');
+        if (kvDonors) {
+          kvDonors.textContent = '';
+          if (!st.supported) {
+            kvDonors.textContent = '—';
+          } else if (donors.length > 0) {
+            const badge = doc.createElement('span');
+            badge.className = 'gg-badge gg-badge-accent';
+            badge.textContent = t('statusDonorsCount', { n: donors.length });
+            kvDonors.appendChild(badge);
+            const names = doc.createElement('span');
+            names.className = 'gg-mono-sm';
+            names.textContent = donors.map((d) => d.name).join(', ');
+            kvDonors.appendChild(names);
+          } else {
+            const badge = doc.createElement('span');
+            badge.className = 'gg-badge gg-badge-warn';
+            badge.textContent = t('statusDonorsNone');
+            kvDonors.appendChild(badge);
+          }
+        }
+
+        setText(el('kv-target-spec'), t('statusTargetSpecValue', {
+          version: targetVersion,
+          build: targetBuild,
+          donorBuild,
+          minDisk,
+          minFree,
+        }));
+      }
+
+      // Locked VMs card
+      const showLockedVMs = showStatusCard && lockedVMs.length > 0;
+      setHidden(el('locked-vms-card'), !showLockedVMs);
+      if (showLockedVMs) {
+        const list = el('locked-vms-list');
+        if (list) {
+          list.textContent = '';
+          for (const vm of lockedVMs) {
+            const row = doc.createElement('div');
+            row.className = 'gg-row';
+
+            const info = doc.createElement('div');
+            info.className = 'gg-row-info';
+
+            const titleRow = doc.createElement('div');
+            titleRow.className = 'gg-locked-vm-meta';
+
+            const title = doc.createElement('span');
+            title.className = 'gg-row-title';
+            title.textContent = vm.name || '';
+            titleRow.appendChild(title);
+
+            const isVMRunning = String(vm.state || '').toLowerCase() === 'running';
+            const stateBadge = doc.createElement('span');
+            stateBadge.className = isVMRunning ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-accent';
+            stateBadge.textContent = isVMRunning ? t('vmStateRunning') : (vm.state === 'stopped' || !vm.state ? t('vmStateStopped') : vm.state);
+            titleRow.appendChild(stateBadge);
+
+            if (vm.build) {
+              const buildBadge = doc.createElement('span');
+              buildBadge.className = 'gg-badge gg-badge-warn gg-mono-sm';
+              buildBadge.textContent = t('vmBuildTag', { build: vm.build });
+              titleRow.appendChild(buildBadge);
+            }
+
+            info.appendChild(titleRow);
+            if (vm.dir) {
+              const dirEl = doc.createElement('div');
+              dirEl.className = 'gg-row-desc gg-mono-sm';
+              dirEl.textContent = vm.dir;
+              info.appendChild(dirEl);
+            }
+
+            const ctrl = doc.createElement('div');
+            ctrl.className = 'gg-row-ctrl';
+
+            const launchBtn = doc.createElement('button');
+            launchBtn.type = 'button';
+            launchBtn.className = 'gg-btn gg-btn-primary';
+            launchBtn.setAttribute('data-launch-vm', vm.name || '');
+            const isLaunchingThis = state.launchingVMName === vm.name;
+            launchBtn.disabled = locked || Boolean(state.launchingVMName) || isVMRunning;
+            launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
+            ctrl.appendChild(launchBtn);
+
+            row.appendChild(info);
+            row.appendChild(ctrl);
+            list.appendChild(row);
+          }
+        }
+
+        const fbWrap = el('locked-vm-feedback-wrap');
+        const fbBox = el('locked-vm-feedback');
+        const hasLaunchFb = Boolean(state.launchedVMName || state.launchError);
+        setHidden(fbWrap, !hasLaunchFb);
+        if (hasLaunchFb && fbBox) {
+          fbBox.classList.remove('gg-notice-ok', 'gg-notice-error');
+          if (state.launchError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('launchFailed', {
+              name: state.launchErrorVMName || '',
+              err: state.launchError,
+            }));
+          } else {
+            fbBox.classList.add('gg-notice-ok');
+            setText(el('locked-vm-feedback-text'), t('launchSucceeded', {
+              name: state.launchedVMName,
+            }));
+          }
+        }
+      }
+
+      // Tabs
+      const tabBuild = el('tab-build');
+      const tabImport = el('tab-import');
+      if (tabBuild) {
+        tabBuild.classList.toggle('is-active', state.mode === 'build');
+        tabBuild.setAttribute('aria-selected', String(state.mode === 'build'));
+        tabBuild.disabled = locked || state.startingVM;
+      }
+      if (tabImport) {
+        tabImport.classList.toggle('is-active', state.mode === 'import');
+        tabImport.setAttribute('aria-selected', String(state.mode === 'import'));
+        tabImport.disabled = locked || state.startingVM;
+      }
+
+      // Operation panels
+      const op = state.operation;
+      const showProgress = Boolean(op && op.status === 'running');
+      const showCanceled = Boolean(op && op.status === 'canceled');
+      const showError = Boolean(op && op.status === 'error');
+      const showResult = Boolean(op && op.status === 'done' && op.result);
+
+      setHidden(el('panel-progress'), !showProgress);
+      if (showProgress) {
+        setText(el('op-title'), t(op.mode === 'build' ? 'runningBuild' : 'runningImport', { name: op.vmName }));
+        setText(el('op-message'), op.message || '');
+        setText(el('op-percent'), `${op.progress}%`);
+        const fill = el('op-progress-fill');
+        if (fill && fill.style) fill.style.width = `${op.progress}%`;
+
+        const cancelBtn = el('btn-cancel-op');
+        if (cancelBtn) {
+          cancelBtn.disabled = !op.cancelable || state.canceling;
+          cancelBtn.textContent = state.canceling ? t('cancelingTask') : t('cancelTask');
+        }
+
+        const stepper = el('op-stepper');
+        if (stepper && typeof stepper.querySelectorAll === 'function') {
+          const activeIdx = Math.max(0, STEP_ORDER.indexOf(op.step));
+          for (const li of stepper.querySelectorAll('.gg-step')) {
+            const stepName = li.getAttribute('data-step');
+            const idx = STEP_ORDER.indexOf(stepName);
+            li.classList.toggle('is-done', idx >= 0 && idx < activeIdx);
+            li.classList.toggle('is-active', idx === activeIdx);
+          }
+        }
+      }
+
+      setHidden(el('panel-canceled'), !showCanceled);
+      if (showCanceled) {
+        setText(el('canceled-title'), t('canceledTitle', { name: op.vmName }));
+      }
+
+      setHidden(el('panel-error'), !showError);
+      if (showError) {
+        setText(el('error-summary'), op.error || 'Operation failed');
+        setHidden(el('error-detail-wrap'), !op.errorDetail);
+        setText(el('error-detail'), op.errorDetail || '');
+      }
+
+      setHidden(el('panel-result'), !showResult);
+      if (showResult) {
+        const res = op.result;
+        const resultVMName = res.name || op.vmName;
+        setText(el('result-title'), t('resultTitle', { name: resultVMName }));
+        setText(el('result-dir'), res.dir || '');
+        setHidden(el('result-disk-row'), !res.diskPath);
+        setText(el('result-disk'), res.diskPath || '');
+        setHidden(el('result-oc-row'), !res.openCorePath);
+        setText(el('result-oc'), res.openCorePath || '');
+        setHidden(el('result-efi-row'), !res.efiPath);
+        setText(el('result-efi'), res.efiPath || '');
+
+        setHidden(el('result-started-msg'), !state.startedVM);
+        if (state.startedVM) {
+          setText(el('result-started-msg'), t('startSucceeded', { name: resultVMName }));
+        }
+
+        const startErrText = state.startedVM ? '' : (state.startRetryError || res.startError || '');
+        setHidden(el('panel-start-error'), !startErrText);
+        if (startErrText) {
+          setText(el('start-error-text'), startErrText);
+          const retryBtn = el('btn-retry-start');
+          if (retryBtn) {
+            retryBtn.disabled = state.startingVM || Boolean(state.launchingVMName);
+            retryBtn.textContent = state.startingVM ? t('retryingStart') : t('retryStart');
+          }
+        }
+
+        const showResultLaunchBtn = !state.startedVM && !startErrText;
+        const resultLaunchBtn = el('btn-result-launch');
+        setHidden(resultLaunchBtn, !showResultLaunchBtn);
+        if (resultLaunchBtn && showResultLaunchBtn) {
+          resultLaunchBtn.disabled = state.startingVM || Boolean(state.launchingVMName);
+          resultLaunchBtn.textContent = state.startingVM ? t('launching') : t('launchSafely');
+        }
+      }
+
+      // Form sections
+      setHidden(el('section-build'), state.mode !== 'build');
+      setHidden(el('section-import'), state.mode !== 'import');
+
+      // Basics
+      const nameInput = el('input-name');
+      if (nameInput) {
+        if (nameInput.value !== state.name) nameInput.value = state.name;
+        nameInput.disabled = locked;
+      }
+      const nameErrMsg = v.nameError === 'invalid'
+        ? t('errNameInvalid')
+        : v.nameError === 'reserved'
+          ? t('errNameReserved')
+          : v.nameError === 'sameAsDonor'
+            ? t('errNameSameAsDonor')
+            : '';
+      setHidden(el('err-name'), !nameErrMsg);
+      setText(el('err-name'), nameErrMsg);
+
+      setText(el('desc-target-dir'), t('fieldTargetDirDefault'));
+      syncPathInput('input-target-dir', 'btn-clear-target-dir', 'btn-pick-target-dir', state.targetDir, dirPh, locked);
+
+      // Build section
+      const showEmptyDonor = Boolean(st && !state.statusLoading && !state.statusError && st.supported && donors.length === 0);
+      setHidden(el('empty-donor-notice'), !showEmptyDonor);
+      setHidden(el('row-donor'), donors.length === 0);
+
+      const donorSelect = el('select-donor');
+      if (donorSelect) {
+        donorSelect.textContent = '';
+        for (const d of donors) {
+          const opt = doc.createElement('option');
+          opt.value = d.name;
+          opt.textContent = d.macOSVersion ? `${d.name} (macOS ${d.macOSVersion})` : d.name;
+          if (d.name === state.donorName) opt.selected = true;
+          donorSelect.appendChild(opt);
+        }
+        donorSelect.disabled = locked || state.statusLoading;
+      }
+      setText(el('desc-donor'), t('fieldDonorDesc', { donorBuild }));
+
+      const selectedDonor = donors.find((d) => d.name === state.donorName);
+      setText(
+        el('desc-ssh-user'),
+        selectedDonor && selectedDonor.sshUser
+          ? t('fieldSSHUserDescSaved', { user: selectedDonor.sshUser })
+          : t('fieldSSHUserDescDefault'),
+      );
+      const sshInput = el('input-ssh-user');
+      if (sshInput) {
+        if (sshInput.value !== state.sshUser) sshInput.value = state.sshUser;
+        sshInput.placeholder = (selectedDonor && selectedDonor.sshUser) || 'admin';
+        sshInput.disabled = locked;
+      }
+      setHidden(el('err-ssh-user'), !v.sshUserError);
+      setText(el('err-ssh-user'), v.sshUserError ? t('errSSHUserInvalid') : '');
+
+      const dlToggle = el('toggle-download-ipsw');
+      if (dlToggle) {
+        dlToggle.checked = state.downloadIPSW;
+        dlToggle.disabled = locked;
+      }
+      setHidden(el('row-ipsw'), state.downloadIPSW);
+
+      const hasIpsw = Boolean(trimPath(state.ipswPath));
+      syncPathInput('input-ipsw', 'btn-clear-ipsw', 'btn-pick-ipsw', state.ipswPath, filePh, locked);
+      const inspectBtn = el('btn-inspect-ipsw');
+      if (inspectBtn) {
+        inspectBtn.disabled = locked || state.ipswInspecting || !hasIpsw;
+        inspectBtn.textContent = state.ipswInspecting ? t('inspectingIPSW') : t('inspectIPSW');
+      }
+
+      const renderIpswInspectBox = (boxId, titleId, subId) => {
+        const inspectResultBox = el(boxId);
+        if (!inspectResultBox) return;
+        const hasInspect = Boolean(state.ipswInfo || state.ipswError);
+        setHidden(inspectResultBox, !hasInspect);
+        if (hasInspect) {
+          inspectResultBox.classList.remove('gg-notice-ok', 'gg-notice-error');
+          if (state.ipswError) {
+            inspectResultBox.classList.add('gg-notice-error');
+            setText(el(titleId), t('ipswError', { err: state.ipswError }));
+            setText(el(subId), '');
+          } else if (state.ipswInfo) {
+            inspectResultBox.classList.add(state.ipswInfo.supported ? 'gg-notice-ok' : 'gg-notice-error');
+            setText(el(titleId), state.ipswInfo.supported
+              ? t('ipswValid', {
+                version: state.ipswInfo.version || '',
+                build: state.ipswInfo.build || '',
+                size: formatBytes(state.ipswInfo.sizeBytes),
+              })
+              : t('ipswInvalid', {
+                version: state.ipswInfo.version || '',
+                build: state.ipswInfo.build || '',
+                reason: state.ipswInfo.reason || '',
+              }));
+            setText(el(subId), state.ipswInfo.name || '');
+          }
+        }
+      };
+
+      renderIpswInspectBox('ipsw-inspect-result', 'ipsw-inspect-title', 'ipsw-inspect-sub');
+
+      setText(el('desc-kdk'), t('fieldKDKDesc', { donorBuild }));
+      syncPathInput('input-kdk', 'btn-clear-kdk', 'btn-pick-kdk', state.kdkPath, filePh, locked);
+
+      // Advanced release manifest
+      const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+      setText(el('desc-manifest'), t('fieldReleaseManifestDesc'));
+      syncPathInput('input-manifest', 'btn-clear-manifest', 'btn-pick-manifest', state.releaseManifestPath, filePh, locked);
+
+      setText(el('desc-sig'), t('fieldReleaseSigDesc'));
+      const sigDisabled = locked || !hasManifest || state.allowUnsignedRelease;
+      syncPathInput('input-sig', 'btn-clear-sig', 'btn-pick-sig', state.releaseSigPath, filePh, sigDisabled);
+      if (el('row-release-sig')) el('row-release-sig').classList.toggle('is-disabled', sigDisabled);
+      setHidden(el('err-release-sig'), !v.releaseSigError);
+      setText(el('err-release-sig'), v.releaseSigError ? t('errReleaseSigRequired') : '');
+
+      const unsignedToggle = el('toggle-allow-unsigned');
+      if (unsignedToggle) {
+        unsignedToggle.checked = state.allowUnsignedRelease;
+        unsignedToggle.disabled = locked || !hasManifest;
+      }
+      if (el('row-allow-unsigned')) el('row-allow-unsigned').classList.toggle('is-disabled', locked || !hasManifest);
+
+      // Storage
+      setText(el('desc-disk-size'), t('fieldDiskSizeHint', { min: minDisk }));
+      setHidden(el('err-disk-size'), !v.diskSizeError);
+      setText(el('err-disk-size'), v.diskSizeError ? t('errDiskSizeInvalid', { min: minDisk }) : '');
+      const diskInput = el('input-disk-size');
+      if (diskInput) {
+        diskInput.min = String(minDisk);
+        if (Number(diskInput.value) !== state.diskSizeGiB) diskInput.value = String(state.diskSizeGiB);
+        diskInput.disabled = locked;
+      }
+      const diskPresets = el('disk-presets');
+      if (diskPresets && typeof diskPresets.querySelectorAll === 'function') {
+        for (const btn of diskPresets.querySelectorAll('[data-disk]')) {
+          btn.classList.toggle('is-active', Number(btn.dataset.disk) === Number(state.diskSizeGiB));
+          btn.disabled = locked;
+        }
+      }
+
+      setText(el('desc-work-dir'), t('fieldWorkDirDefault', { minFree }));
+      syncPathInput('input-work-dir', 'btn-clear-work-dir', 'btn-pick-work-dir', state.workDir, dirPh, locked);
+
+      // Import section
+      setText(el('desc-import-disk'), t('fieldImportDiskDesc'));
+      syncPathInput('input-import-disk', 'btn-clear-import-disk', 'btn-pick-import-disk', state.diskPath, filePh, locked);
+      setHidden(el('err-import-disk'), !v.importDiskError);
+      setText(el('err-import-disk'), v.importDiskError ? t('errImportDiskRequired') : '');
+
+      setText(el('desc-opencore'), t('fieldOpenCoreDesc'));
+      syncPathInput('input-opencore', 'btn-clear-opencore', 'btn-pick-opencore', state.openCorePath, filePh, locked);
+      setHidden(el('err-import-boot'), !v.importBootError);
+      setText(el('err-import-boot'), v.importBootError ? t('errImportBootRequired') : '');
+
+      setText(el('title-ovmf-dir'), v.ovmfRequired ? t('fieldOVMFDirRequired') : t('fieldOVMFDir'));
+      setText(
+        el('desc-ovmf-dir'),
+        v.ovmfRequired ? t('fieldOVMFDirRequiredDesc') : t('fieldOVMFDirDesc'),
+      );
+      syncPathInput('input-ovmf-dir', 'btn-clear-ovmf-dir', 'btn-pick-ovmf-dir', state.ovmfDir, dirPh, locked);
+      setHidden(el('err-ovmf-dir'), !v.importOvmfError);
+      setText(el('err-ovmf-dir'), v.importOvmfError ? t('errImportOVMFRequired') : '');
+
+      setText(el('desc-efi-dir'), t('fieldEFIDirDesc'));
+      syncPathInput('input-efi-dir', 'btn-clear-efi-dir', 'btn-pick-efi-dir', state.efiDir, dirPh, locked);
+
+      syncPathInput('input-import-ipsw', 'btn-clear-import-ipsw', 'btn-pick-import-ipsw', state.ipswPath, filePh, locked);
+      const importInspectBtn = el('btn-inspect-import-ipsw');
+      if (importInspectBtn) {
+        importInspectBtn.disabled = locked || state.ipswInspecting || !hasIpsw;
+        importInspectBtn.textContent = state.ipswInspecting ? t('inspectingIPSW') : t('inspectIPSW');
+      }
+      renderIpswInspectBox('import-ipsw-inspect-result', 'import-ipsw-inspect-title', 'import-ipsw-inspect-sub');
+
+      // Hardware section
+      const maxThreads = Math.max(Number(host.logicalCPUs) || 16, 1);
+      const recCPU = recommendedCPUs(host);
+      setText(el('desc-cpus'), t('fieldCPUsDesc', { total: maxThreads, rec: recCPU }));
+      const cpuRange = el('range-cpus');
+      const cpuNum = el('input-cpus');
+      if (cpuRange) {
+        cpuRange.max = String(maxThreads);
+        cpuRange.value = String(state.cpus);
+        cpuRange.disabled = locked;
+      }
+      if (cpuNum) {
+        cpuNum.max = String(maxThreads);
+        if (Number(cpuNum.value) !== state.cpus) cpuNum.value = String(state.cpus);
+        cpuNum.disabled = locked;
+      }
+
+      const maxMem = memoryMaxGB(host);
+      const recMem = recommendedMemoryGB(host);
+      setText(el('desc-mem'), t('fieldMemoryDesc', { total: host.totalRAMGB || 16, rec: recMem }));
+      const memNum = el('input-mem');
+      if (memNum) {
+        memNum.max = String(maxMem);
+        if (Number(memNum.value) !== state.memGB) memNum.value = String(state.memGB);
+        memNum.disabled = locked;
+      }
+      const memPresets = el('mem-presets');
+      if (memPresets && typeof memPresets.querySelectorAll === 'function') {
+        for (const btn of memPresets.querySelectorAll('[data-mem]')) {
+          const val = Number(btn.dataset.mem);
+          btn.classList.toggle('is-active', val === Number(state.memGB));
+          btn.disabled = locked || val > maxMem;
+        }
+      }
+
+      const resSelect = el('select-resolution');
+      if (resSelect) {
+        resSelect.value = state.resolution;
+        resSelect.disabled = locked;
+      }
+
+      const gpus = (Array.isArray(host.gpus) ? host.gpus : []).filter((g) => g && g.kind !== 'virtual');
+      const gpuSelect = el('select-gpu');
+      if (gpuSelect) {
+        gpuSelect.textContent = '';
+        const autoOpt = doc.createElement('option');
+        autoOpt.value = 'auto';
+        autoOpt.textContent = t('fieldGPUAuto');
+        if (state.gpu === 'auto') autoOpt.selected = true;
+        gpuSelect.appendChild(autoOpt);
+        for (const g of gpus) {
+          const opt = doc.createElement('option');
+          opt.value = g.name;
+          opt.textContent = g.name;
+          if (state.gpu === g.name) opt.selected = true;
+          gpuSelect.appendChild(opt);
+        }
+        gpuSelect.disabled = locked;
+      }
+      const selectedGPU = gpus.find((g) => g.name === state.gpu);
+      const compatText = selectedGPU && selectedGPU.compat ? selectedGPU.compat : '';
+      setHidden(el('desc-gpu-compat'), !compatText);
+      setText(el('desc-gpu-compat'), compatText);
+
+      // GPU Kext injection
+      const hasEfiDir = Boolean(trimPath(state.efiDir));
+      const injectDisabled = locked || !v.kextsReady || (state.mode === 'import' && !hasEfiDir);
+      const injectToggle = el('toggle-inject-gpu');
+      if (injectToggle) {
+        injectToggle.checked = state.mode === 'build'
+          ? Boolean(state.buildInjectGPU && v.kextsReady)
+          : Boolean(state.importInjectGPU && v.kextsReady && hasEfiDir);
+        injectToggle.disabled = injectDisabled;
+      }
+      if (el('row-inject-gpu')) el('row-inject-gpu').classList.toggle('is-disabled', injectDisabled);
+      setText(
+        el('desc-inject-gpu'),
+        !v.kextsReady
+          ? ((st && st.prebuiltKextsReason) || t('fieldInjectGPUNoKexts'))
+          : (state.mode === 'import' && !hasEfiDir)
+            ? t('fieldInjectGPUNeedsEFI')
+            : t('fieldInjectGPUDesc'),
+      );
+
+      const startToggle = el('toggle-start');
+      if (startToggle) {
+        startToggle.checked = state.startAfter;
+        startToggle.disabled = locked;
+      }
+
+      // Footer & Submit
+      const submitBtn = el('btn-submit');
+      if (submitBtn) submitBtn.disabled = !v.canSubmit;
+      setText(el('btn-submit-label'), t(state.mode === 'build' ? 'submitBuild' : 'submitImport'));
+      setText(
+        el('footer-hint'),
+        v.canSubmit
+          ? t(state.mode === 'build' ? 'footerReadyBuild' : 'footerReadyImport')
+          : t('footerBlocked'),
+      );
+    }
+
+    bindDOM();
+
+    return {
+      state,
+      getState: () => state,
+      subscribe(fn) {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      init,
+      refreshStatus,
+      pollOperationStatus,
+      applyActiveOperation,
+      setMode,
+      setPath,
+      pickPath,
+      inspectIPSW,
+      submit,
+      cancel,
+      launchVM,
+      retryStart,
+      clearOperation,
+      render,
+      destroy() {
+        destroyed = true;
+        stopPolling();
+        for (const u of unsubs) u();
+        unsubs.length = 0;
+        listeners.clear();
+      },
+    };
+  }
+
+  function boot() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+    const bridge = createBridgeClient(window, window.parent);
+    const controller = createPanelController({ bridge, doc: document });
+    void controller.init();
+    return { bridge, controller };
+  }
+
+  if (
+    typeof window !== 'undefined'
+    && typeof document !== 'undefined'
+    && !window.__GOLDENGATE_DISABLE_AUTOBOOT__
+  ) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => { boot(); });
+    } else {
+      boot();
+    }
+  }
+
+  return {
+    STEP_ORDER,
+    FILE_FILTERS,
+    MESSAGES,
+    normalizeLocale,
+    translate,
+    formatBytes,
+    recommendedCPUs,
+    recommendedMemoryGB,
+    memoryMaxGB,
+    validateVMName,
+    validateSSHUser,
+    validateForm,
+    buildInvokeArgs,
+    createBridgeClient,
+    createPanelController,
+    boot,
+  };
+});
+
+</script>
 </body>
 </html>

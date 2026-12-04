@@ -123,6 +123,11 @@ test('static assets obey Reims-Go CSP, CSS safety, and bridgeApi 1.0.0 rules', (
   assert.equal(/\burl\s*\(/i.test(css), false, 'styles.css must not use url()');
   assert.equal(/<\/style/i.test(css), false, 'styles.css must not contain </style');
   assert.equal(/\bexpression\s*\(/i.test(css), false, 'styles.css must not use expression()');
+  assert.equal(/<link\b[^>]*rel=["']stylesheet["']/i.test(html), false, 'index.html must inline CSS for opaque-origin sandbox CSP');
+  const scriptSrcRe = new RegExp('<' + 'script\\b[^>]*\\bsrc=', 'i');
+  assert.equal(scriptSrcRe.test(html), false, 'index.html must inline JS for opaque-origin sandbox CSP');
+  assert.equal(html.includes('<style id="gg-inline-styles">'), true, 'index.html must contain inlined styles');
+  assert.equal(html.includes('<' + 'script id="gg-inline-app">'), true, 'index.html must contain inlined app script');
 });
 
 test('bridge handshake strictly uses bridgeApi 1.0.0 methods and handles theme/locale events', async () => {
