@@ -243,11 +243,19 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 	if _, err := r.Tool(ctx, stage, r.QemuImg, "convert", "-O", "raw", "fat:"+filepath.ToSlash(efi), rawPath); err != nil {
 		return "", "", err
 	}
+	gptPath := filepath.Join(stage, "efi-gpt.img")
+	wrapped, err := goldengate.WrapMBRFATAsGPTESP(rawPath, gptPath)
+	if err != nil {
+		return "", "", fmt.Errorf("wrap OpenCore EFI partition: %w", err)
+	}
+	if wrapped {
+		return boot, efi, r.convertDisk(ctx, gptPath, boot, true)
+	}
 	raw, err := os.OpenFile(rawPath, os.O_RDWR, 0)
 	if err != nil {
 		return "", "", err
 	}
-	// QEMU's virtual FAT disk needs an EFI system partition type in the MBR.
+	// Keep the legacy conversion for synthetic images from the test tool.
 	_, err = raw.WriteAt([]byte{0xef}, 446+4)
 	if err := errors.Join(err, raw.Close()); err != nil {
 		return "", "", err
