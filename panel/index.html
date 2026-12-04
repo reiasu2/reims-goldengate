@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="zh-CN" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Golden Gate (macOS 27)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="gg-shell">
+    <header class="gg-header">
+      <div class="gg-header-main">
+        <div class="gg-title-row">
+          <h1 class="gg-title" data-i18n="title">Golden Gate (macOS 27)</h1>
+          <span class="gg-badge gg-badge-warn" data-i18n="experimentalTag">实验性</span>
+        </div>
+        <p class="gg-subtitle" id="gg-subtitle"></p>
+      </div>
+      <div class="gg-header-actions">
+        <button type="button" class="gg-btn gg-btn-ghost" id="btn-refresh">
+          <svg class="gg-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.45-3.73" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <path d="M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span data-i18n="refresh">刷新状态</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="gg-notice gg-notice-warn" id="banner-experimental" role="status">
+      <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M6 2.5h4M7 2.5v3.2L3.6 12a1.2 1.2 0 0 0 1.05 1.8h6.7A1.2 1.2 0 0 0 12.4 12L9 5.7V2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="gg-notice-body">
+        <div class="gg-notice-title" data-i18n="riskTitle">实验性 macOS 27 支持</div>
+        <div class="gg-notice-sub" id="risk-body"></div>
+      </div>
+    </section>
+
+    <section class="gg-notice gg-notice-info is-hidden" id="status-loading" role="status">
+      <span class="gg-spinner" aria-hidden="true"></span>
+      <div class="gg-notice-body">
+        <div class="gg-notice-title" data-i18n="statusLoading">正在检测 Golden Gate 运行时环境…</div>
+      </div>
+    </section>
+
+    <section class="gg-notice gg-notice-error is-hidden" id="status-error" role="alert">
+      <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M8 4.75v3.75M8 11.25h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <div class="gg-notice-body">
+        <div class="gg-notice-title" data-i18n="statusLoadFailed">无法获取 Golden Gate 状态</div>
+        <div class="gg-notice-sub" id="status-error-text"></div>
+      </div>
+      <button type="button" class="gg-btn" id="btn-status-retry" data-i18n="retry">重试</button>
+    </section>
+
+    <section class="gg-notice gg-notice-error is-hidden" id="status-unsupported" role="alert">
+      <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+        <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <div class="gg-notice-body">
+        <div class="gg-notice-title" data-i18n="unavailableTitle">当前运行时暂不支持 Golden Gate</div>
+        <div class="gg-notice-sub" id="status-unsupported-reason"></div>
+      </div>
+      <button type="button" class="gg-btn" id="btn-unsupported-refresh" data-i18n="refresh">刷新状态</button>
+    </section>
+
+    <section class="gg-card is-hidden" id="status-card" aria-label="Environment status">
+      <div class="gg-card-head" data-i18n="statusGroup">环境与运行时状态</div>
+      <div class="gg-kv-list">
+        <div class="gg-kv-row">
+          <span class="gg-kv-label" data-i18n="statusRuntime">运行时支持</span>
+          <span class="gg-kv-val" id="kv-runtime"></span>
+        </div>
+        <div class="gg-kv-row">
+          <span class="gg-kv-label" data-i18n="statusKexts">Reims GPU 驱动包</span>
+          <span class="gg-kv-val" id="kv-kexts"></span>
+        </div>
+        <div class="gg-kv-row">
+          <span class="gg-kv-label" data-i18n="statusDonors">已授权停机供体</span>
+          <span class="gg-kv-val" id="kv-donors"></span>
+        </div>
+        <div class="gg-kv-row">
+          <span class="gg-kv-label" data-i18n="statusTargetSpec">目标规格</span>
+          <span class="gg-kv-val gg-mono-sm" id="kv-target-spec"></span>
+        </div>
+      </div>
+    </section>
+
+    <nav class="gg-segmented" id="mode-tabs" role="tablist" aria-label="Mode">
+      <button type="button" role="tab" class="gg-seg-btn is-active" id="tab-build" data-mode="build" aria-selected="true" data-i18n="tabBuild">从供体构建</button>
+      <button type="button" role="tab" class="gg-seg-btn" id="tab-import" data-mode="import" aria-selected="false" data-i18n="tabImport">导入已有磁盘</button>
+    </nav>
+
+    <!-- Active Operation Progress -->
+    <section class="gg-card gg-op-card is-hidden" id="panel-progress" role="status" aria-live="polite">
+      <div class="gg-op-head">
+        <div class="gg-op-title-wrap">
+          <span class="gg-spinner" aria-hidden="true"></span>
+          <div>
+            <div class="gg-op-title" id="op-title"></div>
+            <div class="gg-op-sub" id="op-message"></div>
+          </div>
+        </div>
+        <div class="gg-op-actions">
+          <span class="gg-op-percent gg-mono" id="op-percent">0%</span>
+          <button type="button" class="gg-btn gg-btn-danger-ghost" id="btn-cancel-op" data-i18n="cancelTask">取消</button>
+        </div>
+      </div>
+      <div class="gg-progress-track" aria-hidden="true">
+        <div class="gg-progress-fill" id="op-progress-fill"></div>
+      </div>
+      <ol class="gg-stepper" id="op-stepper">
+        <li class="gg-step" data-step="download"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepDownload">下载</span></li>
+        <li class="gg-step" data-step="prepare"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepPrepare">准备</span></li>
+        <li class="gg-step" data-step="assemble"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepAssemble">构建</span></li>
+        <li class="gg-step" data-step="upload"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepUpload">导入</span></li>
+        <li class="gg-step" data-step="complete"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepComplete">完成</span></li>
+      </ol>
+    </section>
+
+    <!-- Canceled Notice -->
+    <section class="gg-notice gg-notice-info is-hidden" id="panel-canceled" role="status">
+      <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M8 7v4M8 5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <div class="gg-notice-body">
+        <div class="gg-notice-title" id="canceled-title"></div>
+        <div class="gg-notice-sub" data-i18n="canceledDesc">操作已中止，你可以调整参数后重新开始。</div>
+      </div>
+      <button type="button" class="gg-btn" id="btn-canceled-back" data-i18n="backToEdit">返回编辑</button>
+    </section>
+
+    <!-- Error Notice -->
+    <section class="gg-notice gg-notice-error is-hidden" id="panel-error" role="alert">
+      <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M8 4.75v3.75M8 11.25h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <div class="gg-notice-body">
+        <div class="gg-notice-title" id="error-summary"></div>
+        <details class="gg-details is-hidden" id="error-detail-wrap">
+          <summary data-i18n="rawDetailsToggle">查看技术详情</summary>
+          <pre class="gg-pre gg-mono" id="error-detail"></pre>
+        </details>
+      </div>
+      <button type="button" class="gg-btn" id="btn-error-back" data-i18n="backToEdit">返回编辑重试</button>
+    </section>
+
+    <!-- Success Result -->
+    <section class="gg-stack is-hidden" id="panel-result">
+      <div class="gg-notice gg-notice-ok" role="status">
+        <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/>
+          <path d="m5.2 8.2 1.9 1.9 3.8-4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="gg-notice-body">
+          <div class="gg-notice-title" id="result-title"></div>
+          <div class="gg-result-paths">
+            <div class="gg-result-line"><span data-i18n="resultDir">目录</span>: <span class="gg-mono" id="result-dir"></span></div>
+            <div class="gg-result-line is-hidden" id="result-disk-row"><span data-i18n="resultDisk">磁盘</span>: <span class="gg-mono" id="result-disk"></span></div>
+            <div class="gg-result-line is-hidden" id="result-oc-row"><span data-i18n="resultOpenCore">OpenCore</span>: <span class="gg-mono" id="result-oc"></span></div>
+            <div class="gg-result-line is-hidden" id="result-efi-row"><span data-i18n="resultEFI">EFI</span>: <span class="gg-mono" id="result-efi"></span></div>
+          </div>
+          <div class="gg-notice-sub is-hidden" id="result-started-msg"></div>
+        </div>
+        <button type="button" class="gg-btn gg-btn-ghost" id="btn-result-new" data-i18n="newOperation">新建</button>
+      </div>
+
+      <div class="gg-notice gg-notice-warn is-hidden" id="panel-start-error" role="alert">
+        <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <div class="gg-notice-body">
+          <div class="gg-notice-title" data-i18n="startFailedTitle">虚拟机已创建，但自动启动失败</div>
+          <div class="gg-notice-sub" id="start-error-text"></div>
+        </div>
+        <button type="button" class="gg-btn gg-btn-primary" id="btn-retry-start" data-i18n="retryStart">重试启动</button>
+      </div>
+    </section>
+
+    <!-- Main Form -->
+    <form id="gg-form" class="gg-form" novalidate>
+      <!-- Basics -->
+      <section class="gg-card">
+        <div class="gg-card-head" data-i18n="sectionBasics">基本信息与目标目录</div>
+        <div class="gg-rows">
+          <div class="gg-row" id="row-name">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="input-name" data-i18n="fieldName">虚拟机名称</label>
+              <div class="gg-row-desc" data-i18n="fieldNameHint">1–64 个字母、数字、点、下划线或连字符，不能以句点结尾。</div>
+              <div class="gg-field-error is-hidden" id="err-name" role="alert"></div>
+            </div>
+            <div class="gg-row-ctrl">
+              <input id="input-name" class="gg-input gg-input-name" type="text" value="macos-goldengate" spellcheck="false" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="gg-row">
+            <div class="gg-row-info">
+              <div class="gg-row-title" data-i18n="fieldTargetDir">目标目录</div>
+              <div class="gg-row-desc" id="desc-target-dir" data-i18n="fieldTargetDirDefault">默认保存在 Reims 虚拟机目录中</div>
+            </div>
+            <div class="gg-row-ctrl gg-hstack">
+              <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-target-dir" data-i18n="useDefault">恢复默认</button>
+              <button type="button" class="gg-btn" id="btn-pick-target-dir" data-i18n="chooseFolder">选择目录</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Mode 1: Build from donor -->
+      <div id="section-build" class="gg-stack">
+        <section class="gg-card">
+          <div class="gg-card-head" data-i18n="sectionBuildInputs">供体与系统镜像</div>
+          <div class="gg-rows">
+            <div class="gg-row-notice is-hidden" id="empty-donor-notice">
+              <div class="gg-notice gg-notice-warn" role="status">
+                <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+                  <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+                <div class="gg-notice-body">
+                  <div class="gg-notice-title" data-i18n="donorEmptyTitle">未找到已授权的停机供体虚拟机</div>
+                  <div class="gg-notice-sub" data-i18n="donorEmptyDesc">请在已有的 macOS 供体 VM 设置中开启 Golden Gate 供体授权并保持该 VM 处于停机状态，或直接切换到“导入已有磁盘”模式。</div>
+                </div>
+                <div class="gg-hstack">
+                  <button type="button" class="gg-btn gg-btn-primary" id="btn-switch-import" data-i18n="switchToImport">切换导入磁盘</button>
+                  <button type="button" class="gg-btn" id="btn-donor-refresh" data-i18n="refresh">刷新状态</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="gg-row" id="row-donor">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="select-donor" data-i18n="fieldDonor">供体虚拟机</label>
+                <div class="gg-row-desc" id="desc-donor"></div>
+              </div>
+              <div class="gg-row-ctrl">
+                <select id="select-donor" class="gg-select"></select>
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="input-ssh-user" data-i18n="fieldSSHUser">SSH 用户名（可选覆盖）</label>
+                <div class="gg-row-desc" id="desc-ssh-user"></div>
+                <div class="gg-field-error is-hidden" id="err-ssh-user" role="alert"></div>
+              </div>
+              <div class="gg-row-ctrl">
+                <input id="input-ssh-user" class="gg-input gg-input-name" type="text" spellcheck="false" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="toggle-download-ipsw" data-i18n="fieldDownloadIPSW">自动下载 macOS 27 IPSW</label>
+                <div class="gg-row-desc" data-i18n="fieldDownloadIPSWDesc">开启后由构建流程自动下载并校验所需 IPSW，否则使用下方选择的本地 IPSW。</div>
+              </div>
+              <div class="gg-row-ctrl">
+                <label class="gg-switch">
+                  <input type="checkbox" id="toggle-download-ipsw">
+                  <span class="gg-switch-track"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="gg-row gg-row-block" id="row-ipsw">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldIPSW">本地 IPSW 固件</div>
+                <div class="gg-row-desc" id="desc-ipsw" data-i18n="fieldIPSWDesc">选择本地 macOS 27 Restore IPSW，或留空以使用已缓存文件。</div>
+              </div>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-file-bar">
+                  <span class="gg-file-pill gg-mono" id="label-ipsw" data-i18n="notSelected">未选择</span>
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ipsw" data-i18n="clear">清除</button>
+                    <button type="button" class="gg-btn" id="btn-pick-ipsw" data-i18n="chooseFile">选择文件</button>
+                    <button type="button" class="gg-btn" id="btn-inspect-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
+                  </div>
+                </div>
+                <div class="gg-notice is-hidden" id="ipsw-inspect-result" role="status">
+                  <div class="gg-notice-body">
+                    <div class="gg-notice-title" id="ipsw-inspect-title"></div>
+                    <div class="gg-notice-sub gg-mono" id="ipsw-inspect-sub"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldKDK">本地 KDK（可选）</div>
+                <div class="gg-row-desc" id="desc-kdk"></div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-kdk" data-i18n="useDefault">恢复默认</button>
+                <button type="button" class="gg-btn" id="btn-pick-kdk" data-i18n="chooseFile">选择文件</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <details class="gg-advanced" id="advanced-details">
+          <summary class="gg-advanced-summary">
+            <svg class="gg-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span data-i18n="sectionAdvanced">高级选项（自定义 Release Manifest）</span>
+          </summary>
+          <div class="gg-card gg-advanced-card">
+            <div class="gg-rows">
+              <div class="gg-row">
+                <div class="gg-row-info">
+                  <div class="gg-row-title" data-i18n="fieldReleaseManifest">Release Manifest JSON</div>
+                  <div class="gg-row-desc" id="desc-manifest" data-i18n="fieldReleaseManifestDesc">可选：覆盖默认的构建发布清单文件。</div>
+                </div>
+                <div class="gg-row-ctrl gg-hstack">
+                  <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-manifest" data-i18n="clear">清除</button>
+                  <button type="button" class="gg-btn" id="btn-pick-manifest" data-i18n="chooseFile">选择文件</button>
+                </div>
+              </div>
+
+              <div class="gg-row" id="row-release-sig">
+                <div class="gg-row-info">
+                  <div class="gg-row-title" data-i18n="fieldReleaseSig">Manifest 签名文件（.sig）</div>
+                  <div class="gg-row-desc" id="desc-sig" data-i18n="fieldReleaseSigDesc">使用自定义 Manifest 时默认需要配套签名文件。</div>
+                  <div class="gg-field-error is-hidden" id="err-release-sig" role="alert"></div>
+                </div>
+                <div class="gg-row-ctrl gg-hstack">
+                  <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-sig" data-i18n="clear">清除</button>
+                  <button type="button" class="gg-btn" id="btn-pick-sig" data-i18n="chooseFile">选择文件</button>
+                </div>
+              </div>
+
+              <div class="gg-row" id="row-allow-unsigned">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="toggle-allow-unsigned" data-i18n="fieldAllowUnsigned">允许未签名 Manifest</label>
+                  <div class="gg-row-desc" data-i18n="fieldAllowUnsignedDesc">仅用于本地开发调试，跳过 Manifest 签名校验。</div>
+                </div>
+                <div class="gg-row-ctrl">
+                  <label class="gg-switch">
+                    <input type="checkbox" id="toggle-allow-unsigned">
+                    <span class="gg-switch-track"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <section class="gg-card">
+          <div class="gg-card-head" data-i18n="sectionStorage">存储与工作目录</div>
+          <div class="gg-rows">
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="input-disk-size" data-i18n="fieldDiskSize">目标磁盘大小</label>
+                <div class="gg-row-desc" id="desc-disk-size"></div>
+                <div class="gg-field-error is-hidden" id="err-disk-size" role="alert"></div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <div class="gg-pill-group" id="disk-presets">
+                  <button type="button" class="gg-pill" data-disk="80">80 GiB</button>
+                  <button type="button" class="gg-pill is-active" data-disk="128">128 GiB</button>
+                  <button type="button" class="gg-pill" data-disk="256">256 GiB</button>
+                </div>
+                <div class="gg-num-wrap">
+                  <input id="input-disk-size" class="gg-input gg-input-num" type="number" min="80" max="4096" step="1" value="128">
+                  <span class="gg-num-unit">GiB</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldWorkDir">临时工作目录</div>
+                <div class="gg-row-desc" id="desc-work-dir"></div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-work-dir" data-i18n="useDefault">恢复默认</button>
+                <button type="button" class="gg-btn" id="btn-pick-work-dir" data-i18n="chooseFolder">选择目录</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Mode 2: Import existing disk -->
+      <div id="section-import" class="gg-stack is-hidden">
+        <section class="gg-card">
+          <div class="gg-card-head" data-i18n="sectionImportFiles">已有磁盘与引导文件</div>
+          <div class="gg-rows">
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldImportDisk">系统磁盘镜像（必选）</div>
+                <div class="gg-row-desc" id="desc-import-disk" data-i18n="fieldImportDiskDesc">选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。</div>
+                <div class="gg-field-error is-hidden" id="err-import-disk" role="alert"></div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-disk" data-i18n="clear">清除</button>
+                <button type="button" class="gg-btn" id="btn-pick-import-disk" data-i18n="chooseFile">选择文件</button>
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldOpenCore">OpenCore 引导镜像</div>
+                <div class="gg-row-desc" id="desc-opencore" data-i18n="fieldOpenCoreDesc">选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。</div>
+                <div class="gg-field-error is-hidden" id="err-import-boot" role="alert"></div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-opencore" data-i18n="clear">清除</button>
+                <button type="button" class="gg-btn" id="btn-pick-opencore" data-i18n="chooseFile">选择文件</button>
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</div>
+                <div class="gg-row-desc" id="desc-ovmf-dir" data-i18n="fieldOVMFDirDesc">可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。</div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ovmf-dir" data-i18n="clear">清除</button>
+                <button type="button" class="gg-btn" id="btn-pick-ovmf-dir" data-i18n="chooseFolder">选择目录</button>
+              </div>
+            </div>
+
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldEFIDir">EFI 目录</div>
+                <div class="gg-row-desc" id="desc-efi-dir" data-i18n="fieldEFIDirDesc">选择包含 OpenCore 引导文件的 EFI 目录（选择后支持在导入时注入 Reims GPU 驱动）。</div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-efi-dir" data-i18n="clear">清除</button>
+                <button type="button" class="gg-btn" id="btn-pick-efi-dir" data-i18n="chooseFolder">选择目录</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Shared Hardware -->
+      <section class="gg-card">
+        <div class="gg-card-head" data-i18n="sectionHardware">硬件与启动配置</div>
+        <div class="gg-rows">
+          <div class="gg-row">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="input-cpus" data-i18n="fieldCPUs">CPU 核心数</label>
+              <div class="gg-row-desc" id="desc-cpus"></div>
+            </div>
+            <div class="gg-row-ctrl gg-hstack">
+              <input id="range-cpus" class="gg-range" type="range" min="1" max="16" step="1" value="4" aria-label="CPU cores">
+              <div class="gg-num-wrap">
+                <input id="input-cpus" class="gg-input gg-input-num" type="number" min="1" max="16" step="1" value="4">
+                <span class="gg-num-unit" data-i18n="unitCores">核</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="gg-row">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="input-mem" data-i18n="fieldMemory">内存容量</label>
+              <div class="gg-row-desc" id="desc-mem"></div>
+            </div>
+            <div class="gg-row-ctrl gg-hstack">
+              <div class="gg-pill-group" id="mem-presets">
+                <button type="button" class="gg-pill is-active" data-mem="8">8 GB</button>
+                <button type="button" class="gg-pill" data-mem="16">16 GB</button>
+                <button type="button" class="gg-pill" data-mem="24">24 GB</button>
+              </div>
+              <div class="gg-num-wrap">
+                <input id="input-mem" class="gg-input gg-input-num" type="number" min="4" max="256" step="1" value="8">
+                <span class="gg-num-unit">GB</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="gg-row">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="select-resolution" data-i18n="fieldResolution">显示分辨率</label>
+            </div>
+            <div class="gg-row-ctrl">
+              <select id="select-resolution" class="gg-select">
+                <option value="1280x800">1280 × 800</option>
+                <option value="1440x900">1440 × 900</option>
+                <option value="1920x1080" selected>1920 × 1080 (Full HD)</option>
+                <option value="2560x1440">2560 × 1440 (QHD)</option>
+                <option value="2560x1600">2560 × 1600 (Retina)</option>
+                <option value="3840x2160">3840 × 2160 (4K UHD)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="gg-row">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="select-gpu" data-i18n="fieldGPU">图形适配器</label>
+              <div class="gg-row-desc gg-warn-text is-hidden" id="desc-gpu-compat"></div>
+            </div>
+            <div class="gg-row-ctrl">
+              <select id="select-gpu" class="gg-select"></select>
+            </div>
+          </div>
+
+          <div class="gg-row" id="row-inject-gpu">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="toggle-inject-gpu" data-i18n="fieldInjectGPU">注入 Reims GPU 驱动（kext）</label>
+              <div class="gg-row-desc" id="desc-inject-gpu"></div>
+            </div>
+            <div class="gg-row-ctrl">
+              <label class="gg-switch">
+                <input type="checkbox" id="toggle-inject-gpu" checked>
+                <span class="gg-switch-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="gg-row">
+            <div class="gg-row-info">
+              <label class="gg-row-title" for="toggle-start" data-i18n="fieldStartAfter">注册完成后立即启动</label>
+              <div class="gg-row-desc" data-i18n="fieldStartAfterDesc">默认关闭，建议先确认配置后再手动启动。</div>
+            </div>
+            <div class="gg-row-ctrl">
+              <label class="gg-switch">
+                <input type="checkbox" id="toggle-start">
+                <span class="gg-switch-track"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="gg-footer">
+        <div class="gg-footer-hint" id="footer-hint"></div>
+        <button type="submit" class="gg-btn gg-btn-primary gg-btn-lg" id="btn-submit" disabled>
+          <span id="btn-submit-label" data-i18n="submitBuild">开始构建 macOS 27</span>
+        </button>
+      </footer>
+    </form>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+name: Release Golden Gate plugin
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test and build Windows sidecar
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go test -count=1 -vet=all ./...
+          go vet ./...
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $env:CGO_ENABLED = '0'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          go build -trimpath -o bin/reims-goldengate.exe ./cmd/reims-goldengate
+      - name: Build Reims-Go plugin CLI
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cliRepo = Join-Path $env:RUNNER_TEMP 'reims-go'
+          git clone --depth 1 --branch main https://github.com/Nwflower/Reims-Go.git $cliRepo
+          $entry = Join-Path $cliRepo 'cmd/reims-doctor'
+          New-Item -ItemType Directory -Force $entry | Out-Null
+          @'
+          package main
+          import (
+              "os"
+              "github.com/Nwflower/reims-go/internal/cli"
+          )
+          func main() { os.Exit(cli.Main(os.Args[1:])) }
+          '@ | Set-Content -Encoding utf8NoBOM (Join-Path $entry 'main.go')
+          $env:CGO_ENABLED = '0'
+          go build -C $cliRepo -trimpath -o (Join-Path $env:RUNNER_TEMP 'reims-go-plugin-cli.exe') ./cmd/reims-doctor
+      - name: Validate and package the release
+        id: package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $manifest = Get-Content -Raw plugin.json | ConvertFrom-Json
+          if ($version -cne $manifest.version) { throw "Tag $env:GITHUB_REF_NAME does not match $($manifest.version)" }
+
+          $stage = Join-Path $env:RUNNER_TEMP 'goldengate-package'
+          New-Item -ItemType Directory -Force (Join-Path $stage 'bin') | Out-Null
+          Copy-Item plugin.json,LICENSE $stage
+          Copy-Item -Recurse panel $stage
+          Copy-Item bin/reims-goldengate.exe (Join-Path $stage 'bin')
+
+          $base = "reims.goldengate-$version"
+          $zip = Join-Path $env:RUNNER_TEMP "$base.zip"
+          $sha = Join-Path $env:RUNNER_TEMP "$base.sha256"
+          $cli = Join-Path $env:RUNNER_TEMP 'reims-go-plugin-cli.exe'
+          & $cli plugin doctor $stage
+          & $cli plugin pack --out $zip $stage
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $base.zip" | Set-Content -Encoding ascii $sha
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_ZIP: ${{ steps.package.outputs.zip }}
+          PACKAGE_SHA: ${{ steps.package.outputs.sha }}
+        run: gh release create "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" --verify-tag --generate-notes --prerelease
+

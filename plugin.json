@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "id": "reims.goldengate",
+  "version": "0.1.0-alpha.1",
+  "name": {
+    "en-US": "Golden Gate (macOS 27)",
+    "zh-CN": "Golden Gate (macOS 27)"
+  },
+  "description": {
+    "en-US": "Build and import experimental macOS 27 virtual machines.",
+    "zh-CN": "构建和导入实验性的 macOS 27 虚拟机。"
+  },
+  "publisher": "reims-go",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/reims-go/reims-goldengate",
+  "engines": {
+    "pluginApi": "^1.3.0",
+    "uiApi": "^2.1.0",
+    "bridgeApi": "^1.1.0"
+  },
+  "platforms": [
+    "windows-x64"
+  ],
+  "entry": {
+    "sidecar": "bin/reims-goldengate.exe",
+    "panelDir": "panel"
+  },
+  "permissions": [
+    "ui:slot",
+    "fs:pick",
+    "vm:read",
+    "vm:control",
+    "task:progress"
+  ],
+  "contributes": {
+    "views": [
+      {
+        "id": "goldengate",
+        "title": {
+          "en-US": "Golden Gate (macOS 27)",
+          "zh-CN": "Golden Gate (macOS 27)"
+        },
+        "location": "sidebar",
+        "entry": "index.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "status",
+        "title": {
+          "en-US": "Golden Gate status",
+          "zh-CN": "Golden Gate 状态"
+        },
+        "longRunning": false
+      },
+      {
+        "id": "inspect-ipsw",
+        "title": {
+          "en-US": "Inspect IPSW",
+          "zh-CN": "检查 IPSW"
+        },
+        "longRunning": false
+      },
+      {
+        "id": "build",
+        "title": {
+          "en-US": "Build Golden Gate VM",
+          "zh-CN": "构建 Golden Gate 虚拟机"
+        },
+        "longRunning": true
+      },
+      {
+        "id": "import",
+        "title": {
+          "en-US": "Import Golden Gate VM",
+          "zh-CN": "导入 Golden Gate 虚拟机"
+        },
+        "longRunning": true
+      },
+      {
+        "id": "operation-status",
+        "title": {
+          "en-US": "Operation status",
+          "zh-CN": "操作进度"
+        },
+        "longRunning": false
+      },
+      {
+        "id": "cancel",
+        "title": {
+          "en-US": "Cancel operation",
+          "zh-CN": "取消操作"
+        },
+        "longRunning": false
+      },
+      {
+        "id": "retry-start",
+        "title": {
+          "en-US": "Retry VM start",
+          "zh-CN": "重试启动虚拟机"
+        },
+        "longRunning": false
+      }
+    ]
+  },
+  "settings": {
+    "x-scope": "vm",
+    "x-order": [
+      "allow_ai_access",
+      "ssh_user"
+    ],
+    "properties": {
+      "allow_ai_access": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Allow use as a Golden Gate donor",
+          "zh-CN": "允许用作 Golden Gate 供体"
+        },
+        "default": false,
+        "x-scope": "vm"
+      },
+      "ssh_user": {
+        "type": "string",
+        "title": {
+          "en-US": "Donor SSH username",
+          "zh-CN": "供体 SSH 用户名"
+        },
+        "default": "",
+        "x-scope": "vm"
+      }
+    }
+  }
+}
+

@@ -1,0 +1,21 @@
+{
+  "id": "reims.goldengate",
+  "repo": "reims-go/reims-goldengate",
+  "kind": "tool",
+  "trust": "official",
+  "channel": "alpha",
+  "version": "0.1.0-alpha.1",
+  "asset": "reims.goldengate-0.1.0-alpha.1.zip",
+  "sha256": "<REPLACE_WITH_RELEASE_ZIP_SHA256_64_LOWERCASE_HEX>",
+  "tags": [
+    "macos",
+    "goldengate",
+    "macos-27",
+    "opencore",
+    "experimental"
+  ],
+  "changelog": {
+    "zh-CN": "首个实验预览版（Alpha）：支持通过已授权停机 macOS 26 Tahoe（25G342）供体虚拟机构建或从已有磁盘导入 macOS 27.2.1（26B131）Golden Gate 虚拟机，提供桌面侧边栏面板与无窗口 CLI。需要支持 Plugin API 1.3 与 Bridge API 1.1 的 Reims-Go 客户端。",
+    "en-US": "Initial experimental alpha release: build macOS 27.2.1 (26B131) Golden Gate VMs from an authorized stopped macOS 26 Tahoe (25G342) donor VM or import existing Golden Gate disks via the desktop sidebar panel or headless CLI. Requires Reims-Go with Plugin API 1.3 and Bridge API 1.1."
+  }
+}
