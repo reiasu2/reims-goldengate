@@ -2,13 +2,13 @@
 
 [English](README.md) | 简体中文
 
-`reims.goldengate`（`0.1.0-alpha.1`）是面向 Windows x64（`windows-x64`）的 Reims-Go 官方实验性 L3 插件，用于构建和导入 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`）。
+`reims.goldengate`（`0.1.0-alpha.1`）是面向 Windows x64（`windows-x64`）的 Reims-Go 社区实验性 L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建和导入 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`）。
 
 ## 定位与实验性边界
 
 - **固定构建版本与空间门槛**：当前 `alpha` 版本固定面向目标系统 macOS `27.2.1`（构建号 `26B131`）及 macOS 26 Tahoe 供体环境（构建号 `25G342`）。构建要求目标虚拟磁盘不小于 `80 GiB`（`minDiskSizeGiB: 80`），且目标目录与可选工作目录所在分区均至少具备 `120 GiB` 可用空间（`minFreeSpaceGiB: 120`）。
 - **主仓与独立插件职责边界**：`Reims-Go` 主仓仅保留通用的锁定 OpenCore 保护机制与 `pluginApi 1.3.0`（`bridgeApi 1.1.0`）宿主接口（运行时能力探测、受控隔离供体会话生命周期、OpenCore 镜像生成、原子化虚拟机导入、文件与目录句柄授权以及任务协作取消）。绑定 `26B131` 的 Golden Gate 补丁与资源清单（`hao-patcher`、`hao-runtime`、`OpenCore`、`Lilu`、`CryptexFixup`、`VirtualSMC`、`blacktop/ipsw`、`HfsPlus` EFI、Tahoe `InstallAssistant`、Restore IPSW 与 KDK 处理及可选 `PatcherSupportPkg` 发布清单覆盖）、`BuildManifest` 校验、本机回环 HTTP 资源桥与客体 SSH 组装逻辑均维护在本仓库内。
-- **不打包专有镜像与密钥**：插件包不包含任何 Apple 系统镜像、KDK 或专有密钥字面量；Restore IPSW 与 KDK 均由用户提供本地文件或缓存在插件私有数据目录中。
+- **不打包专有镜像与密钥**：插件包不包含任何 Apple 系统镜像、KDK 或专有密钥字面量。Restore IPSW 可由用户提供本地文件或下载至插件私有数据目录缓存；Tahoe `25G342` 供体 KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`）不会自动下载，须在本地提供。
 - **运行模型说明**：`reims.goldengate` 含有原生 L3 Sidecar 可执行程序，操作系统层面以当前 Windows 登录账户权限运行；宿主侧虚拟机、运行时与文件访问仍受 Reims-Go 权限表审批及逐虚拟机供体授权约束。
 
 ## 前置条件
@@ -29,6 +29,18 @@
 3. **免交互 SSH 与免密 `sudo`**：客体 macOS 已开启「远程登录」（SSH），并为登录账户配置免密 `sudo`，以便插件通过宿主分配的回环端口以非交互 `BatchMode` 执行组装脚本。
 4. **开启逐虚拟机供体授权**：在 Reims-Go 的 `reims.goldengate` 逐虚拟机设置中为该虚拟机开启供体授权（`allow_ai_access`，默认关闭），并可按需填写默认 `ssh_user`。
 
+### 首次构建输入准备（仅「从供体构建」模式需要）
+
+- **Tahoe 供体 KDK（须本地提供）**：准备 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（macOS 26.7.3，构建号 `25G342`）。插件不会自动下载 KDK，须在构建时选取本地文件（CLI 下传 `kdkId@file=...`），或预先放入插件数据目录的 `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`。
+- **目标 Restore IPSW**：本地提供 `UniversalMac_27.2.1_26B131_Restore.ipsw`（`ipswId@file=...`）、预先放入 `cache/UniversalMac_27.2.1_26B131_Restore.ipsw`，或开启在线下载 IPSW（`downloadIPSW=true`）。
+- **Golden Gate 组装输入（二选一）**：
+  1. **发布清单模式**：提供 `generic-26B131` 发布清单（`releaseManifestId@file=...`，并配对 `releaseSigId@file=...` 或显式设置 `allowUnsignedRelease=true`）及该清单引用的本地资产（如 `PatcherSupportPkg` 2.0.5 的 `Universal-Binaries.dmg`）。
+  2. **源文件缓存模式（不提供发布清单）**：预先在插件数据目录的 `cache/source-inputs/` 下放入以下 4 个常规文件（其余固定版本归档会自动下载至 `cache/`）：
+     - `kernel_repair_efi.tar`
+     - `kernel_repair_binding.tar`
+     - `intel_commpage_abi.hpp`
+     - `Universal-Binaries.dmg`
+
 ## 使用方式
 
 先在 Reims-Go「插件」页面启用本插件并批准高危权限 `vm:control`（或通过命令行执行 `reims-go plugin enable --approve-high-risk reims.goldengate`）。
@@ -39,7 +51,7 @@
 
 - **从供体构建（Build from Donor）**：
   - 选择已授权的停机供体虚拟机，可按需覆盖本次构建的 SSH 用户名。
-  - 选择在线下载 IPSW，或选取本地 `27.2.1`（`26B131`）Restore IPSW 并点击检查；可按需选择本地 KDK 文件（或使用缓存默认项）以及高级发布清单/签名覆盖项。
+  - 选择在线下载 IPSW，或选取本地 `27.2.1`（`26B131`）Restore IPSW 并点击检查；选取本地 Tahoe `25G342` 供体 KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`，不会自动下载；仅当已预置在 `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg` 时可留空）；并选择已签名/未签名发布清单覆盖项（含清单引用的本地资产），或预先在 `cache/source-inputs/` 放入所需的 4 个源文件。
   - 填写虚拟机名称（`1–64` 字符，默认 `macos-goldengate`，不可与供体同名）、可选目标目录与暂存工作目录、目标磁盘大小（`>= 80 GiB`）、CPU 核数、内存、分辨率、GPU（`auto` 或物理显卡）、Reims GPU kext 注入开关（kext 就绪时默认开启）以及注册后立即启动开关（默认关闭）。
   - 构建进度按 `download -> prepare -> assemble -> upload -> complete` 五个阶段推进，支持协作取消；关闭面板后重新进入会自动恢复当前活动任务的进度视图。
 - **导入已有磁盘（Import Existing Disk）**：
@@ -94,7 +106,7 @@ reims-go plugin run reims.goldengate inspect-ipsw `
   ipswId@file=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
 ```
 
-从已授权停机的 Tahoe 供体虚拟机构建 Golden Gate 虚拟机：
+从已授权停机的 Tahoe 供体虚拟机构建 Golden Gate 虚拟机（需先在插件数据目录预置 `cache/source-inputs/`，或额外传入 `releaseManifestId@file=...` 与 `releaseSigId@file=...`）：
 
 ```powershell
 reims-go plugin run reims.goldengate build `
@@ -102,7 +114,7 @@ reims-go plugin run reims.goldengate build `
   donorName=tahoe-donor `
   sshUser=admin `
   ipswId@file=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw `
-  kdkId@file=D:\Downloads\Kernel_Debug_Kit_27.2.1_26B131.dmg `
+  kdkId@file=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg `
   workDirId@work=D:\Scratch\goldengate-work `
   targetDirId@target=D:\VMs\macos-goldengate `
   diskSizeGiB=128 `
@@ -179,7 +191,7 @@ reims-go vm unlock-opencore <name> --yes
 
 ## 本地构建与打包
 
-从源码构建需在 Windows x64 环境下安装 Go 1.26 及以上版本，并准备支持 `pluginApi 1.3.0` 的 `reims-go` CLI。
+从源码构建需在 Windows x64 环境下安装 Go 1.26 及以上版本，并准备支持 `pluginApi 1.3.0` 与 `bridgeApi 1.1.0` 的 `reims-go` CLI。
 
 在仓库根目录执行单元测试、编译 Sidecar、运行静态安全体检并打包 `.zip` 归档：
 
@@ -198,7 +210,7 @@ reims-go plugin link .
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack .` 默认生成 `reims.goldengate-0.1.0-alpha.1.zip` 并输出其 SHA-256 摘要。[`docs/registry-entry.example.json`](docs/registry-entry.example.json) 提供了符合 [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` 规范的 `alpha` 频道登记示例；正式发布 GitHub Release 产物后，请将其中的 `sha256` 占位符替换为发布归档的小写 64 位 SHA-256（若实际发布仓库路径或版本标签有调整，同步核对 `repo` 与 `asset` 字段）。
+`reims-go plugin pack .` 默认生成 `reims.goldengate-0.1.0-alpha.1.zip` 并输出其 SHA-256 摘要。打包发布（`plugin doctor`、`plugin pack` 及 GitHub Actions 发布工作流）与 [`reims-go/plugins`](https://github.com/reims-go/plugins) 市场上架均要求校验所用的上游 `Reims-Go` 宿主已合入 `pluginApi 1.3.0` 与 `bridgeApi 1.1.0`。[`docs/registry-entry.example.json`](docs/registry-entry.example.json) 提供了对应 `registry.json` 的社区 `alpha` 频道登记示例（`"trust": "community"`、`"repo": "reiasu2/reims-goldengate"`）；正式发布 GitHub Release 产物后，请将其中的 `sha256` 占位符替换为发布归档的小写 64 位 SHA-256。
 
 ## 许可证
 

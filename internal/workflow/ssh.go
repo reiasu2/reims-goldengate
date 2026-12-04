@@ -4,12 +4,39 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"net"
+	"os"
+	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/reims-go/reims-goldengate/internal/sidecar"
 )
+
+func assembleOverSSH(ctx context.Context, ssh sidecar.DonorSSH, workspace, script string) error {
+	exe, err := exec.LookPath("ssh")
+	if err != nil {
+		return fmt.Errorf("OpenSSH client not found in PATH: %w", err)
+	}
+	boot, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	err = waitSSH(boot, ssh)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("wait for donor SSH: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, exe, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+		"-o", "UserKnownHostsFile=known_hosts", "-o", "ProxyJump=none", "-o", "ProxyCommand=none",
+		"-p", strconv.Itoa(ssh.Port), "-l", ssh.User, ssh.Host, "/bin/bash -s")
+	configureSSH(cmd)
+	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = workspace, strings.NewReader(script), os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("assemble Golden Gate in donor: %w", errors.Join(ctx.Err(), err))
+	}
+	return nil
+}
 
 func waitSSH(ctx context.Context, ssh sidecar.DonorSSH) error {
 	addr := net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port))

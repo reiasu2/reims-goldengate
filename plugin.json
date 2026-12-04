@@ -10,9 +10,9 @@
     "en-US": "Build and import experimental macOS 27 virtual machines.",
     "zh-CN": "构建和导入实验性的 macOS 27 虚拟机。"
   },
-  "publisher": "reims-go",
+  "publisher": "reiasu2",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/reims-go/reims-goldengate",
+  "homepage": "https://github.com/reiasu2/reims-goldengate",
   "engines": {
     "pluginApi": "^1.3.0",
     "uiApi": "^2.1.0",

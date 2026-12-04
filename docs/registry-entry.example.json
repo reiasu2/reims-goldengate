@@ -1,8 +1,8 @@
 {
   "id": "reims.goldengate",
-  "repo": "reims-go/reims-goldengate",
+  "repo": "reiasu2/reims-goldengate",
   "kind": "tool",
-  "trust": "official",
+  "trust": "community",
   "channel": "alpha",
   "version": "0.1.0-alpha.1",
   "asset": "reims.goldengate-0.1.0-alpha.1.zip",

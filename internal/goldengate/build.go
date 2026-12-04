@@ -279,6 +279,7 @@ func BuildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, r
 	}
 	var script strings.Builder
 	script.WriteString("#!/bin/bash\nset -euo pipefail\nexport PYTHONDONTWRITEBYTECODE=1\n")
+	script.WriteString("export NO_PROXY=10.0.2.2,127.0.0.1,localhost\nexport no_proxy=\"$NO_PROXY\"\n")
 	fmt.Fprintf(&script, "bridge=%s\nauth=%s\ndonor_build=%s\npatcher_commit=%s\ntarget_gib=%d\n",
 		quote(strings.TrimRight(guestBridgeURL, "/")), quote("Authorization: Bearer "+token),
 		quote(DefaultDonorBuild), quote(haoPatcherCommit), DiskSizeGiB(opts.DiskSize))
@@ -320,10 +321,10 @@ ln -s "$python" "$work/bin/python3"
 export PATH="$work/bin:$PATH"
 progress() {
     printf '{"step":"%s","percent":%s,"message":"%s"}\n' "$1" "$2" "$3" |
-        curl -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"
+        curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"
 }
 fetch() {
-    curl -fsS -H "$auth" -o "$2" "$bridge/files/$1"
+    curl --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"
 }
 fetch_checked() {
     fetch "$1" "$2"
@@ -454,7 +455,7 @@ path.write_bytes(plistlib.dumps(config, sort_keys=False))
 PY
 fi
 sudo -n tar -czf - -C "$local_disk_work/work/boot-efi/payload" EFI > "$work/EFI.tar.gz"
-curl -fsS -H "$auth" -H 'Content-Type: application/gzip' \
+curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/gzip' \
     --data-binary @"$work/EFI.tar.gz" "$bridge/upload-efi"
 progress complete 100 'Assembly complete'
 `)

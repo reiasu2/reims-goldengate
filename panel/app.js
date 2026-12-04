@@ -73,11 +73,11 @@
       ipswValid: '受支持的 IPSW：macOS {version} ({build}) · {size}',
       ipswInvalid: '不支持的 IPSW：macOS {version} ({build}) {reason}',
       ipswError: '检查 IPSW 失败：{err}',
-      fieldKDK: '本地 KDK（可选）',
-      fieldKDKDesc: '留空时自动使用本地缓存或按供体版本（{donorBuild}）获取。',
+      fieldKDK: '本地 Tahoe KDK',
+      fieldKDKDesc: '需本地提供 Tahoe {donorBuild} KDK（Kernel_Debug_Kit_26.7.3_build_25G342.dmg），或提前预置在插件缓存目录中；构建流程不会自动下载 KDK。',
       sectionAdvanced: '高级选项（自定义 Release Manifest）',
       fieldReleaseManifest: 'Release Manifest JSON',
-      fieldReleaseManifestDesc: '可选：覆盖默认的构建发布清单文件。',
+      fieldReleaseManifestDesc: '可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。',
       fieldReleaseSig: 'Manifest 签名文件（.sig）',
       fieldReleaseSigDesc: '使用自定义 Manifest 时默认需要配套签名文件。',
       errReleaseSigRequired: '已选择自定义 Release Manifest，请提供签名文件或开启“允许未签名 Manifest”。',
@@ -97,9 +97,14 @@
       fieldOpenCoreDesc: '选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。',
       errImportBootRequired: '请至少选择 OpenCore 引导镜像或 EFI 目录之一。',
       fieldOVMFDir: '配套 OVMF 目录（可选）',
+      fieldOVMFDirRequired: '配套 OVMF 目录（必选）',
       fieldOVMFDirDesc: '可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。',
+      fieldOVMFDirRequiredDesc: '使用已有 OpenCore 镜像且未通过 EFI 目录重建时，必须选择配套的 OVMF 固件目录。',
+      errImportOVMFRequired: '已选择 OpenCore 引导镜像，请提供配套的 OVMF 目录，或改用 EFI 目录并开启 Reims GPU 驱动注入重建。',
       fieldEFIDir: 'EFI 目录',
       fieldEFIDirDesc: '选择包含 OpenCore 引导文件的 EFI 目录（选择后支持在导入时注入 Reims GPU 驱动）。',
+      fieldImportIPSW: '源 IPSW 固件（可选）',
+      fieldImportIPSWDesc: '可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。',
       sectionHardware: '硬件与启动配置',
       fieldCPUs: 'CPU 核心数',
       fieldCPUsDesc: '宿主共 {total} 个逻辑线程，建议分配 {rec} 核。',
@@ -212,11 +217,11 @@
       ipswValid: 'Supported IPSW: macOS {version} ({build}) · {size}',
       ipswInvalid: 'Unsupported IPSW: macOS {version} ({build}) {reason}',
       ipswError: 'IPSW inspection failed: {err}',
-      fieldKDK: 'Local KDK (Optional)',
-      fieldKDKDesc: 'Leave empty to reuse cached KDK or fetch for donor build ({donorBuild}).',
+      fieldKDK: 'Local Tahoe KDK',
+      fieldKDKDesc: 'Provide a local Tahoe {donorBuild} KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg), or pre-place it in the plugin cache directory; KDK is not downloaded automatically.',
       sectionAdvanced: 'Advanced Options (Custom Release Manifest)',
       fieldReleaseManifest: 'Release Manifest JSON',
-      fieldReleaseManifestDesc: 'Optional: override the default release manifest.',
+      fieldReleaseManifestDesc: 'Optional: provide a custom release manifest. Without a release manifest, source input files must be pre-placed in the plugin data directory (cache/source-inputs/).',
       fieldReleaseSig: 'Manifest Signature (.sig)',
       fieldReleaseSigDesc: 'Required when using a custom manifest unless unsigned is explicitly allowed.',
       errReleaseSigRequired: 'Custom Release Manifest requires a signature file unless “Allow Unsigned Manifest” is enabled.',
@@ -236,9 +241,14 @@
       fieldOpenCoreDesc: 'Pick an OpenCore image (.qcow2 / .img / .raw). Provide OpenCore image or EFI directory.',
       errImportBootRequired: 'Provide at least an OpenCore image or an EFI directory.',
       fieldOVMFDir: 'Companion OVMF Directory (Optional)',
+      fieldOVMFDirRequired: 'Companion OVMF Directory (Required)',
       fieldOVMFDirDesc: 'Optional: OVMF firmware directory paired with the OpenCore image.',
+      fieldOVMFDirRequiredDesc: 'Required when importing an existing OpenCore image without rebuilding from an EFI directory.',
+      errImportOVMFRequired: 'Companion OVMF directory is required for an existing OpenCore image unless rebuilding from an EFI directory with Reims GPU injection.',
       fieldEFIDir: 'EFI Directory',
       fieldEFIDirDesc: 'Pick an EFI directory containing OpenCore boot files (enables GPU kext injection on import).',
+      fieldImportIPSW: 'Source IPSW Firmware (Optional)',
+      fieldImportIPSWDesc: 'Optional: pick the matching macOS 27 IPSW to verify its version and record the source filename.',
       sectionHardware: 'Hardware & Launch',
       fieldCPUs: 'CPU Cores',
       fieldCPUsDesc: 'Host has {total} logical threads; {rec} cores recommended.',
@@ -368,6 +378,18 @@
     return SSH_USER_RE.test(trimmed) ? '' : 'invalid';
   }
 
+  function normalizeOperationStatus(raw) {
+    if (raw === 'failed') return 'error';
+    if (raw === 'done' || raw === 'error' || raw === 'canceled' || raw === 'running') {
+      return raw;
+    }
+    return '';
+  }
+
+  function isTerminalOperationStatus(status) {
+    return status === 'done' || status === 'error' || status === 'canceled';
+  }
+
   function validateForm(state) {
     const status = state.status;
     const minDiskGiB = status && status.minDiskSizeGiB > 0 ? status.minDiskSizeGiB : 80;
@@ -388,9 +410,15 @@
       : '';
 
     const hasImportDisk = Boolean(state.importDiskFile && state.importDiskFile.id);
-    const hasImportBoot = Boolean((state.openCoreFile && state.openCoreFile.id) || (state.efiDir && state.efiDir.id));
+    const hasOpenCore = Boolean(state.openCoreFile && state.openCoreFile.id);
+    const hasEfiDir = Boolean(state.efiDir && state.efiDir.id);
+    const hasOvmfDir = Boolean(state.ovmfDir && state.ovmfDir.id);
+    const hasImportBoot = hasOpenCore || hasEfiDir;
+    const willRebuildFromEFI = hasEfiDir && Boolean(state.importInjectGPU) && kextsReady;
+    const ovmfRequired = state.mode === 'import' && hasOpenCore && !willRebuildFromEFI;
     const importDiskError = (state.mode === 'import' && state.importTouched && !hasImportDisk) ? 'required' : '';
     const importBootError = (state.mode === 'import' && state.importTouched && !hasImportBoot) ? 'required' : '';
+    const importOvmfError = (ovmfRequired && !hasOvmfDir) ? 'required' : '';
 
     let canSubmit = false;
     if (supported && !state.statusLoading && !isRunning && !nameError) {
@@ -399,8 +427,9 @@
         const gpuInjectOk = !state.buildInjectGPU || kextsReady;
         canSubmit = Boolean(state.donorName) && !sshUserError && !releaseSigError && !diskSizeError && ipswOk && gpuInjectOk;
       } else {
-        const gpuInjectOk = !state.importInjectGPU || (Boolean(state.efiDir && state.efiDir.id) && kextsReady);
-        canSubmit = hasImportDisk && hasImportBoot && gpuInjectOk;
+        const gpuInjectOk = !state.importInjectGPU || (hasEfiDir && kextsReady);
+        const importIpswOk = !state.ipswFile || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
+        canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk && importIpswOk;
       }
     }
 
@@ -416,6 +445,8 @@
       diskSizeError,
       importDiskError,
       importBootError,
+      ovmfRequired,
+      importOvmfError,
     };
   }
 
@@ -461,7 +492,7 @@
       openCoreId: state.openCoreFile ? state.openCoreFile.id : '',
       efiDirId: state.efiDir ? state.efiDir.id : '',
       ovmfDirId: state.ovmfDir ? state.ovmfDir.id : '',
-      ipswId: '',
+      ipswId: state.ipswFile ? state.ipswFile.id : '',
       injectReimsGPU: Boolean(state.importInjectGPU && state.efiDir && state.efiDir.id && kextsReady),
     });
   }
@@ -640,8 +671,9 @@
     };
 
     let ipswReqSeq = 0;
+    let opPollSeq = 0;
+    let inFlightPolls = 0;
     let pollTimer = null;
-    let pollingInFlight = false;
     let destroyed = false;
     const unsubs = [];
 
@@ -681,15 +713,29 @@
     function applyActiveOperation(op) {
       if (!op || typeof op !== 'object') return;
       const prev = state.operation;
+      const nextOpId = op.operationId || (prev ? prev.operationId : '');
+      const nextStatus = normalizeOperationStatus(op.status) || 'running';
+      if (
+        prev
+        && prev.operationId
+        && nextOpId === prev.operationId
+        && isTerminalOperationStatus(normalizeOperationStatus(prev.status))
+        && nextStatus === 'running'
+      ) {
+        return;
+      }
+      const nextStep = (typeof op.step === 'string' && STEP_ORDER.includes(op.step))
+        ? op.step
+        : (prev && STEP_ORDER.includes(prev.step) ? prev.step : 'download');
       state.operation = {
-        operationId: op.operationId || (prev ? prev.operationId : ''),
+        operationId: nextOpId,
         taskId: op.taskId || (prev ? prev.taskId : ''),
         mode: op.mode === 'import' ? 'import' : (op.mode === 'build' ? 'build' : state.mode),
         vmName: op.vmName || (prev ? prev.vmName : state.name),
-        status: op.status || 'running',
-        step: op.step || 'download',
+        status: nextStatus,
+        step: nextStep,
         progress: Number.isFinite(Number(op.progress)) ? Math.max(0, Math.min(100, Math.round(Number(op.progress)))) : 0,
-        message: op.message || '',
+        message: op.message !== undefined ? (op.message || '') : (prev ? prev.message : ''),
         cancelable: op.cancelable !== undefined ? Boolean(op.cancelable) : true,
         error: op.error || '',
         errorDetail: op.errorDetail || '',
@@ -706,18 +752,27 @@
       }
     }
 
-    async function pollOperationStatus() {
-      if (destroyed || pollingInFlight || !state.operation || state.operation.status !== 'running') {
+    async function pollOperationStatus(pollOptions) {
+      const force = Boolean(pollOptions && pollOptions.force);
+      if (destroyed || (!force && inFlightPolls > 0) || !state.operation || state.operation.status !== 'running') {
         return null;
       }
-      pollingInFlight = true;
+      const reqOpId = state.operation.operationId || '';
+      const reqSeq = ++opPollSeq;
+      inFlightPolls += 1;
       try {
         const res = await bridge.call('command.invoke', {
           command: 'operation-status',
-          args: { operationId: state.operation.operationId || '' },
+          args: { operationId: reqOpId },
         });
-        if (destroyed) return null;
+        if (destroyed || reqSeq !== opPollSeq) return null;
+        const cur = state.operation;
+        if (!cur || (reqOpId && cur.operationId !== reqOpId)) return null;
+        if (isTerminalOperationStatus(normalizeOperationStatus(cur.status))) return null;
         if (res && res.operation) {
+          if (res.operation.operationId && reqOpId && res.operation.operationId !== reqOpId) {
+            return null;
+          }
           applyActiveOperation(res.operation);
           notify();
         }
@@ -725,7 +780,7 @@
       } catch {
         return null;
       } finally {
-        pollingInFlight = false;
+        inFlightPolls = Math.max(0, inFlightPolls - 1);
       }
     }
 
@@ -814,20 +869,19 @@
       unsubs.push(bridge.on('task.updated', (task) => {
         if (!task || !state.operation || state.operation.status !== 'running') return;
         const op = state.operation;
-        const matched = (op.taskId && task.id === op.taskId)
-          || (task.operationId && task.operationId === op.operationId)
-          || (!op.taskId && (!task.kind || task.kind === 'plugin:reims.goldengate'));
-        if (!matched) return;
-        if (task.id && !op.taskId) op.taskId = task.id;
-        if (typeof task.step === 'string' && task.step) op.step = task.step;
+        if (!op.taskId || typeof task.id !== 'string' || task.id !== op.taskId) return;
+        const desc = (typeof task.step === 'string' && task.step)
+          ? task.step
+          : (typeof task.message === 'string' ? task.message : '');
+        if (desc) op.message = desc;
         const pct = task.percent !== undefined ? task.percent : task.progress;
         if (Number.isFinite(Number(pct))) {
           op.progress = Math.max(0, Math.min(100, Math.round(Number(pct))));
         }
-        if (typeof task.message === 'string') op.message = task.message;
         if (typeof task.cancelable === 'boolean') op.cancelable = task.cancelable;
-        if (task.status === 'done' || task.status === 'error' || task.status === 'canceled') {
-          void pollOperationStatus();
+        const taskStatus = normalizeOperationStatus(task.status);
+        if (isTerminalOperationStatus(taskStatus)) {
+          void pollOperationStatus({ force: true });
         }
         notify();
       }));
@@ -867,6 +921,7 @@
       if (nextMode !== 'build' && nextMode !== 'import') return;
       state.mode = nextMode;
       if (state.operation && state.operation.status !== 'running') {
+        opPollSeq += 1;
         state.operation = null;
         state.startedVM = false;
         state.startRetryError = '';
@@ -917,6 +972,7 @@
         state.importTouched = true;
         state.efiDir = picked;
       } else if (field === 'ovmfDir') {
+        state.importTouched = true;
         state.ovmfDir = picked;
       }
       notify();
@@ -966,6 +1022,7 @@
       const operationId = idGenerator();
       const args = buildInvokeArgs(state, operationId);
 
+      opPollSeq += 1;
       state.canceling = false;
       state.startingVM = false;
       state.startedVM = false;
@@ -993,6 +1050,7 @@
           args,
         });
         if (destroyed) return null;
+        opPollSeq += 1;
         stopPolling();
         state.canceling = false;
         state.operation = {
@@ -1013,16 +1071,52 @@
         return res;
       } catch (err) {
         if (destroyed) return null;
+        opPollSeq += 1;
         stopPolling();
-        const msg = err && err.message ? err.message : String(err);
-        const detail = (err && err.detail) || '';
-        const isCanceled = state.canceling || /\bcancel/i.test(msg);
+        const rpcMsg = err && err.message ? err.message : String(err);
+        const rpcDetail = (err && err.detail) || '';
+        const wasCanceling = state.canceling;
+
+        let snapshot = null;
+        try {
+          const statusRes = await bridge.call('command.invoke', {
+            command: 'operation-status',
+            args: { operationId },
+          });
+          if (!destroyed && statusRes && statusRes.operation) {
+            const opSnap = statusRes.operation;
+            if (!opSnap.operationId || opSnap.operationId === operationId) {
+              snapshot = opSnap;
+            }
+          }
+        } catch {
+          // Fallback to RPC error when operation-status is unavailable.
+        }
+        if (destroyed || !state.operation || state.operation.operationId !== operationId) {
+          return null;
+        }
+
+        const snapStatus = snapshot ? normalizeOperationStatus(snapshot.status) : '';
+        const isCanceled = snapStatus === 'canceled'
+          || ((!snapStatus || snapStatus === 'running') && (wasCanceling || /\bcancel/i.test(rpcMsg)));
+        const finalError = isCanceled ? '' : ((snapshot && snapshot.error) || rpcMsg);
+        const finalDetail = isCanceled ? '' : ((snapshot && snapshot.errorDetail) || rpcDetail);
+        const nextStep = (snapshot && typeof snapshot.step === 'string' && STEP_ORDER.includes(snapshot.step))
+          ? snapshot.step
+          : state.operation.step;
+
         state.canceling = false;
         state.operation = Object.assign({}, state.operation, {
+          taskId: (snapshot && snapshot.taskId) || state.operation.taskId,
+          step: nextStep,
+          progress: (snapshot && Number.isFinite(Number(snapshot.progress)))
+            ? Math.max(0, Math.min(100, Math.round(Number(snapshot.progress))))
+            : state.operation.progress,
+          message: (snapshot && typeof snapshot.message === 'string') ? snapshot.message : state.operation.message,
           status: isCanceled ? 'canceled' : 'error',
           cancelable: false,
-          error: isCanceled ? '' : msg,
-          errorDetail: isCanceled ? '' : detail,
+          error: finalError,
+          errorDetail: finalDetail,
         });
         notify();
         return null;
@@ -1042,6 +1136,7 @@
         });
         if (destroyed) return null;
         if (res && res.status === 'canceled') {
+          opPollSeq += 1;
           stopPolling();
           state.canceling = false;
           state.operation = Object.assign({}, state.operation, {
@@ -1064,13 +1159,14 @@
       const res = state.operation && state.operation.result;
       if (!res || state.startingVM) return null;
       const ref = res.ref || { driver_id: 'macos', name: res.name || state.operation.vmName };
+      const operationId = (res && res.operationId) || (state.operation && state.operation.operationId) || '';
       state.startingVM = true;
       state.startRetryError = '';
       notify();
       try {
         const out = await bridge.call('command.invoke', {
           command: 'retry-start',
-          args: { ref },
+          args: { ref, operationId },
         });
         if (destroyed) return null;
         if (out && out.started) {
@@ -1094,6 +1190,7 @@
 
     function clearOperation() {
       if (state.operation && state.operation.status === 'running') return;
+      opPollSeq += 1;
       state.operation = null;
       state.startedVM = false;
       state.startRetryError = '';
@@ -1235,6 +1332,7 @@
 
       on('btn-pick-ovmf-dir', 'click', () => { void pickDirectory('ovmfDir', 'pickOVMFTitle', 'efi'); });
       on('btn-clear-ovmf-dir', 'click', () => {
+        state.importTouched = true;
         state.ovmfDir = null;
         notify();
       });
@@ -1246,6 +1344,14 @@
         state.importInjectGPU = false;
         notify();
       });
+
+      on('btn-pick-import-ipsw', 'click', () => { void pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw'); });
+      on('btn-clear-import-ipsw', 'click', () => {
+        state.ipswFile = null;
+        invalidateIpswInspection();
+        notify();
+      });
+      on('btn-inspect-import-ipsw', 'click', () => { void inspectIPSW(); });
 
       on('range-cpus', 'input', (e) => {
         state.cpus = Number(e.target.value);
@@ -1558,19 +1664,20 @@
         inspectBtn.textContent = state.ipswInspecting ? t('inspectingIPSW') : t('inspectIPSW');
       }
 
-      const inspectResultBox = el('ipsw-inspect-result');
-      if (inspectResultBox) {
+      const renderIpswInspectBox = (boxId, titleId, subId) => {
+        const inspectResultBox = el(boxId);
+        if (!inspectResultBox) return;
         const hasInspect = Boolean(state.ipswInfo || state.ipswError);
         setHidden(inspectResultBox, !hasInspect);
         if (hasInspect) {
           inspectResultBox.classList.remove('gg-notice-ok', 'gg-notice-error');
           if (state.ipswError) {
             inspectResultBox.classList.add('gg-notice-error');
-            setText(el('ipsw-inspect-title'), t('ipswError', { err: state.ipswError }));
-            setText(el('ipsw-inspect-sub'), '');
+            setText(el(titleId), t('ipswError', { err: state.ipswError }));
+            setText(el(subId), '');
           } else if (state.ipswInfo) {
             inspectResultBox.classList.add(state.ipswInfo.supported ? 'gg-notice-ok' : 'gg-notice-error');
-            setText(el('ipsw-inspect-title'), state.ipswInfo.supported
+            setText(el(titleId), state.ipswInfo.supported
               ? t('ipswValid', {
                 version: state.ipswInfo.version || '',
                 build: state.ipswInfo.build || '',
@@ -1581,10 +1688,12 @@
                 build: state.ipswInfo.build || '',
                 reason: state.ipswInfo.reason || '',
               }));
-            setText(el('ipsw-inspect-sub'), state.ipswInfo.name || '');
+            setText(el(subId), state.ipswInfo.name || '');
           }
         }
-      }
+      };
+
+      renderIpswInspectBox('ipsw-inspect-result', 'ipsw-inspect-title', 'ipsw-inspect-sub');
 
       setText(el('desc-kdk'), state.kdkFile ? state.kdkFile.name : t('fieldKDKDesc', { donorBuild }));
       setHidden(el('btn-clear-kdk'), !state.kdkFile);
@@ -1652,15 +1761,34 @@
       setHidden(el('err-import-boot'), !v.importBootError);
       setText(el('err-import-boot'), v.importBootError ? t('errImportBootRequired') : '');
 
-      setText(el('desc-ovmf-dir'), state.ovmfDir ? state.ovmfDir.name : t('fieldOVMFDirDesc'));
+      setText(el('title-ovmf-dir'), v.ovmfRequired ? t('fieldOVMFDirRequired') : t('fieldOVMFDir'));
+      setText(
+        el('desc-ovmf-dir'),
+        state.ovmfDir
+          ? state.ovmfDir.name
+          : (v.ovmfRequired ? t('fieldOVMFDirRequiredDesc') : t('fieldOVMFDirDesc')),
+      );
       setHidden(el('btn-clear-ovmf-dir'), !state.ovmfDir);
       if (el('btn-pick-ovmf-dir')) el('btn-pick-ovmf-dir').disabled = locked;
       if (el('btn-clear-ovmf-dir')) el('btn-clear-ovmf-dir').disabled = locked;
+      setHidden(el('err-ovmf-dir'), !v.importOvmfError);
+      setText(el('err-ovmf-dir'), v.importOvmfError ? t('errImportOVMFRequired') : '');
 
       setText(el('desc-efi-dir'), state.efiDir ? state.efiDir.name : t('fieldEFIDirDesc'));
       setHidden(el('btn-clear-efi-dir'), !state.efiDir);
       if (el('btn-pick-efi-dir')) el('btn-pick-efi-dir').disabled = locked;
       if (el('btn-clear-efi-dir')) el('btn-clear-efi-dir').disabled = locked;
+
+      setText(el('label-import-ipsw'), state.ipswFile ? state.ipswFile.name : t('notSelected'));
+      setHidden(el('btn-clear-import-ipsw'), !state.ipswFile);
+      if (el('btn-pick-import-ipsw')) el('btn-pick-import-ipsw').disabled = locked;
+      if (el('btn-clear-import-ipsw')) el('btn-clear-import-ipsw').disabled = locked;
+      const importInspectBtn = el('btn-inspect-import-ipsw');
+      if (importInspectBtn) {
+        importInspectBtn.disabled = locked || state.ipswInspecting || !state.ipswFile;
+        importInspectBtn.textContent = state.ipswInspecting ? t('inspectingIPSW') : t('inspectIPSW');
+      }
+      renderIpswInspectBox('import-ipsw-inspect-result', 'import-ipsw-inspect-title', 'import-ipsw-inspect-sub');
 
       // Hardware section
       const maxThreads = Math.max(Number(host.logicalCPUs) || 16, 1);

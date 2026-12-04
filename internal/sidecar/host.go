@@ -176,6 +176,10 @@ type VMImportResult struct {
 	StartError   string `json:"startError"`
 }
 
+func (v VMImportResult) Registered() bool {
+	return v.Dir != "" || v.Ref.Name != ""
+}
+
 func (s Client) ResolvePickedFile(ctx context.Context, req ResolvePickedFileRequest) (PickedFile, error) {
 	return callVMImportHost[PickedFile](s, ctx, "host/fs.resolvePickedFile", req)
 }
@@ -262,4 +266,15 @@ func (s Client) StartVM(ctx context.Context, ref VMRef) (HostOK, error) {
 	return callVMImportHost[HostOK](s, ctx, "host/vm.start", struct {
 		VM string `json:"vm"`
 	}{ref.DriverID + ":" + ref.Name})
+}
+
+type StartImportedVMResult struct {
+	Started bool `json:"started"`
+}
+
+func (s Client) StartImportedVM(ctx context.Context, operationID string, ref VMRef) (StartImportedVMResult, error) {
+	return callVMImportHost[StartImportedVMResult](s, ctx, "host/vm.startImported", struct {
+		OperationID string `json:"operationId"`
+		Ref         VMRef  `json:"ref"`
+	}{operationID, ref})
 }

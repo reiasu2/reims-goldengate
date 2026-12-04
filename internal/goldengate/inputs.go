@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,32 +34,33 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 				}
 			}
 		}
-		dir, err := filepath.Abs(filepath.Dir(opts.ReleaseManifestPath))
+		data, err := os.ReadFile(opts.ReleaseManifestPath)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read release manifest: %w", err)
 		}
-		var signatureName string
-		if opts.ReleaseSignaturePath != "" {
-			signature, err := filepath.Abs(opts.ReleaseSignaturePath)
-			if err != nil {
-				return nil, err
+		var release struct {
+			Downloads []struct {
+				Name string `json:"name"`
+			} `json:"downloads"`
+		}
+		if err := json.Unmarshal(data, &release); err != nil {
+			return nil, fmt.Errorf("read release manifest: %w", err)
+		}
+		for _, asset := range release.Downloads {
+			name := asset.Name
+			if !filepath.IsLocal(name) || strings.ContainsAny(name, "/\\:<>\"|?*\x00") || strings.TrimRight(name, " .") != name {
+				return nil, fmt.Errorf("release asset name must be a single file name: %q", name)
 			}
-			if relative, err := filepath.Rel(dir, signature); err == nil {
-				signatureName = relative
-			}
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return nil, fmt.Errorf("read release assets directory: %w", err)
-		}
-		manifestName := filepath.Base(opts.ReleaseManifestPath)
-		for _, entry := range entries {
-			name := entry.Name()
-			if name == manifestName || name == manifestName+".sig" || name == signatureName {
+			file := filepath.Join(filepath.Dir(opts.ReleaseManifestPath), name)
+			info, err := os.Lstat(file)
+			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			if entry.Type().IsRegular() {
-				files[ReleaseAssetKeyPrefix+name] = filepath.Join(dir, name)
+			if err != nil {
+				return nil, fmt.Errorf("open release asset %q: %w", name, err)
+			}
+			if info.Mode().IsRegular() {
+				files[ReleaseAssetKeyPrefix+name] = file
 			}
 		}
 	} else {

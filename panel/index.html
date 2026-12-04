@@ -295,7 +295,7 @@
 
             <div class="gg-row">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldKDK">本地 KDK（可选）</div>
+                <div class="gg-row-title" data-i18n="fieldKDK">本地 Tahoe KDK</div>
                 <div class="gg-row-desc" id="desc-kdk"></div>
               </div>
               <div class="gg-row-ctrl gg-hstack">
@@ -318,7 +318,7 @@
               <div class="gg-row">
                 <div class="gg-row-info">
                   <div class="gg-row-title" data-i18n="fieldReleaseManifest">Release Manifest JSON</div>
-                  <div class="gg-row-desc" id="desc-manifest" data-i18n="fieldReleaseManifestDesc">可选：覆盖默认的构建发布清单文件。</div>
+                  <div class="gg-row-desc" id="desc-manifest" data-i18n="fieldReleaseManifestDesc">可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。</div>
                 </div>
                 <div class="gg-row-ctrl gg-hstack">
                   <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-manifest" data-i18n="clear">清除</button>
@@ -421,8 +421,9 @@
 
             <div class="gg-row">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</div>
+                <div class="gg-row-title" id="title-ovmf-dir" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</div>
                 <div class="gg-row-desc" id="desc-ovmf-dir" data-i18n="fieldOVMFDirDesc">可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。</div>
+                <div class="gg-field-error is-hidden" id="err-ovmf-dir" role="alert"></div>
               </div>
               <div class="gg-row-ctrl gg-hstack">
                 <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ovmf-dir" data-i18n="clear">清除</button>
@@ -438,6 +439,29 @@
               <div class="gg-row-ctrl gg-hstack">
                 <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-efi-dir" data-i18n="clear">清除</button>
                 <button type="button" class="gg-btn" id="btn-pick-efi-dir" data-i18n="chooseFolder">选择目录</button>
+              </div>
+            </div>
+
+            <div class="gg-row gg-row-block" id="row-import-ipsw">
+              <div class="gg-row-info">
+                <div class="gg-row-title" data-i18n="fieldImportIPSW">源 IPSW 固件（可选）</div>
+                <div class="gg-row-desc" id="desc-import-ipsw" data-i18n="fieldImportIPSWDesc">可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。</div>
+              </div>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-file-bar">
+                  <span class="gg-file-pill gg-mono" id="label-import-ipsw" data-i18n="notSelected">未选择</span>
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-ipsw" data-i18n="clear">清除</button>
+                    <button type="button" class="gg-btn" id="btn-pick-import-ipsw" data-i18n="chooseFile">选择文件</button>
+                    <button type="button" class="gg-btn" id="btn-inspect-import-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
+                  </div>
+                </div>
+                <div class="gg-notice is-hidden" id="import-ipsw-inspect-result" role="status">
+                  <div class="gg-notice-body">
+                    <div class="gg-notice-title" id="import-ipsw-inspect-title"></div>
+                    <div class="gg-notice-sub gg-mono" id="import-ipsw-inspect-sub"></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

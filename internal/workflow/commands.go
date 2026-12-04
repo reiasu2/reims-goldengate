@@ -194,7 +194,8 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		return w.cancel(args.OperationID)
 	case "retry-start":
 		var args struct {
-			Ref sidecar.VMRef `json:"ref"`
+			Ref         sidecar.VMRef `json:"ref"`
+			OperationID string        `json:"operationId"`
 		}
 		if err := commandArgs(raw, &args); err != nil {
 			return nil, err
@@ -202,11 +203,24 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if args.Ref.Name == "" || args.Ref.DriverID == "" {
 			return nil, errors.New("a VM ref is required")
 		}
-		ok, err := w.host.StartVM(ctx, canonicalRef(args.Ref))
-		if err != nil {
-			return retryResult{Error: err.Error()}, nil
+		ref := canonicalRef(args.Ref)
+		if args.OperationID == "" {
+			w.mu.Lock()
+			args.OperationID = w.lastImportedOperationID
+			w.mu.Unlock()
 		}
-		return retryResult{OK: ok.OK, Started: ok.OK}, nil
+		imported, err := w.host.StartImportedVM(ctx, args.OperationID, ref)
+		if err == nil {
+			return retryResult{OK: imported.Started, Started: imported.Started}, nil
+		}
+		if rpc, ok := errors.AsType[*sidecar.RPCError](err); ok && rpc.Code == sidecar.MethodNotFound {
+			legacy, err := w.host.StartVM(ctx, ref)
+			if err != nil {
+				return retryResult{Error: err.Error()}, nil
+			}
+			return retryResult{OK: legacy.OK, Started: legacy.OK}, nil
+		}
+		return retryResult{Error: err.Error()}, nil
 	default:
 		return nil, &sidecar.RPCError{Code: sidecar.MethodNotFound, Message: "unknown Golden Gate command: " + command}
 	}

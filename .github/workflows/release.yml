@@ -3,6 +3,16 @@ name: Release Golden Gate plugin
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      reims_go_ref:
+        description: Reims-Go branch, tag, or commit to build the plugin CLI from
+        type: string
+
+env:
+  REIMS_GO_REPO: ${{ vars.REIMS_GO_REPO || 'Nwflower/Reims-Go' }}
+  # Use a commit or tag that includes pluginApi 1.3.0 when main does not yet include it.
+  REIMS_GO_REF: ${{ inputs.reims_go_ref || vars.REIMS_GO_REF || 'main' }}
 
 permissions:
   contents: write
@@ -32,7 +42,9 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $cliRepo = Join-Path $env:RUNNER_TEMP 'reims-go'
-          git clone --depth 1 --branch main https://github.com/Nwflower/Reims-Go.git $cliRepo
+          git init $cliRepo
+          git -C $cliRepo fetch --depth 1 -- "https://github.com/$env:REIMS_GO_REPO.git" $env:REIMS_GO_REF
+          git -C $cliRepo checkout --detach FETCH_HEAD
           $entry = Join-Path $cliRepo 'cmd/reims-doctor'
           New-Item -ItemType Directory -Force $entry | Out-Null
           @'

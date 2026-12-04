@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -18,8 +19,9 @@ type Workflow struct {
 	validateBuild func(goldengate.BuildOptions) error
 	assemble      func(context.Context, sidecar.DonorSSH, string, string) error
 
-	mu     sync.Mutex
-	active *operation
+	mu                      sync.Mutex
+	active                  *operation
+	lastImportedOperationID string
 }
 
 func New(host sidecar.Transport) *Workflow {
@@ -109,8 +111,12 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 	w.mu.Unlock()
 	var started sidecar.OperationStartResult
 	defer func() {
-		if err != nil && ctx.Err() != nil {
-			err = errors.Join(ctx.Err(), err)
+		registered := result.Registered()
+		if registered && err != nil {
+			fmt.Fprintln(os.Stderr, "Complete Golden Gate import:", err)
+			err = nil
+		} else if canceled := ctx.Err(); err != nil && canceled != nil && !errors.Is(err, canceled) {
+			err = errors.Join(canceled, err)
 		}
 		if started.OperationID != "" {
 			cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
@@ -119,13 +125,19 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 				_, stopErr := w.host.StopDonorSession(cleanupCtx, sidecar.DonorSessionStopRequest{SessionID: op.sessionID, Outcome: "cancel"})
 				err = errors.Join(err, stopErr)
 			}
-			err = errors.Join(err, w.finish(cleanupCtx, id, err))
+			finishErr := w.finish(cleanupCtx, id, err)
+			if registered && finishErr != nil {
+				fmt.Fprintln(os.Stderr, finishErr)
+			} else {
+				err = errors.Join(err, finishErr)
+			}
 		}
 		status, message := finishStatus(err)
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		op.state.Status, op.state.Message, op.state.Cancelable = status, message, false
-		if result.Name != "" {
+		if registered {
+			w.lastImportedOperationID = id
 			op.state.Step, op.state.Progress, op.state.Result = goldengate.StepComplete, 100, &result
 		}
 		if err != nil {
@@ -148,11 +160,16 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 		return result, err
 	}
 	imported, err := run(ctx, op)
-	if err != nil {
-		return result, err
+	if !imported.Registered() {
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			return result, err
+		}
 	}
 	w.progress(ctx, op, goldengate.StepComplete, 100, "Golden Gate operation complete")
-	return buildResult{OperationID: id, TaskID: started.TaskID, Name: imported.Ref.Name, VMImportResult: imported}, nil
+	return buildResult{OperationID: id, TaskID: started.TaskID, Name: imported.Ref.Name, VMImportResult: imported}, err
 }
 
 func (w *Workflow) monitor(ctx context.Context, op *operation) {

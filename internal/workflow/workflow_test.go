@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -287,6 +288,55 @@ func TestBuildWithCLIArguments(t *testing.T) {
 	}
 }
 
+func TestBuildBridgesOnlyDeclaredReleaseAssets(t *testing.T) {
+	w, h := buildFixture(t)
+	release := h.files["release"].Path
+	for name, body := range map[string]string{
+		filepath.Base(release): `{"downloads":[{"name":"declared [1].tar"},{"name":"remote-only.tar"}]}`,
+		"declared [1].tar":     "local asset", "secret.txt": "unrelated file",
+	} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(release), name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.assemble = func(ctx context.Context, _ sidecar.DonorSSH, _ string, script string) error {
+		if !strings.Contains(script, `fetch 'release-asset-declared%20%5B1%5D.tar' "$assets_dir/"'declared [1].tar'`) ||
+			strings.Contains(script, "secret.txt") || strings.Contains(script, "remote-only.tar") {
+			t.Error("unexpected release asset downloads in the donor script")
+		}
+		bridge, auth := donorBridge(t, script)
+		for key, want := range map[string]int{
+			"hao-release": http.StatusOK, "hao-release-signature": http.StatusOK,
+			"release-asset-declared [1].tar": http.StatusOK, "release-asset-secret.txt": http.StatusNotFound,
+			"release-asset-kdk.dmg": http.StatusNotFound, "release-asset-remote-only.tar": http.StatusNotFound,
+		} {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge+"/files/"+url.PathEscape(key), nil)
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Authorization", auth)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(io.Discard, resp.Body)
+			if err := errors.Join(err, resp.Body.Close()); err != nil {
+				return err
+			}
+			if resp.StatusCode != want {
+				t.Errorf("bridge GET %s returned %d, want %d", key, resp.StatusCode, want)
+			}
+		}
+		return uploadEFI(ctx, bridge, auth)
+	}
+	if _, err := w.Invoke(t.Context(), "build", json.RawMessage(`{
+  "name":"gold","donorName":"donor","ipswId":"local-ipsw",
+  "kdkId":"kdk","releaseManifestId":"release","releaseSigId":"signature"
+ }`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestImportAndInspect(t *testing.T) {
 	w, h := buildFixture(t)
 	var imported sidecar.VMImportRequest
@@ -299,17 +349,11 @@ func TestImportAndInspect(t *testing.T) {
 			}
 			return true, nil
 		case "host/vm.list":
-			*out.(*sidecar.VMList) = sidecar.VMList{VMs: []sidecar.VMListItem{
-				{VMRef: sidecar.VMRef{DriverID: macOSDriver, Name: "authorized"}, State: "stopped", Authorized: true, SSHUser: "admin"},
-				{VMRef: sidecar.VMRef{DriverID: macOSDriver, Name: "running"}, State: "running", Authorized: true},
-				{VMRef: sidecar.VMRef{DriverID: macOSDriver, Name: "unauthorized"}, State: "stopped"},
-			}}
-			return true, nil
-		case "host/vm.start":
-			raw, err := json.Marshal(in)
-			if err != nil || string(raw) != `{"vm":"builtin.driver.reims-macos:gold"}` {
-				return true, fmt.Errorf("unexpected retry request: %s", raw)
-			}
+			return true, json.Unmarshal([]byte(`{"vms":[
+ {"driver_id":"builtin.driver.reims-macos","name":"authorized","state":"stopped","authorized":true,"ssh_username":"admin","macOSVersion":"26.7.3"},
+ {"driver_id":"builtin.driver.reims-macos","name":"running","state":"running","authorized":true},
+ {"driver_id":"builtin.driver.reims-macos","name":"unauthorized","state":"stopped"}
+]}`), out)
 		}
 		return false, nil
 	}
@@ -338,15 +382,71 @@ func TestImportAndInspect(t *testing.T) {
 	}
 	status := result.(statusResult)
 	if len(status.Donors) != 1 || status.Donors[0].Name != "authorized" || status.Donors[0].SSHUser != "admin" ||
-		status.ActiveOperation.Result.StartError != "start failed" {
+		status.Donors[0].MacOSVersion != "26.7.3" || status.ActiveOperation.Result.StartError != "start failed" {
 		t.Fatalf("status: %+v", status)
-	}
-	result, err = w.Invoke(t.Context(), "retry-start", json.RawMessage(`{"ref":{"driver_id":"macos","name":"gold"}}`))
-	if err != nil || result != (retryResult{OK: true, Started: true}) {
-		t.Fatalf("retry start: result=%+v error=%v", result, err)
 	}
 	if _, err := w.Invoke(t.Context(), "import", json.RawMessage(`{"start":"maybe"}`)); err == nil {
 		t.Fatal("invalid CLI boolean was accepted")
+	}
+}
+
+func TestRetryStartImported(t *testing.T) {
+	for _, tc := range []struct {
+		name, inputID, wantID string
+		rpcErr                *sidecar.RPCError
+	}{
+		{name: "explicit ID", inputID: "selected-import", wantID: "selected-import"},
+		{name: "last completed import", wantID: "last-import"},
+		{name: "legacy host", wantID: "last-import", rpcErr: &sidecar.RPCError{Code: sidecar.MethodNotFound, Message: "method not found"}},
+		{name: "host rejects retry", wantID: "last-import", rpcErr: &sidecar.RPCError{Code: -32000, Message: "VM did not belong to this operation"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &mockHost{onCall: func(method string, in, out interface{}) (bool, error) {
+				switch method {
+				case "host/vm.startImported":
+					raw, err := json.Marshal(in)
+					if want := fmt.Sprintf(`{"operationId":%q,"ref":{"driver_id":"builtin.driver.reims-macos","name":"gold"}}`, tc.wantID); err != nil || string(raw) != want {
+						t.Errorf("startImported request = %s, want %s", raw, want)
+					}
+					if tc.rpcErr != nil {
+						return true, tc.rpcErr
+					}
+					return true, json.Unmarshal([]byte(`{"started":true}`), out)
+				case "host/vm.start":
+					raw, err := json.Marshal(in)
+					if err != nil || string(raw) != `{"vm":"builtin.driver.reims-macos:gold"}` {
+						t.Errorf("legacy start request = %s", raw)
+					}
+				}
+				return false, nil
+			}}
+			w := New(h)
+			if _, err := w.Invoke(t.Context(), "import", json.RawMessage(`{"operationId":"last-import","name":"gold","diskId":"disk"}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Invoke(t.Context(), "import", json.RawMessage(`{"operationId":"failed-import","name":"other"}`)); err == nil {
+				t.Fatal("expected the next import to fail")
+			}
+			args := `{"ref":{"driver_id":"macos","name":"gold"}}`
+			if tc.inputID != "" {
+				args = fmt.Sprintf(`{"ref":{"driver_id":"macos","name":"gold"},"operationId":%q}`, tc.inputID)
+			}
+			result, err := w.Invoke(t.Context(), "retry-start", json.RawMessage(args))
+			want := retryResult{OK: true, Started: true}
+			legacy := tc.rpcErr != nil && tc.rpcErr.Code == sidecar.MethodNotFound
+			if tc.rpcErr != nil && !legacy {
+				want = retryResult{Error: tc.rpcErr.Error()}
+			}
+			if err != nil || result != want {
+				t.Fatalf("retry start = %+v, %v, want %+v", result, err, want)
+			}
+			h.assertCallOrder(t, "host/vm.startImported")
+			if legacy {
+				h.assertCallOrder(t, "host/vm.startImported", "host/vm.start")
+			} else if slices.Contains(h.calls, "host/vm.start") {
+				t.Error("retry used legacy start without a method-not-found response")
+			}
+		})
 	}
 }
 
@@ -472,6 +572,68 @@ func TestCancelHostImport(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	host.assertCallOrder(t, "host/vm.import", "host/operation.cancel", "host/operation.finish")
+}
+
+func TestRegisteredImportSurvivesCancellationAndCleanupFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		vm     sidecar.VMImportResult
+		cancel bool
+		err    error
+	}{
+		{name: "registered directory", vm: sidecar.VMImportResult{Dir: "vm-directory"}},
+		{name: "canceled during startup", cancel: true, vm: sidecar.VMImportResult{
+			Ref: sidecar.VMRef{DriverID: macOSDriver, Name: "gold"}, StartError: "startup canceled",
+		}},
+		{name: "cancellation error with a registered result", cancel: true, err: context.Canceled,
+			vm: sidecar.VMImportResult{Dir: "vm-directory"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &mockHost{}
+			w := New(h)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cancelRequested := make(chan struct{})
+			var finished sidecar.OperationFinishRequest
+			h.onCall = func(method string, in, out interface{}) (bool, error) {
+				switch method {
+				case "host/vm.import":
+					if tc.cancel {
+						if _, err := w.cancel("op-registered"); err != nil {
+							return true, err
+						}
+						select {
+						case <-cancelRequested:
+						case <-ctx.Done():
+							return true, ctx.Err()
+						}
+					}
+					*out.(*sidecar.VMImportResult) = tc.vm
+					return true, tc.err
+				case "host/operation.cancel":
+					close(cancelRequested)
+				case "host/operation.finish":
+					finished = in.(sidecar.OperationFinishRequest)
+					return true, errors.New("cleanup failed")
+				}
+				return false, nil
+			}
+			result, err := w.Invoke(ctx, "import", json.RawMessage(`{"operationId":"op-registered","name":"gold","diskId":"disk","start":true}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			build := result.(buildResult)
+			if build.VMImportResult != tc.vm || finished.Status != "done" {
+				t.Fatalf("result = %+v, finish = %+v", build, finished)
+			}
+			if state := w.snapshot("op-registered"); state.Status != "done" || state.Cancelable || state.Result == nil || *state.Result != build {
+				t.Fatalf("operation state = %+v", state)
+			}
+			if tc.cancel {
+				h.assertCallOrder(t, "host/vm.import", "host/operation.cancel", "host/operation.finish")
+			}
+		})
+	}
 }
 
 func TestBuildRollsBackOnSSHFailure(t *testing.T) {

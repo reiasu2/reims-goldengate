@@ -734,12 +734,28 @@ func TestCleanupStack(t *testing.T) {
 	}
 }
 
+func TestPrepareInputsRejectsReleaseAssetPaths(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "../secret.txt", `..\secret.txt`, "sub/asset.tar", `C:\asset.tar`, "asset.tar:secret", "asset.tar."} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "release.json")
+			putTestFile(t, file, fmt.Sprintf(`{"downloads":[{"name":%q}]}`, name))
+			_, err := PrepareInputs(t.Context(), BuildOptions{ReleaseManifestPath: file}, dir, Manifest{}, func(ProgressEvent) {})
+			if err == nil || !strings.Contains(err.Error(), "release asset name must be a single file name") {
+				t.Fatalf("release asset %q returned %v", name, err)
+			}
+		})
+	}
+}
+
 func TestBuildGuestAssemblyScript(t *testing.T) {
 	script := BuildGuestAssemblyScript("http://10.0.2.2:5000/", "abc'def", BuildOptions{DiskSize: "95G"})
 	steps := []string{
 		"set -euo pipefail\nexport PYTHONDONTWRITEBYTECODE=1\n",
+		"export NO_PROXY=10.0.2.2,127.0.0.1,localhost\nexport no_proxy=\"$NO_PROXY\"\n",
 		`bridge='http://10.0.2.2:5000'`, `auth='Authorization: Bearer abc'"'"'def'`, "target_gib=95",
-		"df -Pk", `$bridge/progress`, "fetch_checked hao-patcher",
+		"df -Pk", `curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"`,
+		`curl --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"`, "fetch_checked hao-patcher",
 		"fetch_checked hao-runtime", "fetch_checked ipsw", "fetch_checked kdk", "fetch_checked opencore",
 		"fetch_checked lilu", "fetch_checked cryptexfixup", "fetch_checked virtualsmc", "fetch_checked hfsplus",
 		"fetch_checked tahoe-installer", `fetch psp_2.0.5 "$work/Universal-Binaries.dmg"`, "fetch_checked restore-ipsw",
@@ -752,7 +768,8 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 		"\nfi\nif sudo -n test -f \"$oc/Drivers/apfs.efi\"; then\n",
 		`"$python" -I -B - "$oc/config.plist"`, `driver.get("Path", "").lower() == "apfs.efi"`,
 		`dict(Path="apfs.efi", Enabled=True`,
-		`uefi["APFS"]["GlobalConnect"] = True`, "sudo -n tar", "$bridge/upload-efi", "progress complete 100",
+		`uefi["APFS"]["GlobalConnect"] = True`, "sudo -n tar", `curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/gzip'`,
+		"$bridge/upload-efi", "progress complete 100",
 	}
 	for _, step := range steps {
 		_, rest, found := strings.Cut(script, step)

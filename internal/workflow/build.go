@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -87,7 +86,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	}
 	defer func() {
 		if cleanupErr := os.RemoveAll(workspace); cleanupErr != nil {
-			if result.Ref.Name == "" {
+			if !result.Registered() {
 				err = errors.Join(err, cleanupErr)
 			} else {
 				fmt.Fprintln(os.Stderr, "Clean up Golden Gate workspace:", cleanupErr)
@@ -229,24 +228,3 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 }
 
 func clampPercent(percent int) int { return min(max(percent, 0), 100) }
-
-func assembleOverSSH(ctx context.Context, ssh sidecar.DonorSSH, workspace, script string) error {
-	exe, err := exec.LookPath("ssh")
-	if err != nil {
-		return fmt.Errorf("OpenSSH client not found in PATH: %w", err)
-	}
-	boot, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	err = waitSSH(boot, ssh)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("wait for donor SSH: %w", err)
-	}
-	cmd := exec.CommandContext(ctx, exe, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-		"-o", "UserKnownHostsFile=known_hosts", "-p", strconv.Itoa(ssh.Port), "-l", ssh.User, ssh.Host, "/bin/bash -s")
-	configureSSH(cmd)
-	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = workspace, strings.NewReader(script), os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("assemble Golden Gate in donor: %w", errors.Join(ctx.Err(), err))
-	}
-	return nil
-}
