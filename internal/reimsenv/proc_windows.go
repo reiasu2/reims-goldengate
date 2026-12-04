@@ -38,7 +38,8 @@ func configureDetachedGUICmd(cmd *exec.Cmd) (func(), error) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	shell, _, _ := user32.NewProc("GetShellWindow").Call()
 	if shell == 0 {
-		return nil, errors.New("Windows desktop shell is unavailable for detached VM startup")
+		// Headless/non-interactive Windows sessions (e.g. CI runners) have no desktop shell.
+		return func() {}, nil
 	}
 	var pid uint32
 	user32.NewProc("GetWindowThreadProcessId").Call(shell, uintptr(unsafe.Pointer(&pid)))

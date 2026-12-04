@@ -101,5 +101,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_ZIP: ${{ steps.package.outputs.zip }}
           PACKAGE_SHA: ${{ steps.package.outputs.sha }}
-        run: gh release create "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" --verify-tag --generate-notes --prerelease
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view "$env:GITHUB_REF_NAME" *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($exists) {
+            gh release upload "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" --clobber
+          } else {
+            gh release create "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" --verify-tag --generate-notes --prerelease
+          }
 

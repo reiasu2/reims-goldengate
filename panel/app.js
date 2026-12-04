@@ -37,9 +37,9 @@
       notSelected: '未选择',
       pathPlaceholderFile: '输入本地文件路径或点击“浏览”',
       pathPlaceholderDir: '输入本地目录路径或点击“浏览”',
-      riskTitle: '实验性 macOS 27 支持',
-      riskSummary: '实验性流程 · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
-      riskBody: 'Golden Gate 为实验性插件流程（目标 {version} / {build}）。构建阶段会启动停机供体 VM 完成镜像装配，请确保工作目录具备充足磁盘空间。',
+      riskTitle: '实验测试版 · 可用性较低',
+      riskSummary: '实验测试版 · 可用性较低（macOS {version} / {build}）— 仅供尝鲜与测试，暂不建议日常使用',
+      riskBody: '固定支持目标 macOS {version} ({build}) 与 Tahoe 供体 {donorBuild}，需准备 ≥ {minDisk} GiB 目标磁盘及 ≥ {minFree} GiB 可用空间。macOS 27 Golden Gate x86_64 混合架构仍存在已知兼容性问题（例如“系统设置”部分 SF Symbols 图标缺失）；通过「锁定启动」运行时会自动同步当前运行时 Reims GPU 驱动。',
       statusLoading: '正在检测 Golden Gate 运行时环境…',
       statusLoadFailed: '无法获取 Golden Gate 状态',
       unavailableTitle: '当前运行时暂不支持 Golden Gate',
@@ -167,6 +167,9 @@
       fieldImportIPSW: '源 IPSW 固件（可选）',
       fieldImportIPSWDesc: '可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。',
       sectionHardware: '硬件与启动配置',
+      hardwareSummaryGPUOn: 'GPU 驱动',
+      hardwareSummaryGPUOff: '未注入 GPU',
+      hardwareSummaryFmt: '{cpus} 核 · {mem} GB · {res} · {gpu}',
       fieldCPUs: 'CPU 核心数',
       fieldCPUsDesc: '宿主共 {total} 个逻辑线程，建议分配 {rec} 核。',
       unitCores: '核',
@@ -234,9 +237,9 @@
       notSelected: 'Not selected',
       pathPlaceholderFile: 'Enter a local file path or click Browse',
       pathPlaceholderDir: 'Enter a local folder path or click Browse',
-      riskTitle: 'Experimental macOS 27 Support',
-      riskSummary: 'Experimental · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
-      riskBody: 'Golden Gate is an experimental plugin workflow (target {version} / {build}). Building boots a stopped donor VM to assemble the target disk. Ensure sufficient free disk space.',
+      riskTitle: 'Experimental Alpha · Low Usability',
+      riskSummary: 'Experimental Alpha · Low Usability (macOS {version} / {build}) — for testing only; not for daily use',
+      riskBody: 'Pinned to macOS {version} ({build}) with Tahoe donor {donorBuild}; requires ≥ {minDisk} GiB disk and ≥ {minFree} GiB free space. Known macOS 27 Golden Gate x86_64 hybrid quirks apply (e.g., missing SF Symbols in System Settings). Launching via “Launch Safely” automatically syncs active runtime Reims GPU kexts.',
       statusLoading: 'Checking Golden Gate runtime environment…',
       statusLoadFailed: 'Failed to load Golden Gate status',
       unavailableTitle: 'Current runtime does not support Golden Gate',
@@ -364,6 +367,9 @@
       fieldImportIPSW: 'Source IPSW Firmware (Optional)',
       fieldImportIPSWDesc: 'Optional: pick the matching macOS 27 IPSW to verify its version and record the source filename.',
       sectionHardware: 'Hardware & Launch',
+      hardwareSummaryGPUOn: 'GPU Kexts',
+      hardwareSummaryGPUOff: 'No GPU Kexts',
+      hardwareSummaryFmt: '{cpus} cores · {mem} GB · {res} · {gpu}',
       fieldCPUs: 'CPU Cores',
       fieldCPUsDesc: 'Host has {total} logical threads; {rec} cores recommended.',
       unitCores: 'cores',
@@ -1951,8 +1957,8 @@
         }
       }
 
-      setText(el('risk-summary'), t('riskSummary', { donorBuild, minDisk, minFree }));
-      setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild }));
+      setText(el('risk-summary'), t('riskSummary', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
+      setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
       setText(el('kv-target-spec'), t('statusTargetSpecValue', {
         version: targetVersion,
         build: targetBuild,
@@ -2124,7 +2130,7 @@
 
             const isVMRunning = String(vm.state || '').toLowerCase() === 'running';
             const stateBadge = doc.createElement('span');
-            stateBadge.className = isVMRunning ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-accent';
+            stateBadge.className = isVMRunning ? 'gg-badge gg-badge-ok' : 'gg-badge';
             stateBadge.textContent = isVMRunning ? t('vmStateRunning') : (vm.state === 'stopped' || !vm.state ? t('vmStateStopped') : vm.state);
             titleRow.appendChild(stateBadge);
 
@@ -2786,6 +2792,17 @@
         startToggle.checked = state.startAfter;
         startToggle.disabled = locked;
       }
+
+      const hwInjectOn = state.mode === 'build'
+        ? Boolean(state.buildInjectGPU && v.kextsReady)
+        : Boolean(state.importInjectGPU && v.kextsReady && hasImportBootSource);
+      const resLabel = String(state.resolution || '1920x1080').replace('x', '×');
+      setText(el('hardware-summary'), t('hardwareSummaryFmt', {
+        cpus: Math.max(1, Math.round(Number(state.cpus) || 4)),
+        mem: Math.max(4, Math.round(Number(state.memGB) || 8)),
+        res: resLabel,
+        gpu: t(hwInjectOn ? 'hardwareSummaryGPUOn' : 'hardwareSummaryGPUOff'),
+      }));
 
       // Footer & Submit
       const submitBtn = el('btn-submit');

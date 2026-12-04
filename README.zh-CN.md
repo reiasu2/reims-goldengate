@@ -2,7 +2,12 @@
 
 [English](README.md) | 简体中文
 
-`reims.goldengate`（`0.1.0-alpha.1`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建和导入 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`），可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
+> [!WARNING]
+> **实验测试版（Alpha）· 当前可用性较低，仅供尝鲜与开发者测试，暂不建议用于日常使用或生产环境。**
+> - 本插件面向基于 x86-64 混合实验路线（Golden Gate `26B131` + Tahoe `25G342` 供体）的 macOS 27.2.1 预览环境，系统本身存在已知兼容性与显示瑕疵（例如「系统设置」侧边栏部分 SF Symbols 矢量图标可能缺失、部分应用/功能不稳定）。
+> - 构建流程对磁盘空间（目标/工作目录各需 `≥ 120 GiB`）、供体版本与运行时版本要求严格，随时可能因上游系统或 `reims-vgpu` 运行时更新发生破坏性变更。
+
+`reims.goldengate`（`0.1.0-alpha.1`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建、导入并安全启动 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`），支持锁定 OpenCore 自动备份自愈、GPT EFI 系统分区封装以及随宿主运行时自动同步 Reims GPU 驱动，可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
 
 ## 定位与实验性边界
 

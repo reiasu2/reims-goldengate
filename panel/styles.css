@@ -1,114 +1,148 @@
-/* Reims Golden Gate Sandbox Panel — 1:1 Reims-Go HostView (macOS Tahoe) aesthetic */
+/* Reims Golden Gate Sandbox Panel — 1:1 Reims-Go (macOS Tahoe) aesthetic */
 
 :root {
   color-scheme: light;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+
+  /* Typography (matching Reims-Go tokens.css) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --body-lh: 1.48;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fw-regular: 450;
+  --fw-medium: 540;
+  --fw-strong: 640;
 
-  /* Translucent card/group surfaces that blend seamlessly over host .plugin-panel-wrap */
-  --gg-surface: rgba(15, 23, 42, 0.028);
-  --gg-surface-elevated: #ffffff;
-  --gg-surface-inset: rgba(15, 23, 42, 0.032);
-  --gg-border: rgba(15, 23, 42, 0.075);
-  --gg-border-strong: rgba(15, 23, 42, 0.14);
-  --gg-divider: rgba(15, 23, 42, 0.06);
+  /* Radius (matching Reims-Go tokens.css) */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
 
-  --surface-0: transparent;
-  --surface-1: rgba(15, 23, 42, 0.028);
+  /* Surfaces (macOS Tahoe Light — tuned for Reims-Go .plugin-panel-wrap) */
+  --surface-0: #ffffff;
+  --surface-1: #f5f6f8;
+  --surface-2: #ffffff;
+  --surface-card-elevated: #ffffff;
   --surface-input: #ffffff;
   --surface-hover: rgba(15, 23, 42, 0.048);
   --surface-active: rgba(15, 23, 42, 0.085);
   --border: rgba(15, 23, 42, 0.08);
   --border-strong: rgba(15, 23, 42, 0.14);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025);
   --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025);
+
+  /* Panel-local surfaces (crisp elevated cards over host .plugin-panel-wrap) */
+  --gg-card-bg: #ffffff;
+  --gg-card-inset: #f7f8fa;
+  --gg-divider: rgba(15, 23, 42, 0.075);
+  --gg-sticky-base: #ffffff;
+  --gg-sticky-shadow: 0 -4px 12px rgba(15, 23, 42, 0.045);
   --scrollbar-thumb: rgba(15, 23, 42, 0.18);
   --scrollbar-thumb-hover: rgba(15, 23, 42, 0.30);
 
+  /* Text */
   --text: #1d1d1f;
   --text-2: #424247;
   --text-3: #6e6e73;
+  --text-code: #2c2c30;
 
+  /* Semantics (Apple System Colours — matching Reims-Go tokens.css) */
   --accent: #007aff;
   --accent-hover: #006be6;
   --accent-text: #ffffff;
   --accent-soft: rgba(0, 122, 255, 0.11);
   --accent-soft-text: #0066d6;
-  --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.28);
+  --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.30);
 
   --ok-soft: rgba(40, 205, 65, 0.13);
-  --ok-border: rgba(40, 205, 65, 0.24);
   --ok-text: #188c2c;
 
-  --warn-soft: rgba(255, 159, 10, 0.12);
-  --warn-border: rgba(255, 159, 10, 0.26);
+  --warn-soft: rgba(255, 159, 10, 0.14);
   --warn-text: #a86200;
+  --notice-soft: rgba(255, 159, 10, 0.10);
+  --notice-border: rgba(255, 159, 10, 0.28);
 
   --danger: #ff3b30;
   --danger-soft: rgba(255, 59, 48, 0.10);
-  --danger-border: rgba(255, 59, 48, 0.26);
+  --danger-border: rgba(255, 59, 48, 0.28);
   --danger-text: #d70015;
+  --err-soft: var(--danger-soft);
+  --err-border: var(--danger-border);
+  --err-text: var(--danger-text);
 
-  --info-soft: rgba(0, 122, 255, 0.09);
-  --info-border: rgba(0, 122, 255, 0.22);
   --seg-thumb: #ffffff;
 
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
-
+  /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 100ms;
+  --dur-fast: 130ms;
+  --dur: 180ms;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --gg-surface: rgba(255, 255, 255, 0.038);
-  --gg-surface-elevated: rgba(255, 255, 255, 0.075);
-  --gg-surface-inset: rgba(0, 0, 0, 0.18);
-  --gg-border: rgba(255, 255, 255, 0.07);
-  --gg-border-strong: rgba(255, 255, 255, 0.15);
-  --gg-divider: rgba(255, 255, 255, 0.055);
 
-  --surface-0: transparent;
-  --surface-1: rgba(255, 255, 255, 0.038);
-  --surface-input: rgba(0, 0, 0, 0.24);
+  --surface-0: #1b1c20;
+  --surface-1: rgba(255, 255, 255, 0.048);
+  --surface-2: #2a2b32;
+  --surface-card-elevated: rgba(255, 255, 255, 0.075);
+  --surface-input: rgba(0, 0, 0, 0.28);
   --surface-hover: rgba(255, 255, 255, 0.075);
-  --surface-active: rgba(255, 255, 255, 0.11);
-  --border: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.16);
-  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --surface-active: rgba(255, 255, 255, 0.12);
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.18);
+
+  --gg-card-bg: rgba(255, 255, 255, 0.052);
+  --gg-card-inset: rgba(0, 0, 0, 0.20);
+  --gg-divider: rgba(255, 255, 255, 0.075);
+  --gg-sticky-base: #1d1e23;
+  --gg-sticky-shadow: 0 -4px 14px rgba(0, 0, 0, 0.28);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 
   --text: #f5f5f7;
   --text-2: #c2c2ca;
   --text-3: #92929c;
+  --text-code: #d4d6e0;
 
   --accent: #0a84ff;
   --accent-hover: #2492ff;
   --accent-text: #ffffff;
   --accent-soft: rgba(10, 132, 255, 0.20);
   --accent-soft-text: #64b0ff;
-  --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.42);
+  --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.45);
 
   --ok-soft: rgba(48, 209, 88, 0.16);
-  --ok-border: rgba(48, 209, 88, 0.28);
   --ok-text: #30d158;
 
-  --warn-soft: rgba(255, 214, 10, 0.14);
-  --warn-border: rgba(255, 214, 10, 0.26);
+  --warn-soft: rgba(255, 214, 10, 0.15);
   --warn-text: #ffd60a;
+  --notice-soft: rgba(255, 214, 10, 0.10);
+  --notice-border: rgba(255, 214, 10, 0.28);
 
   --danger: #ff453a;
   --danger-soft: rgba(255, 69, 58, 0.15);
-  --danger-border: rgba(255, 69, 58, 0.30);
+  --danger-border: rgba(255, 69, 58, 0.34);
   --danger-text: #ff8b83;
+  --err-soft: var(--danger-soft);
+  --err-border: var(--danger-border);
+  --err-text: var(--danger-text);
 
-  --info-soft: rgba(10, 132, 255, 0.16);
-  --info-border: rgba(10, 132, 255, 0.30);
   --seg-thumb: #555760;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0ms;
+    --dur-fast: 0ms;
+    --dur: 0ms;
+  }
 }
 
 *, *::before, *::after {
@@ -118,18 +152,31 @@
 html, body {
   margin: 0;
   padding: 0;
+  min-height: 100%;
   background: transparent;
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.48;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-regular);
+  line-height: var(--body-lh);
+  font-optical-sizing: auto;
+  font-feature-settings: "cv02", "cv03", "cv04";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-/* Fine macOS-style scrollbars (replaces bulky Windows default grey track/arrows) */
+button, input, select {
+  font-family: inherit;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+/* Fine 6px macOS overlay scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -162,19 +209,22 @@ html, body {
   display: none !important;
 }
 
+/* Shell: fills 640px host iframe cleanly so sticky footer anchors at bottom */
 .gg-shell {
+  width: 100%;
   max-width: 780px;
+  min-height: 100vh;
   margin: 0 auto;
-  padding: 14px 16px 20px;
+  padding: 12px 14px 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .gg-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .gg-hstack {
@@ -184,33 +234,37 @@ html, body {
   flex-wrap: wrap;
 }
 
-/* Top Strip: quiet expandable experimental note + HostView-style refresh IconButton */
+/* ── Top Strip: Native .notice-warn Experimental Alpha Banner + Refresh IconButton ── */
 .gg-top-strip {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .gg-tip-inline {
   flex: 1;
   min-width: 0;
+  border-radius: 10px;
+  background: var(--notice-soft);
+  border: 1px solid var(--notice-border);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
 .gg-tip-summary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 28px;
-  padding: 3px 6px 3px 2px;
-  border-radius: var(--r-sm);
+  gap: 7px;
+  min-height: 31px;
+  padding: 5px 10px;
   cursor: pointer;
   user-select: none;
   list-style: none;
-  font-size: 12px;
-  color: var(--text-3);
-  transition: color 130ms var(--ease-out), background 130ms var(--ease-out);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  color: var(--warn-text);
+  transition: background var(--dur-fast) var(--ease-out);
 }
 
 .gg-tip-summary::-webkit-details-marker {
@@ -218,18 +272,24 @@ html, body {
 }
 
 .gg-tip-summary:hover {
-  color: var(--text-2);
-  background: var(--surface-hover);
+  background: var(--warn-soft);
+}
+
+.gg-tip-summary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 9px;
 }
 
 .gg-tip-icon {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
-  color: var(--text-3);
+  color: var(--warn-text);
 }
 
 .gg-tip-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,7 +298,8 @@ html, body {
 
 .gg-tip-chevron {
   flex-shrink: 0;
-  color: var(--text-3);
+  color: var(--warn-text);
+  opacity: 0.78;
 }
 
 .gg-tip-inline[open] .gg-tip-chevron {
@@ -246,14 +307,14 @@ html, body {
 }
 
 .gg-tip-body {
-  margin-top: 4px;
-  padding: 6px 10px 6px 21px;
-  border-left: 2px solid var(--gg-border-strong);
+  padding: 8px 12px 10px 31px;
+  border-top: 1px solid var(--notice-border);
   font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text-2);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .gg-tip-spec {
@@ -262,22 +323,23 @@ html, body {
 
 .gg-tip-extra {
   color: var(--warn-text);
+  font-weight: var(--fw-medium);
 }
 
-/* HostView-style Icon Button */
+/* HostView-aligned Refresh IconButton (31px × 31px) */
 .gg-icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 31px;
+  height: 31px;
   flex-shrink: 0;
   display: inline-grid;
   place-items: center;
-  border: 1px solid var(--gg-border);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--gg-surface-elevated);
+  background: var(--surface-card-elevated);
   color: var(--text-2);
   box-shadow: var(--shadow-btn);
   cursor: pointer;
-  transition: background 130ms var(--ease-out), color 130ms var(--ease-out), transform 100ms var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
 }
 
 .gg-icon-btn:hover:not(:disabled) {
@@ -304,37 +366,41 @@ html, body {
   animation: gg-spin 850ms linear infinite;
 }
 
-/* 4-up KPI Tiles (1:1 matching HostView .tiles / .tile) */
+/* ── 4-up KPI Tiles (1:1 matching Reims-Go HostView .tiles / .tile) ── */
 .gg-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .gg-kpi-card {
-  background: var(--gg-surface);
-  border: 1px solid var(--gg-border);
-  border-radius: var(--r-lg);
-  padding: 12px 13px;
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
+  box-shadow: var(--shadow-card);
 }
 
 .gg-kpi-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 11.5px;
   color: var(--text-3);
-  font-weight: 540;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .gg-kpi-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-sm);
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -353,8 +419,8 @@ html, body {
 }
 
 .gg-kpi-icon.danger {
-  background: var(--danger-soft);
-  color: var(--danger-text);
+  background: var(--err-soft);
+  color: var(--err-text);
 }
 
 .gg-kpi-icon.accent {
@@ -363,8 +429,8 @@ html, body {
 }
 
 .gg-kpi-value {
-  font-size: 15px;
-  font-weight: 640;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -382,28 +448,29 @@ html, body {
 }
 
 .gg-kpi-value.is-danger {
-  color: var(--danger-text);
+  color: var(--err-text);
 }
 
 .gg-kpi-sub {
-  font-size: 11.5px;
+  font-size: var(--fs-11);
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
-  min-height: 16px;
+  min-height: 15px;
+  line-height: 1.35;
 }
 
-/* Badges */
+/* ── Badges (matching Reims-Go .badge) ── */
 .gg-badge {
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 8px;
+  height: 19px;
+  padding: 0 7px;
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 540;
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
@@ -424,7 +491,7 @@ html, body {
 .gg-badge-tampered {
   background: var(--warn-soft);
   color: var(--warn-text);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .gg-badge-muted {
@@ -433,8 +500,8 @@ html, body {
 }
 
 .gg-badge-danger {
-  background: var(--danger-soft);
-  color: var(--danger-text);
+  background: var(--err-soft);
+  color: var(--err-text);
 }
 
 .gg-badge-accent {
@@ -442,21 +509,21 @@ html, body {
   color: var(--accent-soft-text);
 }
 
-/* Notices (soft HostView-style banners without heavy borders) */
+/* ── Notices (matching Reims-Go .notice) ── */
 .gg-notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 9px 13px;
-  border-radius: var(--r-lg);
+  border-radius: 10px;
   border: 1px solid transparent;
-  background: var(--gg-surface);
+  background: var(--gg-card-bg);
 }
 
 .gg-notice-warn {
   background: var(--warn-soft);
-  border-color: var(--warn-border);
+  border-color: var(--notice-border);
 }
 
 .gg-notice-warn .gg-notice-icon {
@@ -464,12 +531,16 @@ html, body {
 }
 
 .gg-notice-error {
-  background: var(--danger-soft);
-  border-color: var(--danger-border);
+  background: var(--err-soft);
+  border-color: var(--err-border);
 }
 
 .gg-notice-error .gg-notice-icon {
-  color: var(--danger-text);
+  color: var(--err-text);
+}
+
+.gg-notice-error .gg-notice-title {
+  color: var(--err-text);
 }
 
 .gg-notice-ok {
@@ -481,8 +552,12 @@ html, body {
   color: var(--ok-text);
 }
 
+.gg-notice-ok .gg-notice-title {
+  color: var(--ok-text);
+}
+
 .gg-notice-info {
-  background: var(--info-soft);
+  background: var(--accent-soft);
   border-color: transparent;
 }
 
@@ -504,19 +579,19 @@ html, body {
 }
 
 .gg-notice-title {
-  font-size: 13px;
-  font-weight: 560;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
   color: var(--text);
 }
 
 .gg-notice-sub {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--text-2);
   word-break: break-word;
 }
 
-/* External Section Titles + Borderless-Header Grouped Lists (1:1 HostView .section / .list) */
+/* ── Sections & Grouped Inset Lists (matching Reims-Go .section / .list) ── */
 .gg-section {
   display: flex;
   flex-direction: column;
@@ -529,31 +604,31 @@ html, body {
   justify-content: space-between;
   gap: 8px;
   padding: 0 4px;
-  min-height: 22px;
+  min-height: 20px;
 }
 
 .gg-section-title {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-strong);
   color: var(--text-2);
-  letter-spacing: 0.01em;
 }
 
 .gg-section-note {
   margin: 0 4px;
   font-size: 11.5px;
   color: var(--text-3);
-  line-height: 1.48;
+  line-height: 1.45;
 }
 
 .gg-group {
-  background: var(--gg-surface);
-  border: 1px solid var(--gg-border);
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
   border-radius: var(--r-lg);
   overflow: hidden;
+  box-shadow: var(--shadow-card);
 }
 
-/* Locked VM items & inline repair drawer */
+/* ── Locked VM Rows & Inline Repair Drawer (matching HostView runtime rows) ── */
 .gg-locked-vm-item {
   position: relative;
 }
@@ -568,11 +643,20 @@ html, body {
   background: var(--gg-divider);
 }
 
+.gg-locked-vm-item > .gg-row {
+  padding: 12px 14px;
+}
+
 .gg-locked-vm-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.gg-locked-vm-meta .gg-row-title {
+  font-size: 13.5px;
+  font-weight: var(--fw-strong);
 }
 
 .gg-locked-vm-dir {
@@ -582,12 +666,12 @@ html, body {
 }
 
 .gg-repair-panel {
-  padding: 10px 14px 12px;
-  background: var(--gg-surface-inset);
+  padding: 11px 14px 12px;
+  background: var(--gg-card-inset);
   border-top: 1px solid var(--gg-divider);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .gg-repair-hint {
@@ -604,7 +688,7 @@ html, body {
 
 .gg-repair-label {
   font-size: 11.5px;
-  font-weight: 540;
+  font-weight: var(--fw-medium);
   color: var(--text-2);
 }
 
@@ -621,13 +705,13 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--text-2);
   cursor: pointer;
 }
 
 .gg-repair-check.is-disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -636,7 +720,7 @@ html, body {
   accent-color: var(--accent);
 }
 
-/* Rows inside .gg-group (inset hairline dividers matching HostView .row) */
+/* ── Horizontal AppSettingsPage-style Rows inside .gg-group ── */
 .gg-rows {
   display: flex;
   flex-direction: column;
@@ -647,8 +731,9 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 10px 14px;
+  gap: 12px;
+  padding: 9px 14px;
+  min-height: 44px;
 }
 
 .gg-row + .gg-row::before {
@@ -662,13 +747,15 @@ html, body {
 }
 
 .gg-row.is-disabled {
-  opacity: 0.52;
+  opacity: 0.48;
 }
 
 .gg-row-block {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+  min-height: 0;
+  padding: 9px 14px 10px;
 }
 
 .gg-row-notice {
@@ -694,9 +781,10 @@ html, body {
 
 .gg-row-title {
   display: block;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
   color: var(--text);
+  line-height: 1.35;
 }
 
 .gg-row-desc {
@@ -704,11 +792,18 @@ html, body {
   font-size: 11.5px;
   color: var(--text-3);
   word-break: break-word;
-  line-height: 1.45;
+  line-height: 1.42;
 }
 
 .gg-row-ctrl {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gg-row-ctrl.gg-hstack {
+  flex-wrap: nowrap;
 }
 
 .gg-row-block-ctrl {
@@ -720,8 +815,8 @@ html, body {
 .gg-field-error {
   margin-top: 4px;
   font-size: 11.5px;
-  font-weight: 520;
-  color: var(--danger-text);
+  font-weight: var(--fw-medium);
+  color: var(--err-text);
 }
 
 .gg-warn-text {
@@ -731,24 +826,28 @@ html, body {
 .gg-path-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.gg-path-bar .gg-hstack {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
 }
 
 .gg-input-path {
   flex: 1;
-  min-width: 180px;
-  font-size: 12px;
+  min-width: 0;
+  font-size: var(--fs-12);
 }
 
-/* Segmented Control (matching app.css .seg) */
+/* ── Segmented Control (matching Reims-Go .seg) ── */
 .gg-segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
+  padding: 2px;
+  border-radius: var(--r-md);
   background: var(--surface-active);
 }
 
@@ -757,14 +856,13 @@ html, body {
   border: none;
   background: transparent;
   color: var(--text-2);
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 500;
-  height: 28px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-regular);
+  height: 27px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   cursor: pointer;
-  transition: background 130ms var(--ease-out), color 130ms var(--ease-out), box-shadow 130ms var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .gg-seg-btn:hover:not(:disabled) {
@@ -774,7 +872,7 @@ html, body {
 .gg-seg-btn.is-active {
   background: var(--seg-thumb);
   color: var(--text);
-  font-weight: 560;
+  font-weight: var(--fw-medium);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
 }
 
@@ -784,86 +882,208 @@ html, body {
 }
 
 .gg-seg-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
-/* Form Controls */
-.gg-input, .gg-select {
-  font-family: var(--font-sans);
-  font-size: 12.5px;
+/* ── Form Controls (matching Reims-Go .input / .popup-btn / .num-field) ── */
+.gg-input {
+  font-size: var(--fs-13);
   color: var(--text);
   background: var(--surface-input);
-  border: 1px solid var(--gg-border-strong);
-  border-radius: 7px;
-  padding: 0 9px;
-  height: 29px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  padding: 0 10px;
+  height: 30px;
   outline: none;
-  transition: border-color 130ms var(--ease-out), box-shadow 130ms var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
-.gg-input:focus, .gg-select:focus {
+.gg-input:focus {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
 
-.gg-input:disabled, .gg-select:disabled {
-  opacity: 0.5;
+.gg-input:disabled {
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
 .gg-input-name {
-  width: 220px;
+  width: 204px;
 }
 
-.gg-input-num {
-  width: 72px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+/* Native <select> styled to match Reims-Go .popup-btn */
+.gg-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 204px;
+  max-width: 100%;
 }
 
 .gg-select {
-  min-width: 190px;
-  max-width: 280px;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 29px;
+  padding: 0 26px 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--seg-thumb);
+  color: var(--text);
+  box-shadow: var(--shadow-btn);
+  font-size: var(--fs-13);
+  cursor: pointer;
+  outline: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
+.gg-select option {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.gg-select:hover:not(:disabled) {
+  border-color: var(--text-3);
+}
+
+.gg-select:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.gg-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.gg-select-chevron {
+  position: absolute;
+  right: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+/* Number field capsule (matching Reims-Go .num-field) */
 .gg-num-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-input);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.gg-num-wrap:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.gg-num-wrap:has(input:disabled) {
+  opacity: 0.48;
+}
+
+.gg-num-wrap .gg-input-num {
+  width: 44px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  text-align: right;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
+}
+
+.gg-num-wrap .gg-input-num:focus {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .gg-num-unit {
-  font-size: 11.5px;
+  font-size: var(--fs-12);
   color: var(--text-3);
+  white-space: nowrap;
+  user-select: none;
 }
 
+/* Range slider (matching Reims-Go .range) */
 .gg-range {
-  width: 116px;
-  accent-color: var(--accent);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 112px;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
-/* Preset Pills (matching app.css .preset) */
+.gg-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-active);
+}
+
+.gg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30), 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+  transition: transform var(--dur-press) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.gg-range:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+
+.gg-range:focus-visible {
+  outline: none;
+}
+
+.gg-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--focus-ring), 0 1px 3px rgba(0, 0, 0, 0.30);
+}
+
+.gg-range:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Preset Pills (matching Reims-Go .preset) */
 .gg-pill-group {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .gg-pill {
   appearance: none;
   height: 27px;
-  padding: 0 10px;
-  border: 1px solid var(--gg-border-strong);
-  background: var(--gg-surface-elevated);
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card-elevated);
   color: var(--text-2);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
-  border-radius: 7px;
+  border-radius: var(--r-md);
   cursor: pointer;
-  transition: background 130ms var(--ease-out), color 130ms var(--ease-out), border-color 130ms var(--ease-out), transform 100ms var(--ease-out);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
 }
 
 .gg-pill:hover:not(:disabled) {
@@ -879,7 +1099,7 @@ html, body {
   background: var(--accent);
   border-color: transparent;
   color: var(--accent-text);
-  font-weight: 560;
+  font-weight: var(--fw-medium);
 }
 
 .gg-pill:disabled {
@@ -887,31 +1107,31 @@ html, body {
   cursor: not-allowed;
 }
 
-/* Buttons (matching app.css .btn) */
+/* ── Buttons (matching Reims-Go .btn) ── */
 .gg-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 29px;
-  padding: 0 11px;
-  border-radius: 7px;
-  border: 1px solid var(--gg-border-strong);
-  background: var(--gg-surface-elevated);
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card-elevated);
   color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 540;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   box-shadow: var(--shadow-btn);
-  transition: background 130ms var(--ease-out), border-color 130ms var(--ease-out), color 130ms var(--ease-out), transform 100ms var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
 }
 
 .gg-btn-sm {
-  height: 26px;
+  height: 27px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .gg-btn:hover:not(:disabled) {
@@ -949,8 +1169,8 @@ html, body {
   background: var(--accent);
   border-color: transparent;
   color: var(--accent-text);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 122, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  font-weight: var(--fw-strong);
+  box-shadow: 0 1px 3px rgba(0, 122, 255, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .gg-btn-primary:hover:not(:disabled) {
@@ -959,52 +1179,54 @@ html, body {
 
 .gg-btn-danger-ghost {
   background: transparent;
-  border-color: var(--danger-border);
-  color: var(--danger-text);
+  border-color: var(--err-border);
+  color: var(--err-text);
   box-shadow: none;
 }
 
 .gg-btn-danger-ghost:hover:not(:disabled) {
-  background: var(--danger-soft);
+  background: var(--err-soft);
 }
 
 .gg-btn-lg {
-  height: 33px;
-  padding: 0 16px;
-  font-size: 13px;
+  height: 31px;
+  padding: 0 14px;
+  font-size: var(--fs-13);
   border-radius: var(--r-md);
 }
 
 .gg-icon {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
 }
 
-/* macOS Tahoe Switch (matching app.css .switch) */
+/* ── macOS Tahoe Switch (1:1 matching Reims-Go .switch) ── */
 .gg-switch {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 36px;
-  height: 20px;
+  display: inline-block;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
 .gg-switch input {
   position: absolute;
   opacity: 0;
-  width: 0;
-  height: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
 }
 
 .gg-switch-track {
-  position: relative;
-  width: 36px;
-  height: 20px;
+  position: absolute;
+  inset: 0;
   border-radius: 999px;
   background: var(--surface-active);
-  transition: background 180ms var(--ease-out);
+  pointer-events: none;
+  transition: background var(--dur) var(--ease-out);
 }
 
 .gg-switch-track::after {
@@ -1012,12 +1234,16 @@ html, body {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
-  transition: transform 180ms var(--ease-spring);
+  transition: transform var(--dur) var(--ease-spring), width var(--dur-press) var(--ease-out);
+}
+
+.gg-switch:active input:not(:disabled) + .gg-switch-track::after {
+  width: 21px;
 }
 
 .gg-switch input:checked + .gg-switch-track {
@@ -1026,6 +1252,10 @@ html, body {
 
 .gg-switch input:checked + .gg-switch-track::after {
   transform: translateX(16px);
+}
+
+.gg-switch:active input:checked:not(:disabled) + .gg-switch-track::after {
+  transform: translateX(13px);
 }
 
 .gg-switch input:focus-visible + .gg-switch-track {
@@ -1037,7 +1267,7 @@ html, body {
   cursor: not-allowed;
 }
 
-/* Advanced Collapsible */
+/* ── Collapsible Disclosures (Advanced & Hardware) ── */
 .gg-advanced {
   display: flex;
   flex-direction: column;
@@ -1048,8 +1278,8 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-strong);
   color: var(--text-2);
   cursor: pointer;
   user-select: none;
@@ -1057,7 +1287,7 @@ html, body {
   padding: 2px 4px;
   border-radius: var(--r-sm);
   align-self: flex-start;
-  transition: color 130ms var(--ease-out), background 130ms var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 
 .gg-advanced-summary:hover {
@@ -1072,14 +1302,80 @@ html, body {
 .gg-chevron {
   width: 13px;
   height: 13px;
+  flex-shrink: 0;
   transition: transform 150ms var(--ease-out);
 }
 
-.gg-advanced[open] .gg-chevron {
+.gg-advanced[open] > .gg-advanced-summary .gg-chevron,
+.gg-hw-details[open] > .gg-hw-summary .gg-chevron {
   transform: rotate(90deg);
 }
 
-/* Progress Card & 5-Step Stepper */
+/* Collapsible Hardware & Launch Card (keeps default height crisp inside 640px frame) */
+.gg-hw-details {
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+
+.gg-hw-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 14px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.gg-hw-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gg-hw-summary:hover {
+  background: var(--surface-hover);
+}
+
+.gg-hw-summary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: var(--r-lg);
+}
+
+.gg-hw-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.gg-hw-summary-left .gg-chevron {
+  color: var(--text-3);
+}
+
+.gg-hw-summary-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-hw-body {
+  border-top: 1px solid var(--gg-divider);
+}
+
+/* ── Progress Card & 5-Step Stepper ── */
 .gg-op-card {
   padding: 13px 14px;
   display: flex;
@@ -1102,13 +1398,13 @@ html, body {
 }
 
 .gg-op-title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-strong);
   color: var(--text);
 }
 
 .gg-op-sub {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--text-2);
   margin-top: 1px;
 }
@@ -1122,7 +1418,7 @@ html, body {
 
 .gg-op-percent {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   color: var(--accent-soft-text);
   font-variant-numeric: tabular-nums;
 }
@@ -1157,7 +1453,7 @@ html, body {
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: var(--surface-hover);
   font-size: 11.5px;
   color: var(--text-3);
@@ -1167,7 +1463,7 @@ html, body {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--gg-border-strong);
+  background: var(--border-strong);
   flex-shrink: 0;
 }
 
@@ -1183,7 +1479,7 @@ html, body {
 .gg-step.is-active {
   color: var(--accent-soft-text);
   background: var(--accent-soft);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .gg-step.is-active .gg-step-dot {
@@ -1192,19 +1488,19 @@ html, body {
 
 .gg-op-keepalive {
   padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--info-soft);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
   color: var(--accent-soft-text);
   font-size: 11.5px;
 }
 
-/* Result & Details */
+/* ── Result & Technical Details ── */
 .gg-result-paths {
   margin-top: 4px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--text-2);
 }
 
@@ -1218,19 +1514,20 @@ html, body {
 
 .gg-details summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--text-2);
 }
 
 .gg-pre {
   margin: 6px 0 0;
   padding: 8px 10px;
-  border-radius: 7px;
-  background: var(--gg-surface-inset);
-  border: 1px solid var(--gg-border);
+  border-radius: var(--r-md);
+  background: var(--gg-card-inset);
+  border: 1px solid var(--border);
   white-space: pre-wrap;
   word-break: break-all;
-  font-size: 11px;
+  font-size: var(--fs-11);
+  color: var(--text-code);
   max-height: 180px;
   overflow: auto;
 }
@@ -1244,31 +1541,45 @@ html, body {
   font-size: 11.5px;
 }
 
-/* Form & Footer */
+/* ── Main Form & Sticky Bottom Action Footer ── */
 .gg-form {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .gg-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin: auto -14px 0;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 2px 0;
+  border-top: 1px solid var(--border);
+  background-color: var(--gg-sticky-base);
+  background-image: linear-gradient(var(--surface-1), var(--surface-1));
+  box-shadow: var(--gg-sticky-shadow);
 }
 
 .gg-footer-hint {
-  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-12);
   color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Spinner */
+/* ── Spinner ── */
 .gg-spinner {
   width: 15px;
   height: 15px;
-  border: 2px solid var(--gg-border-strong);
+  border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
   flex-shrink: 0;
@@ -1281,23 +1592,39 @@ html, body {
   }
 }
 
-@media (max-width: 640px) {
+/* ── Narrow viewport adaptation (keeps 630px Reims-Go host viewport 4-up & horizontal!) ── */
+@media (max-width: 480px) {
   .gg-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .gg-row {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
   }
-  .gg-row-ctrl {
-    display: flex;
+  .gg-row-ctrl,
+  .gg-row-ctrl.gg-hstack {
     justify-content: flex-end;
-  }
-  .gg-input-name, .gg-select {
+    flex-wrap: wrap;
     width: 100%;
-    max-width: none;
+  }
+  .gg-input-name,
+  .gg-select-wrap {
+    width: 100%;
+  }
+  .gg-path-bar {
+    flex-wrap: wrap;
+  }
+  .gg-input-path {
+    min-width: 160px;
   }
   .gg-stepper {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .gg-footer {
+    flex-wrap: wrap;
+  }
+  .gg-footer-hint {
+    white-space: normal;
   }
 }

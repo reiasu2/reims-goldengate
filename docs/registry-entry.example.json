@@ -4,18 +4,11 @@
   "kind": "tool",
   "trust": "community",
   "channel": "alpha",
-  "version": "0.1.0-alpha.1",
-  "asset": "reims.goldengate-0.1.0-alpha.1.zip",
-  "sha256": "<REPLACE_WITH_RELEASE_ZIP_SHA256_64_LOWERCASE_HEX>",
   "tags": [
     "macos",
-    "goldengate",
     "macos-27",
+    "goldengate",
     "opencore",
     "experimental"
-  ],
-  "changelog": {
-    "zh-CN": "首个实验预览版（Alpha）：支持通过停机 macOS 26 Tahoe（25G342）供体虚拟机构建或从已有磁盘导入 macOS 27.2.1（26B131）Golden Gate 虚拟机，提供桌面侧边栏面板、CLI 命令、锁定 OpenCore 安全启动（launch-vm）及自动备份自愈与修复（repair-opencore）。直接兼容公版 Reims-Go（pluginApi ^1.2.0 / uiApi ^2.1.0 / bridgeApi ^1.0.0），需配合支持 --opencore 与 reims-graphics-pci 的 reims-vgpu 运行时。",
-    "en-US": "Initial experimental alpha release: build macOS 27.2.1 (26B131) Golden Gate VMs from a stopped macOS 26 Tahoe (25G342) donor VM or import existing Golden Gate disks, with a desktop sidebar panel, CLI commands, safe locked-OpenCore startup (launch-vm), and automatic OpenCore backup self-healing and repair (repair-opencore). Directly compatible with stock Reims-Go (pluginApi ^1.2.0 / uiApi ^2.1.0 / bridgeApi ^1.0.0) when paired with a reims-vgpu runtime supporting --opencore and reims-graphics-pci."
-  }
+  ]
 }

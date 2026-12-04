@@ -1666,3 +1666,50 @@ test('import mode allows injectReimsGPU:true with openCorePath only (no efiDir)'
   ctrl.destroy();
   host.bridge.destroy();
 });
+
+test('experimental alpha notice, Tahoe tokens, sticky footer, and collapsible hardware summary render properly', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(repoRoot, 'panel', 'styles.css'), 'utf8');
+
+  const zhSummary = panel.translate('zh-CN', 'riskSummary', { version: '27.2.1', build: '26B131' });
+  const enSummary = panel.translate('en-US', 'riskSummary', { version: '27.2.1', build: '26B131' });
+  assert.equal(zhSummary, '实验测试版 · 可用性较低（macOS 27.2.1 / 26B131）— 仅供尝鲜与测试，暂不建议日常使用');
+  assert.equal(enSummary, 'Experimental Alpha · Low Usability (macOS 27.2.1 / 26B131) — for testing only; not for daily use');
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const body = panel.translate(locale, 'riskBody', {
+      version: '27.2.1',
+      build: '26B131',
+      donorBuild: '25G342',
+      minDisk: 80,
+      minFree: 120,
+    });
+    assert.ok(body.includes('26B131'), `${locale} riskBody must mention pinned build 26B131`);
+    assert.ok(body.includes('25G342'), `${locale} riskBody must mention donor build 25G342`);
+    assert.ok(body.includes('SF Symbols'), `${locale} riskBody must mention known SF Symbols quirk`);
+  }
+
+  assert.ok(css.includes('--fw-regular: 450'), 'styles.css must adopt Reims-Go font weights');
+  assert.ok(css.includes('position: sticky;'), 'styles.css must keep bottom footer sticky inside 640px frame');
+  assert.equal(/@media\s*\(max-width:\s*640px\)/.test(css), false, 'styles.css must keep 4-up KPI grid and horizontal rows at 630px host width');
+  assert.ok(html.includes('id="hardware-details"'), 'index.html must include collapsible hardware disclosure');
+  assert.ok(html.includes('id="hardware-summary"'), 'index.html must include live hardware summary');
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+  const doc = createMinimalDoc(['risk-summary', 'risk-body', 'hardware-summary']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(doc.getElementById('risk-summary').textContent, zhSummary);
+  assert.equal(doc.getElementById('hardware-summary').textContent, '8 核 · 16 GB · 1920×1080 · GPU 驱动');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});

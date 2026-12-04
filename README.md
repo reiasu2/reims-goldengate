@@ -2,7 +2,12 @@
 
 English | [简体中文](README.zh-CN.md)
 
-`reims.goldengate` (`0.1.0-alpha.1`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building and importing x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a native Windows sidecar (`bin/reims-goldengate.exe`) and a sandboxed sidebar view (`panel/index.html`), and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
+> [!WARNING]
+> **Experimental Alpha · Low Usability — for testing and tinkering only; not recommended for daily or production use.**
+> - This plugin targets an experimental x86-64 hybrid macOS 27.2.1 Golden Gate (`26B131`) environment assembled with a Tahoe (`25G342`) donor. The guest OS itself has known experimental quirks (for example, missing SF Symbols glyphs in System Settings sidebar icons and general instability in some apps).
+> - Building requires strict pinned versions, `≥ 120 GiB` free disk space on target/work drives, and compatible `reims-vgpu` runtimes; upstream macOS or runtime changes may break compatibility without notice.
+
+`reims.goldengate` (`0.1.0-alpha.1`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building, importing, and safely launching x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a native Windows sidecar (`bin/reims-goldengate.exe`) and a sandboxed sidebar view (`panel/index.html`), supports automatic OpenCore backup self-healing, GPT EFI System Partition wrapping, and automatic Reims GPU kext syncing on launch, and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
 
 ## Scope and Experimental Boundaries
 

@@ -7,8 +7,8 @@
     "zh-CN": "Golden Gate (macOS 27)"
   },
   "description": {
-    "en-US": "Build and import experimental macOS 27 virtual machines.",
-    "zh-CN": "构建和导入实验性的 macOS 27 虚拟机。"
+    "en-US": "[Experimental Alpha · Low Usability] Build, import, and safely launch experimental x86-64 macOS 27 (Golden Gate) VMs. For testing only; not recommended for daily use.",
+    "zh-CN": "【实验测试版 · 可用性较低】构建、导入并安全启动实验性 x86-64 macOS 27 (Golden Gate) 虚拟机，仅供尝鲜与测试，暂不建议日常使用。"
   },
   "publisher": "reiasu2",
   "license": "Apache-2.0",
