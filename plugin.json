@@ -37,7 +37,7 @@
           "zh-CN": "Golden Gate (macOS 27)"
         },
         "location": "sidebar",
-        "entry": "index.html"
+        "entry": "panel/index.html"
       }
     ],
     "commands": [
