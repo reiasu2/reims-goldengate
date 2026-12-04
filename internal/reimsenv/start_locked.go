@@ -111,27 +111,18 @@ func (q lockedQMPEndpoint) waitForGreeting(ctx context.Context) bool {
 	return false
 }
 
-func (r Runtime) StartLockedOpenCore(ctx context.Context, name string) error {
-	unlock, err := r.lockRegistration(name)
+func (r Runtime) StartLockedOpenCore(ctx context.Context, name string) (bool, error) {
+	detail, meta, unlock, err := r.lockOpenCoreVM(ctx, name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer unlock()
-	detail, err := r.findVM(ctx, name)
-	if err != nil {
-		return err
-	}
-	meta, err := detail.LockMeta()
-	if errors.Is(err, os.ErrNotExist) || err == nil && !meta.Locked {
-		return fmt.Errorf("%s does not use locked OpenCore", name)
-	}
-	if err != nil {
-		return err
-	}
-	return r.startLockedOpenCore(ctx, detail)
+	var restored bool
+	err = r.startLockedOpenCore(ctx, detail, meta, &restored)
+	return restored, err
 }
 
-func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail) (err error) {
+func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta CustomOpenCoreMeta, restored *bool) (err error) {
 	if detail.State != "stopped" || detail.PID != nil {
 		return fmt.Errorf("%s is not stopped", detail.Name)
 	}
@@ -156,6 +147,11 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail) (err 
 		if sameFilePath(detail.Disk, other.Disk) {
 			return fmt.Errorf("the system disk for %s is already in use by %s", detail.Name, vm.Name)
 		}
+	}
+	// reims-ctl reads OpenCore when choosing the QEMU arguments.
+	*restored, err = restoreOpenCore(ctx, detail.Dir, meta)
+	if err != nil {
+		return err
 	}
 	script, err := r.Control(ctx, "command", detail.Name)
 	if err != nil {
@@ -250,6 +246,12 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail) (err 
 	if err := prepareLockedStartPID(pidfile); err != nil {
 		return err
 	}
+	// Generating the QEMU command can also overwrite the custom image.
+	replaced, err := restoreOpenCore(ctx, detail.Dir, meta)
+	if err != nil {
+		return err
+	}
+	*restored = *restored || replaced
 	for _, path := range slices.Concat(sockets, serialFiles, []string{pidfile}) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err

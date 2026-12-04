@@ -1,13 +1,11 @@
 package reimsenv
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,70 +79,23 @@ func (r Runtime) Show(ctx context.Context, vm VM) (VMDetail, error) {
 }
 
 func (r Runtime) findVM(ctx context.Context, name string) (VMDetail, error) {
-	list, err := r.List(ctx)
+	vm, err := r.findVMRecord(ctx, name)
 	if err != nil {
 		return VMDetail{}, err
 	}
+	return r.Show(ctx, vm)
+}
+
+func (r Runtime) findVMRecord(ctx context.Context, name string) (VM, error) {
+	list, err := r.List(ctx)
+	if err != nil {
+		return VM{}, err
+	}
 	index := slices.IndexFunc(list, func(vm VM) bool { return strings.EqualFold(vm.Name, name) })
 	if index < 0 {
-		return VMDetail{}, fmt.Errorf("VM %q is not registered", name)
+		return VM{}, fmt.Errorf("VM %q is not registered", name)
 	}
-	return r.Show(ctx, list[index])
-}
-
-const customOpenCoreFile = ".reims-go-custom-opencore.json"
-
-type OpenCoreMeta struct {
-	Schema    int    `json:"schema"`
-	Locked    bool   `json:"locked_opencore"`
-	Kind      string `json:"kind"`
-	Build     string `json:"build,omitempty"`
-	CreatedAt string `json:"created_at,omitempty"`
-	Injected  bool   `json:"reims_kexts_injected"`
-	Donor     string `json:"donor_vm,omitempty"`
-	IPSW      string `json:"source_ipsw,omitempty"`
-}
-
-func (vm VM) LockMeta() (OpenCoreMeta, error) {
-	var meta OpenCoreMeta
-	file := filepath.Join(vm.Dir, customOpenCoreFile)
-	raw, err := readVMMetadata(file)
-	if err != nil {
-		return meta, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
-		return meta, fmt.Errorf("invalid OpenCore metadata for %s", vm.Name)
-	}
-	fields := make(map[string]json.RawMessage)
-	for dec.More() {
-		key, err := dec.Token()
-		if err != nil {
-			return meta, err
-		}
-		name := strings.ToLower(key.(string))
-		if _, duplicate := fields[name]; duplicate {
-			return meta, fmt.Errorf("duplicate OpenCore metadata key %q", name)
-		}
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return meta, err
-		}
-		fields[name] = value
-	}
-	if _, err := dec.Token(); err != nil {
-		return meta, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return meta, fmt.Errorf("unexpected data in OpenCore metadata for %s", vm.Name)
-	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return meta, err
-	}
-	if locked := string(fields["locked_opencore"]); (locked != "true" && locked != "false") || meta.Schema < 0 || meta.Schema > 1 {
-		return meta, fmt.Errorf("invalid OpenCore metadata for %s", vm.Name)
-	}
-	return meta, nil
+	return list[index], nil
 }
 
 func (vm VMDetail) CheckDonor() error {

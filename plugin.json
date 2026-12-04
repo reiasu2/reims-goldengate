@@ -96,6 +96,13 @@
           "en-US": "Start a locked VM",
           "zh-CN": "启动锁定虚拟机"
         }
+      },
+      {
+        "id": "repair-opencore",
+        "title": {
+          "en-US": "Repair locked OpenCore",
+          "zh-CN": "修复锁定的 OpenCore"
+        }
       }
     ]
   },

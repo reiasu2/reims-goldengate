@@ -147,13 +147,13 @@ func readKextSet(dir, runtimeDir string) ([]goldengate.RuntimeKext, error) {
 	return kexts, nil
 }
 
-func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage string) (boot, efi string, err error) {
+func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage string, validateEFI func(string) error) (boot, efi string, err error) {
 	if req.EFIDir != "" {
 		efi = filepath.Join(stage, "boot")
 		if err := copyTree(ctx, req.EFIDir, "EFI", filepath.Join(efi, "EFI")); err != nil {
 			return "", "", err
 		}
-		if err := goldengate.ValidateEFITree(efi); err != nil {
+		if err := validateEFI(efi); err != nil {
 			return "", "", err
 		}
 		if err := goldengate.EnsureAPFSConfigInEFI(efi); err != nil {
@@ -217,7 +217,7 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 			}
 		}
 	}
-	boot = filepath.Join(stage, "opencore.qcow2")
+	boot = filepath.Join(stage, openCoreImage)
 	if req.OpenCorePath != "" && !req.InjectReimsGPU {
 		subdir := filepath.Join(stage, "opencore-source")
 		if err := os.Mkdir(subdir, 0o700); err != nil {

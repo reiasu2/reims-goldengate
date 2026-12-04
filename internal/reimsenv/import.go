@@ -111,7 +111,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		}
 		disk = converted
 	}
-	boot, efi, err := r.prepareOpenCore(ctx, req, stage)
+	boot, efi, err := r.prepareOpenCore(ctx, req, stage, goldengate.ValidateEFITree)
 	if err != nil {
 		return result, err
 	}
@@ -148,19 +148,20 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	if diskErr != nil || bootErr != nil || !filepath.IsLocal(diskName) || !filepath.IsLocal(bootName) {
 		return result, errors.New("the staged VM must own its disk and OpenCore image")
 	}
-	meta := OpenCoreMeta{
+	if err := os.Rename(boot, detail.OpenCore); err != nil {
+		return result, err
+	}
+	meta := CustomOpenCoreMeta{
 		Schema: 1, Locked: true, Kind: "goldengate-" + goldengate.DefaultBuild, Build: goldengate.DefaultBuild,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Injected: req.InjectReimsGPU, IPSW: sourceIPSW,
 	}
 	if req.DonorName != "" {
 		meta.Donor = macOSDriver + ":" + req.DonorName
 	}
-	raw, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
+	if err := meta.stageOpenCoreBackup(ctx, detail.OpenCore, vmDir); err != nil {
 		return result, err
 	}
 	for name, body := range map[string][]byte{
-		customOpenCoreFile: append(raw, '\n'),
 		".reims-go-macos":  []byte(goldengate.DefaultMacOSVersion + "\n"),
 		".reims-go-driver": []byte(macOSDriver + "\n"),
 	} {
@@ -170,10 +171,10 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	}
 	var savedEFI string
 	if efi != "" {
-		if err := os.Rename(efi, filepath.Join(vmDir, ".reims-go-efi")); err != nil {
+		if err := os.Rename(efi, filepath.Join(vmDir, openCoreEFI)); err != nil {
 			return result, err
 		}
-		savedEFI = filepath.Join(target, ".reims-go-efi")
+		savedEFI = filepath.Join(target, openCoreEFI)
 	}
 	if err := r.commitImport(ctx, req, target, stage, vmDir, original); err != nil {
 		return result, err
@@ -183,8 +184,14 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		OpenCorePath: filepath.Join(target, bootName), EFIPath: savedEFI,
 	}
 	if req.Start {
+		unlock, err := lockVMOperation(result.Dir)
+		if err != nil {
+			result.StartError = err.Error()
+			return result, nil
+		}
+		defer unlock()
 		detail.Dir, detail.Disk, detail.OpenCore = result.Dir, result.DiskPath, result.OpenCorePath
-		if err := r.startLockedOpenCore(ctx, detail); err != nil {
+		if err := r.startLockedOpenCore(ctx, detail, meta, new(bool)); err != nil {
 			result.StartError = err.Error()
 		}
 	}

@@ -297,8 +297,31 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 		t.Fatalf("manifest kext order and kernel versions: %s, %v", config, err)
 	}
 	status = invoke(t, w, "status", nil).(statusResult)
-	if len(status.LockedVMs) != 1 || status.LockedVMs[0].Name != imported.Name || status.LockedVMs[0].Build != goldengate.DefaultBuild {
+	if len(status.LockedVMs) != 1 || status.LockedVMs[0].Name != imported.Name || status.LockedVMs[0].Build != goldengate.DefaultBuild ||
+		!status.LockedVMs[0].BackupReady || status.LockedVMs[0].OpenCoreTampered {
 		t.Fatalf("locked VMs: %+v", status.LockedVMs)
+	}
+	meta, err := (reimsenv.VM{Name: imported.Name, Dir: imported.Dir}).LockMeta()
+	if err != nil || meta.BackupFile != ".reims-go-custom-opencore.backup.qcow2" {
+		t.Fatalf("OpenCore metadata: %+v, %v", meta, err)
+	}
+	boot, err := os.ReadFile(imported.OpenCorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(filepath.Join(target, meta.BackupFile))
+	if err != nil || !bytes.Equal(backup, boot) || meta.OpenCoreSHA256 != fmt.Sprintf("%x", sha256.Sum256(boot)) {
+		t.Fatalf("OpenCore backup or hash does not match the original: %+v, %v", meta, err)
+	}
+	put(t, imported.OpenCorePath, "default OpenCore")
+	if vms := invoke(t, w, "status", nil).(statusResult).LockedVMs; len(vms) != 1 || !vms[0].OpenCoreTampered {
+		t.Fatalf("overwritten OpenCore: %+v", vms)
+	}
+	if err := os.Remove(imported.OpenCorePath); err != nil {
+		t.Fatal(err)
+	}
+	if vms := invoke(t, w, "status", nil).(statusResult).LockedVMs; len(vms) != 1 || !vms[0].OpenCoreTampered {
+		t.Fatalf("missing OpenCore: %+v", vms)
 	}
 	if _, err := w.Invoke(t.Context(), "launch-vm", json.RawMessage(`{"name":"tahoe"}`)); err == nil {
 		t.Fatal("launched an unlocked VM")
@@ -307,7 +330,8 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 	for _, name := range []string{"qemu.log", "qemu.1.log", "qemu.2.log", "qemu.3.log", "qemu.4.log"} {
 		put(t, filepath.Join(filepath.Dir(log), name), name)
 	}
-	invoke(t, w, "launch-vm", map[string]interface{}{"name": "golden"})
+	t.Setenv("GOLDENGATE_FAKE_OVERWRITE_OPENCORE", "1")
+	launch := invoke(t, w, "launch-vm", map[string]interface{}{"name": "golden"})
 	pid, err := os.ReadFile(filepath.Join(target, "qemu.pid"))
 	if err != nil {
 		t.Fatal(err)
@@ -324,9 +348,85 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 		_ = process.Kill()
 		_, _ = process.Wait()
 	})
+	response, err := json.Marshal(launch)
+	if err != nil || !bytes.Contains(response, []byte(`"restored":true`)) {
+		t.Fatalf("launch response = %s, %v", response, err)
+	}
+	if restored, err := os.ReadFile(imported.OpenCorePath); err != nil || !bytes.Equal(restored, boot) {
+		t.Fatalf("launch did not restore the original OpenCore: %v", err)
+	}
 	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(log), "qemu.4.log")); string(raw) != "qemu.3.log" || err != nil {
 		t.Fatalf("fourth log generation = %q, %v", raw, err)
 	}
+}
+
+func TestRepairOpenCore(t *testing.T) {
+	w, root, _ := fixture(t)
+	registry := filepath.Join(root, "config", "reims-ctl", "vms.toml")
+	dir := filepath.Join(root, "legacy")
+	put(t, registry, fmt.Sprintf("[[vm]]\nname = %q\ndir = %q\n", "legacy", dir))
+	marker := filepath.Join(dir, ".reims-go-custom-opencore.json")
+	put(t, marker, `{"locked_opencore":true,"build":"legacy","CustomNote":"keep"}`)
+	image := filepath.Join(dir, "opencore.qcow2")
+	backup := filepath.Join(dir, ".reims-go-custom-opencore.backup.qcow2")
+	put(t, image, "default OpenCore")
+	raw := filepath.Join(root, "replacement.img")
+	put(t, raw, strings.Repeat("r", 512))
+	qcow := filepath.Join(root, "replacement.qcow2")
+	custom := qcowFixture()
+	custom[100] = 1
+	put(t, qcow, string(custom))
+	efi := filepath.Join(dir, ".reims-go-efi")
+	for name, data := range map[string]string{"EFI/BOOT/BOOTx64.efi": "boot", "EFI/OC/OpenCore.efi": "opencore", "EFI/OC/config.plist": efiConfig} {
+		put(t, filepath.Join(efi, filepath.FromSlash(name)), data)
+	}
+	for _, scenario := range []struct {
+		name     string
+		args     map[string]interface{}
+		want     []byte
+		injected bool
+	}{
+		{name: "raw", args: map[string]interface{}{"openCorePath": raw}, want: qcowFixture()},
+		{name: "qcow2", args: map[string]interface{}{"openCorePath": qcow}, want: custom},
+		{name: "backup", args: map[string]interface{}{}, want: custom},
+		{name: "saved EFI", args: map[string]interface{}{}, want: qcowFixture()},
+		{name: "explicit EFI", args: map[string]interface{}{"efiDir": efi, "openCorePath": "ignored.img", "injectReimsGPU": true}, want: qcowFixture(), injected: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			if scenario.name == "saved EFI" {
+				if err := os.Remove(backup); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put(t, image, "default OpenCore")
+			scenario.args["name"] = "legacy"
+			result := invoke(t, w, "repair-opencore", scenario.args).(reimsenv.RepairOpenCoreResult)
+			if !result.OK || result.Name != "legacy" || result.OpenCorePath != image || !result.BackupReady ||
+				result.SHA256 != fmt.Sprintf("%x", sha256.Sum256(scenario.want)) || result.ReimsKextsInjected != scenario.injected {
+				t.Fatalf("repair result: %+v", result)
+			}
+			for _, path := range []string{image, backup} {
+				if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, scenario.want) {
+					t.Fatalf("unexpected repaired image at %s: %v", path, err)
+				}
+			}
+			meta, err := (reimsenv.VM{Name: "legacy", Dir: dir}).LockMeta()
+			if err != nil || meta.Build != "legacy" || meta.BackupFile != filepath.Base(backup) ||
+				meta.OpenCoreSHA256 != result.SHA256 || meta.Injected != scenario.injected {
+				t.Fatalf("updated metadata: %+v, %v", meta, err)
+			}
+			if raw, err := os.ReadFile(marker); err != nil || !bytes.Contains(raw, []byte(`"CustomNote": "keep"`)) {
+				t.Fatalf("existing metadata was lost: %s, %v", raw, err)
+			}
+		})
+	}
+	t.Run("running VM", func(t *testing.T) {
+		t.Setenv("GOLDENGATE_FAKE_RUNNING", "legacy")
+		_, err := w.Invoke(t.Context(), "repair-opencore", json.RawMessage(`{"name":"legacy"}`))
+		if err == nil || !strings.Contains(err.Error(), "not stopped") {
+			t.Fatalf("repair running VM: %v", err)
+		}
+	})
 }
 
 func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
@@ -525,7 +625,11 @@ func fakeControl(args []string) error {
 	for _, row := range fakeEntry.FindAllSubmatch(raw, -1) {
 		name, _ := strconv.Unquote(string(row[1]))
 		dir, _ := strconv.Unquote(string(row[2]))
-		list = append(list, reimsenv.VM{Name: name, Dir: dir, State: "stopped"})
+		state := "stopped"
+		if name == os.Getenv("GOLDENGATE_FAKE_RUNNING") {
+			state = "running"
+		}
+		list = append(list, reimsenv.VM{Name: name, Dir: dir, State: state})
 	}
 	switch args[0] {
 	case "list":
@@ -559,8 +663,13 @@ func fakeControl(args []string) error {
 				if vm.Name == "network-off" {
 					network = "off"
 				}
-				fmt.Printf("%s\n  directory  %s\n  state  stopped\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (qcow2, SATA)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n", vm.Name, vm.Dir, network)
+				fmt.Printf("%s\n  directory  %s\n  state  %s\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (qcow2, SATA)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n", vm.Name, vm.Dir, vm.State, network)
 				return nil
+			}
+			if os.Getenv("GOLDENGATE_FAKE_OVERWRITE_OPENCORE") != "" {
+				if err := fakeWrite(filepath.Join(vm.Dir, "opencore.qcow2"), []byte("default OpenCore from reims-ctl")); err != nil {
+					return err
+				}
 			}
 			port, err := net.Listen("tcp4", "127.0.0.1:0")
 			if err != nil {

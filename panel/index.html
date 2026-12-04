@@ -118,59 +118,69 @@ html, body {
 .gg-shell {
   max-width: 780px;
   margin: 0 auto;
-  padding: 16px 18px 24px;
+  padding: 10px 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .gg-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .gg-hstack {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
-/* Header */
-.gg-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.gg-title-row {
+/* Compact Top Status Toolbar */
+.gg-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.gg-toolbar-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.gg-toolbar-target {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.gg-toolbar-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
-.gg-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 640;
-  letter-spacing: -0.015em;
-  color: var(--text);
-}
-
-.gg-subtitle {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--text-3);
+.gg-toolbar-actions {
+  flex-shrink: 0;
 }
 
 /* Badges */
 .gg-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 560;
@@ -188,6 +198,19 @@ html, body {
   color: var(--warn-text);
 }
 
+.gg-badge-tampered {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+  font-weight: 620;
+}
+
+.gg-badge-muted {
+  background: var(--surface-hover);
+  color: var(--text-3);
+  border: 1px solid var(--border);
+}
+
 .gg-badge-danger {
   background: var(--danger-soft);
   color: var(--danger-text);
@@ -198,13 +221,78 @@ html, body {
   color: var(--accent-soft-text);
 }
 
+/* Compact 1-line Experimental Tip Bar */
+.gg-tip-bar {
+  border-radius: var(--r-md);
+  border: 1px solid var(--warn-border);
+  background: var(--warn-soft);
+  overflow: hidden;
+}
+
+.gg-tip-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--warn-text);
+}
+
+.gg-tip-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gg-tip-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--warn-text);
+}
+
+.gg-tip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gg-tip-chevron {
+  flex-shrink: 0;
+  color: var(--warn-text);
+}
+
+.gg-tip-bar[open] .gg-tip-chevron {
+  transform: rotate(90deg);
+}
+
+.gg-tip-body {
+  padding: 0 10px 7px 30px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gg-tip-spec {
+  color: var(--text-3);
+}
+
+.gg-tip-extra {
+  color: var(--warn-text);
+}
+
 /* Notices */
 .gg-notice {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 10px;
   border-radius: var(--r-md);
   border: 1px solid var(--border);
   background: var(--surface-1);
@@ -281,26 +369,98 @@ html, body {
 }
 
 .gg-card-head {
-  padding: 9px 14px;
-  font-size: 12px;
+  padding: 6px 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-2);
   border-bottom: 1px solid var(--border);
 }
 
 .gg-card-sub-note {
-  padding: 7px 14px;
-  font-size: 11.5px;
+  padding: 5px 12px;
+  font-size: 11px;
   color: var(--warn-text);
   background: var(--warn-soft);
   border-bottom: 1px solid var(--border);
 }
 
+.gg-locked-vm-item {
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-locked-vm-item:last-child {
+  border-bottom: none;
+}
+
+.gg-locked-vm-item > .gg-row {
+  border-bottom: none;
+}
+
 .gg-locked-vm-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
+}
+
+.gg-locked-vm-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gg-repair-panel {
+  padding: 8px 12px 10px;
+  background: var(--surface-0);
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.gg-repair-hint {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.gg-repair-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gg-repair-label {
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--text-2);
+}
+
+.gg-repair-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.gg-repair-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.gg-repair-check.is-disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.gg-repair-check input {
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 .gg-kv-list {
@@ -347,8 +507,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -363,11 +523,11 @@ html, body {
 .gg-row-block {
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 5px;
 }
 
 .gg-row-notice {
-  padding: 10px 14px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -429,8 +589,8 @@ html, body {
 .gg-segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
+  gap: 3px;
+  padding: 2px;
   border-radius: var(--r-md);
   background: var(--surface-1);
   border: 1px solid var(--border);
@@ -442,9 +602,9 @@ html, body {
   background: transparent;
   color: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 540;
-  padding: 6px 12px;
+  padding: 5px 10px;
   border-radius: var(--r-sm);
   cursor: pointer;
   transition: background 130ms ease, color 130ms ease, box-shadow 130ms ease;
@@ -468,13 +628,13 @@ html, body {
 /* Form Controls */
 .gg-input, .gg-select {
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text);
   background: var(--surface-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
-  padding: 5px 9px;
-  height: 30px;
+  padding: 4px 8px;
+  height: 28px;
   outline: none;
   transition: border-color 130ms ease, box-shadow 130ms ease;
 }
@@ -562,19 +722,25 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--r-sm);
   border: 1px solid var(--border-strong);
   background: var(--surface-input);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 540;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: var(--shadow-btn);
   transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.gg-btn-sm {
+  height: 25px;
+  padding: 0 8px;
+  font-size: 11.5px;
 }
 
 .gg-btn:hover:not(:disabled) {
@@ -899,15 +1065,15 @@ html, body {
 .gg-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .gg-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-top: 4px;
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .gg-footer-hint {
@@ -954,16 +1120,18 @@ html, body {
 </head>
 <body>
   <div id="app" class="gg-shell">
-    <header class="gg-header">
-      <div class="gg-header-main">
-        <div class="gg-title-row">
-          <h1 class="gg-title" data-i18n="title">Golden Gate (macOS 27)</h1>
-          <span class="gg-badge gg-badge-warn" data-i18n="experimentalTag">实验性</span>
-        </div>
-        <p class="gg-subtitle" id="gg-subtitle"></p>
+    <header class="gg-toolbar" aria-label="Golden Gate status">
+      <div class="gg-toolbar-main">
+        <span class="gg-badge gg-badge-warn" data-i18n="experimentalTag">实验性</span>
+        <span class="gg-toolbar-target gg-mono-sm" id="gg-target-label">macOS 27.2.1 (26B131)</span>
+        <span class="gg-toolbar-pills is-hidden" id="toolbar-status-pills">
+          <span class="gg-badge" id="pill-runtime"></span>
+          <span class="gg-badge" id="pill-kexts"></span>
+          <span class="gg-badge" id="pill-donors"></span>
+        </span>
       </div>
-      <div class="gg-header-actions">
-        <button type="button" class="gg-btn gg-btn-ghost" id="btn-refresh">
+      <div class="gg-toolbar-actions">
+        <button type="button" class="gg-btn gg-btn-ghost gg-btn-sm" id="btn-refresh">
           <svg class="gg-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M13.5 8a5.5 5.5 0 1 1-1.45-3.73" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             <path d="M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -973,15 +1141,22 @@ html, body {
       </div>
     </header>
 
-    <section class="gg-notice gg-notice-warn" id="banner-experimental" role="status">
-      <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M6 2.5h4M7 2.5v3.2L3.6 12a1.2 1.2 0 0 0 1.05 1.8h6.7A1.2 1.2 0 0 0 12.4 12L9 5.7V2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <div class="gg-notice-body">
-        <div class="gg-notice-title" data-i18n="riskTitle">实验性 macOS 27 支持</div>
-        <div class="gg-notice-sub" id="risk-body"></div>
+    <details class="gg-tip-bar" id="banner-experimental">
+      <summary class="gg-tip-summary">
+        <svg class="gg-tip-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M6 2.5h4M7 2.5v3.2L3.6 12a1.2 1.2 0 0 0 1.05 1.8h6.7A1.2 1.2 0 0 0 12.4 12L9 5.7V2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="gg-tip-text" id="risk-summary"></span>
+        <svg class="gg-chevron gg-tip-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </summary>
+      <div class="gg-tip-body">
+        <div id="risk-body"></div>
+        <div class="gg-tip-spec gg-mono-sm" id="kv-target-spec"></div>
+        <div class="gg-tip-extra is-hidden" id="tip-kexts-reason"></div>
       </div>
-    </section>
+    </details>
 
     <section class="gg-notice gg-notice-info is-hidden" id="status-loading" role="status">
       <span class="gg-spinner" aria-hidden="true"></span>
@@ -1012,28 +1187,6 @@ html, body {
         <div class="gg-notice-sub" id="status-unsupported-reason"></div>
       </div>
       <button type="button" class="gg-btn" id="btn-unsupported-refresh" data-i18n="refresh">刷新状态</button>
-    </section>
-
-    <section class="gg-card is-hidden" id="status-card" aria-label="Environment status">
-      <div class="gg-card-head" data-i18n="statusGroup">环境与运行时状态</div>
-      <div class="gg-kv-list">
-        <div class="gg-kv-row">
-          <span class="gg-kv-label" data-i18n="statusRuntime">运行时支持</span>
-          <span class="gg-kv-val" id="kv-runtime"></span>
-        </div>
-        <div class="gg-kv-row">
-          <span class="gg-kv-label" data-i18n="statusKexts">Reims GPU 驱动包</span>
-          <span class="gg-kv-val" id="kv-kexts"></span>
-        </div>
-        <div class="gg-kv-row">
-          <span class="gg-kv-label" data-i18n="statusDonors">已授权停机供体</span>
-          <span class="gg-kv-val" id="kv-donors"></span>
-        </div>
-        <div class="gg-kv-row">
-          <span class="gg-kv-label" data-i18n="statusTargetSpec">目标规格</span>
-          <span class="gg-kv-val gg-mono-sm" id="kv-target-spec"></span>
-        </div>
-      </div>
     </section>
 
     <!-- Installed Locked OpenCore VMs -->
@@ -1195,8 +1348,8 @@ html, body {
                   <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
                 <div class="gg-notice-body">
-                  <div class="gg-notice-title" data-i18n="donorEmptyTitle">未找到已授权的停机供体虚拟机</div>
-                  <div class="gg-notice-sub" data-i18n="donorEmptyDesc">请在已有的 macOS 供体 VM 设置中开启 Golden Gate 供体授权并保持该 VM 处于停机状态，或直接切换到“导入已有磁盘”模式。</div>
+                  <div class="gg-notice-title" data-i18n="donorEmptyTitle">未找到停机的供体虚拟机</div>
+                  <div class="gg-notice-sub" data-i18n="donorEmptyDesc">请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。</div>
                 </div>
                 <div class="gg-hstack">
                   <button type="button" class="gg-btn gg-btn-primary" id="btn-switch-import" data-i18n="switchToImport">切换导入磁盘</button>
@@ -1606,6 +1759,7 @@ html, body {
     'zh-CN': {
       title: 'Golden Gate (macOS 27)',
       experimentalTag: '实验性',
+      targetLabel: 'macOS {version} ({build})',
       subtitle: 'macOS {version} ({build}) · 通过停机供体构建或导入已有磁盘',
       refresh: '刷新状态',
       retry: '重试',
@@ -1616,7 +1770,8 @@ html, body {
       pathPlaceholderFile: '输入本地文件路径或点击“浏览”',
       pathPlaceholderDir: '输入本地目录路径或点击“浏览”',
       riskTitle: '实验性 macOS 27 支持',
-      riskBody: 'Golden Gate 为实验性插件流程（目标 {version} / {build}）。构建阶段会启动已授权的停机供体 VM 完成镜像装配，请确保工作目录具备充足磁盘空间。',
+      riskSummary: '实验性流程 · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
+      riskBody: 'Golden Gate 为实验性插件流程（目标 {version} / {build}）。构建阶段会启动停机供体 VM 完成镜像装配，请确保工作目录具备充足磁盘空间。',
       statusLoading: '正在检测 Golden Gate 运行时环境…',
       statusLoadFailed: '无法获取 Golden Gate 状态',
       unavailableTitle: '当前运行时暂不支持 Golden Gate',
@@ -1625,12 +1780,19 @@ html, body {
       statusRuntimeReady: '已就绪 ({commit})',
       statusRuntimeReadyShort: '已就绪',
       statusRuntimeUnavailable: '不可用',
+      pillRuntimeReady: '运行时 {commit}',
+      pillRuntimeReadyShort: '运行时就绪',
+      pillRuntimeUnavailable: '运行时不可用',
       statusKexts: 'Reims GPU 驱动包',
       statusKextsReady: '已就绪',
       statusKextsMissing: '未就绪',
-      statusDonors: '已授权停机供体',
+      pillKextsReady: 'GPU 驱动就绪',
+      pillKextsMissing: 'GPU 驱动未就绪',
+      statusDonors: '可用停机供体',
       statusDonorsCount: '{n} 台可用',
       statusDonorsNone: '无可用供体',
+      pillDonorsCount: '供体 {n} 台',
+      pillDonorsNone: '无停机供体',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
       lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
@@ -1640,8 +1802,23 @@ html, body {
       vmStateRunning: '运行中',
       vmStateStopped: '已停机',
       vmBuildTag: '构建 {build}',
+      vmTampered: '引导被覆盖 · 启动时自动恢复',
+      vmBackupProtected: '已受备份保护',
+      vmNoBackup: '未建备份',
       launchSucceeded: '虚拟机 {name} 已通过锁定模式安全启动。',
+      launchRestoredSucceeded: '检测到引导镜像曾被覆盖，已自动恢复锁定 OpenCore 并启动虚拟机 {name}',
       launchFailed: '启动虚拟机 {name} 失败：{err}',
+      repairBoot: '修复引导',
+      repairingBoot: '正在修复…',
+      repairApply: '应用修复',
+      repairCancel: '取消',
+      repairHint: '选择 OpenCore 镜像（如 opencore-apfs.img）或 EFI 目录以重建锁定引导；若已有备份也可留空直接从备份恢复。',
+      repairHintNoBackup: '当前尚未建立锁定备份，请选择 OpenCore 镜像或 EFI 目录以修复并建立备份。',
+      repairOpenCoreLabel: 'OpenCore 镜像（.qcow2 / .img / .raw）',
+      repairEFILabel: 'EFI 目录',
+      repairInjectGPU: '注入当前运行时 Reims GPU 驱动',
+      repairSucceeded: '已修复虚拟机 {name} 的锁定 OpenCore 引导。',
+      repairFailed: '修复虚拟机 {name} 引导失败：{err}',
       tabBuild: '从供体构建',
       tabImport: '导入已有磁盘',
       sectionBasics: '基本信息与目标目录',
@@ -1653,7 +1830,7 @@ html, body {
       fieldTargetDir: '目标目录',
       fieldTargetDirDefault: '默认保存在 Reims 虚拟机目录中',
       sectionBuildInputs: '供体与系统镜像',
-      donorEmptyTitle: '未找到已授权的停机供体虚拟机',
+      donorEmptyTitle: '未找到停机的供体虚拟机',
       donorEmptyDesc: '请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。',
       switchToImport: '切换导入磁盘',
       fieldDonor: '供体虚拟机',
@@ -1761,6 +1938,7 @@ html, body {
     'en-US': {
       title: 'Golden Gate (macOS 27)',
       experimentalTag: 'Experimental',
+      targetLabel: 'macOS {version} ({build})',
       subtitle: 'macOS {version} ({build}) · Build from a stopped donor or import an existing disk',
       refresh: 'Refresh',
       retry: 'Retry',
@@ -1771,6 +1949,7 @@ html, body {
       pathPlaceholderFile: 'Enter a local file path or click Browse',
       pathPlaceholderDir: 'Enter a local folder path or click Browse',
       riskTitle: 'Experimental macOS 27 Support',
+      riskSummary: 'Experimental · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
       riskBody: 'Golden Gate is an experimental plugin workflow (target {version} / {build}). Building boots a stopped donor VM to assemble the target disk. Ensure sufficient free disk space.',
       statusLoading: 'Checking Golden Gate runtime environment…',
       statusLoadFailed: 'Failed to load Golden Gate status',
@@ -1780,12 +1959,19 @@ html, body {
       statusRuntimeReady: 'Ready ({commit})',
       statusRuntimeReadyShort: 'Ready',
       statusRuntimeUnavailable: 'Unavailable',
+      pillRuntimeReady: 'Runtime {commit}',
+      pillRuntimeReadyShort: 'Runtime Ready',
+      pillRuntimeUnavailable: 'Runtime N/A',
       statusKexts: 'Reims GPU Kexts',
       statusKextsReady: 'Ready',
       statusKextsMissing: 'Unavailable',
-      statusDonors: 'Stopped Donor VMs',
+      pillKextsReady: 'GPU Kexts Ready',
+      pillKextsMissing: 'GPU Kexts Missing',
+      statusDonors: 'Available Stopped Donors',
       statusDonorsCount: '{n} available',
       statusDonorsNone: 'None available',
+      pillDonorsCount: '{n} Donor(s)',
+      pillDonorsNone: 'No Donors',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
       lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',
@@ -1795,8 +1981,23 @@ html, body {
       vmStateRunning: 'Running',
       vmStateStopped: 'Stopped',
       vmBuildTag: 'Build {build}',
+      vmTampered: 'Boot overwritten · Auto-restores on launch',
+      vmBackupProtected: 'Backup protected',
+      vmNoBackup: 'No backup',
       launchSucceeded: 'VM {name} launched safely with locked OpenCore.',
+      launchRestoredSucceeded: 'Detected overwritten boot image; automatically restored locked OpenCore and started VM {name}.',
       launchFailed: 'Failed to launch VM {name}: {err}',
+      repairBoot: 'Repair Boot',
+      repairingBoot: 'Repairing…',
+      repairApply: 'Apply Repair',
+      repairCancel: 'Cancel',
+      repairHint: 'Pick an OpenCore image (e.g. opencore-apfs.img) or EFI directory to rebuild locked boot; leave empty to restore directly from backup if available.',
+      repairHintNoBackup: 'No locked backup exists yet. Pick an OpenCore image or EFI directory to repair and create a backup.',
+      repairOpenCoreLabel: 'OpenCore Image (.qcow2 / .img / .raw)',
+      repairEFILabel: 'EFI Directory',
+      repairInjectGPU: 'Inject current runtime Reims GPU kexts',
+      repairSucceeded: 'Repaired locked OpenCore boot for VM {name}.',
+      repairFailed: 'Failed to repair boot for VM {name}: {err}',
       tabBuild: 'Build from Donor',
       tabImport: 'Import Existing Disk',
       sectionBasics: 'Basics & Target Directory',
@@ -2283,11 +2484,20 @@ html, body {
       startedVM: false,
       startRetryError: '',
 
-      // Locked VM launch feedback
+      // Locked VM launch & repair feedback
       launchingVMName: '',
       launchedVMName: '',
+      launchedVMRestored: false,
       launchError: '',
       launchErrorVMName: '',
+      repairOpenVMName: '',
+      repairOpenCorePath: '',
+      repairEFIDir: '',
+      repairInjectGPU: false,
+      repairingVMName: '',
+      repairedVMName: '',
+      repairError: '',
+      repairErrorVMName: '',
     };
 
     let ipswReqSeq = 0;
@@ -2810,15 +3020,19 @@ html, body {
 
     async function launchVM(vmName) {
       const name = String(vmName || '').trim();
-      if (!name || state.launchingVMName) return null;
+      if (!name || state.launchingVMName || state.repairingVMName) return null;
       const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
         ? (state.operation.result.name || state.operation.vmName)
         : '';
       const isResultVM = Boolean(resultVMName && resultVMName === name);
 
       state.launchingVMName = name;
+      state.launchedVMRestored = false;
       state.launchError = '';
       state.launchErrorVMName = '';
+      state.repairedVMName = '';
+      state.repairError = '';
+      state.repairErrorVMName = '';
       if (isResultVM) {
         state.startingVM = true;
         state.startRetryError = '';
@@ -2833,12 +3047,19 @@ html, body {
         if (destroyed) return null;
         if (out && out.started) {
           state.launchedVMName = name;
+          state.launchedVMRestored = Boolean(out.restored);
           state.launchError = '';
           state.launchErrorVMName = '';
+          if (state.repairOpenVMName === name) {
+            state.repairOpenVMName = '';
+          }
           if (state.status && Array.isArray(state.status.lockedVMs)) {
             for (const vm of state.status.lockedVMs) {
               if (vm && vm.name === name) {
                 vm.state = 'running';
+                if (out.restored) {
+                  vm.opencoreTampered = false;
+                }
               }
             }
           }
@@ -2849,6 +3070,7 @@ html, body {
         } else {
           const errMsg = (out && out.error) || 'Failed to start VM';
           state.launchedVMName = '';
+          state.launchedVMRestored = false;
           state.launchError = errMsg;
           state.launchErrorVMName = name;
           if (isResultVM) {
@@ -2860,6 +3082,7 @@ html, body {
         if (destroyed) return null;
         const errMsg = err && err.message ? err.message : String(err);
         state.launchedVMName = '';
+        state.launchedVMRestored = false;
         state.launchError = errMsg;
         state.launchErrorVMName = name;
         if (isResultVM) {
@@ -2872,6 +3095,138 @@ html, body {
           state.startingVM = false;
           notify();
         }
+      }
+    }
+
+    function openRepair(vmName) {
+      const name = String(vmName || '').trim();
+      if (!name || state.repairingVMName || state.launchingVMName) return;
+      if (state.operation && state.operation.status === 'running') return;
+      const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+      const target = lockedVMs.find((vm) => vm && vm.name === name);
+      if (target && String(target.state || '').toLowerCase() === 'running') return;
+
+      if (state.repairOpenVMName !== name) {
+        state.repairOpenVMName = name;
+        state.repairOpenCorePath = '';
+        state.repairEFIDir = '';
+        state.repairInjectGPU = false;
+        state.repairError = '';
+        state.repairErrorVMName = '';
+      }
+      notify();
+    }
+
+    function closeRepair() {
+      if (state.repairingVMName) return;
+      state.repairOpenVMName = '';
+      state.repairError = '';
+      state.repairErrorVMName = '';
+      notify();
+    }
+
+    function toggleRepair(vmName) {
+      const name = String(vmName || '').trim();
+      if (!name) return;
+      if (state.repairOpenVMName === name) {
+        closeRepair();
+      } else {
+        openRepair(name);
+      }
+    }
+
+    function setRepairField(field, value) {
+      if (field === 'repairOpenCorePath') {
+        state.repairOpenCorePath = String(value ?? '');
+      } else if (field === 'repairEFIDir') {
+        state.repairEFIDir = String(value ?? '');
+        if (!trimPath(state.repairEFIDir)) {
+          state.repairInjectGPU = false;
+        }
+      } else if (field === 'repairInjectGPU') {
+        state.repairInjectGPU = Boolean(value);
+      }
+      notify();
+    }
+
+    async function pickRepairPath(field, kind, titleKey, filter) {
+      if (state.repairingVMName || (state.operation && state.operation.status === 'running')) return null;
+      const args = {
+        kind: kind === 'dir' ? 'dir' : 'file',
+        title: t(titleKey),
+        initialPath: trimPath(state[field]),
+      };
+      if (args.kind === 'file' && filter) {
+        args.filter = filter;
+      }
+      const picked = await bridge.call('command.invoke', {
+        command: 'pick-path',
+        args,
+      });
+      if (destroyed || !picked || picked.canceled || !trimPath(picked.path)) {
+        return null;
+      }
+      setRepairField(field, picked.path);
+      return picked;
+    }
+
+    async function repairOpenCore(vmName) {
+      const name = String(vmName || state.repairOpenVMName || '').trim();
+      if (!name || state.repairingVMName || state.launchingVMName) return null;
+      if (state.operation && state.operation.status === 'running') return null;
+
+      const kextsReady = Boolean(state.status && state.status.prebuiltKextsReady);
+      const openCorePath = trimPath(state.repairOpenCorePath);
+      const efiDir = trimPath(state.repairEFIDir);
+      const injectReimsGPU = Boolean(state.repairInjectGPU && efiDir && kextsReady);
+
+      state.repairingVMName = name;
+      state.repairedVMName = '';
+      state.repairError = '';
+      state.repairErrorVMName = '';
+      state.launchedVMName = '';
+      state.launchedVMRestored = false;
+      state.launchError = '';
+      state.launchErrorVMName = '';
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'repair-opencore',
+          args: {
+            name,
+            openCorePath,
+            efiDir,
+            injectReimsGPU,
+          },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          const errMsg = out.error || 'Failed to repair OpenCore';
+          state.repairError = errMsg;
+          state.repairErrorVMName = name;
+          state.repairingVMName = '';
+          notify();
+          return out;
+        }
+        state.repairedVMName = name;
+        state.repairError = '';
+        state.repairErrorVMName = '';
+        state.repairOpenVMName = '';
+        state.repairOpenCorePath = '';
+        state.repairEFIDir = '';
+        state.repairInjectGPU = false;
+        state.repairingVMName = '';
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.repairedVMName = '';
+        state.repairError = err && err.message ? err.message : String(err);
+        state.repairErrorVMName = name;
+        state.repairingVMName = '';
+        notify();
+        return null;
       }
     }
 
@@ -2933,9 +3288,65 @@ html, body {
       const lockedList = el('locked-vms-list');
       if (lockedList) {
         lockedList.addEventListener('click', (e) => {
-          const btn = e.target && e.target.closest ? e.target.closest('[data-launch-vm]') : null;
-          if (!btn || btn.disabled) return;
-          void launchVM(btn.getAttribute('data-launch-vm'));
+          const target = e.target;
+          if (!target || typeof target.closest !== 'function') return;
+
+          const launchBtn = target.closest('[data-launch-vm]');
+          if (launchBtn && !launchBtn.disabled) {
+            void launchVM(launchBtn.getAttribute('data-launch-vm'));
+            return;
+          }
+          const toggleRepairBtn = target.closest('[data-toggle-repair]');
+          if (toggleRepairBtn && !toggleRepairBtn.disabled) {
+            toggleRepair(toggleRepairBtn.getAttribute('data-toggle-repair'));
+            return;
+          }
+          const pickBtn = target.closest('[data-repair-pick]');
+          if (pickBtn && !pickBtn.disabled) {
+            const kind = pickBtn.getAttribute('data-repair-pick');
+            if (kind === 'openCore') {
+              void pickRepairPath('repairOpenCorePath', 'file', 'pickOpenCoreTitle', FILE_FILTERS.openCore);
+            } else if (kind === 'efi') {
+              void pickRepairPath('repairEFIDir', 'dir', 'pickEFITitle');
+            }
+            return;
+          }
+          const clearBtn = target.closest('[data-repair-clear]');
+          if (clearBtn && !clearBtn.disabled) {
+            const kind = clearBtn.getAttribute('data-repair-clear');
+            if (kind === 'openCore') setRepairField('repairOpenCorePath', '');
+            else if (kind === 'efi') setRepairField('repairEFIDir', '');
+            return;
+          }
+          const cancelBtn = target.closest('[data-repair-cancel]');
+          if (cancelBtn && !cancelBtn.disabled) {
+            closeRepair();
+            return;
+          }
+          const applyBtn = target.closest('[data-repair-apply]');
+          if (applyBtn && !applyBtn.disabled) {
+            void repairOpenCore(applyBtn.getAttribute('data-repair-apply'));
+          }
+        });
+
+        lockedList.addEventListener('input', (e) => {
+          const target = e.target;
+          if (!target || typeof target.getAttribute !== 'function') return;
+          const field = target.getAttribute('data-repair-input');
+          if (field !== 'repairOpenCorePath' && field !== 'repairEFIDir') return;
+          state[field] = String(target.value ?? '');
+          if (field === 'repairEFIDir' && !trimPath(state.repairEFIDir)) {
+            state.repairInjectGPU = false;
+          }
+          syncRepairPanelControlsInPlace(lockedList);
+        });
+
+        lockedList.addEventListener('change', (e) => {
+          const target = e.target;
+          if (!target || typeof target.hasAttribute !== 'function') return;
+          if (target.hasAttribute('data-repair-inject-gpu')) {
+            setRepairField('repairInjectGPU', Boolean(target.checked));
+          }
         });
       }
 
@@ -3090,6 +3501,34 @@ html, body {
       if (el(pickBtnId)) el(pickBtnId).disabled = disabled;
     }
 
+    function syncRepairPanelControlsInPlace(lockedList) {
+      if (!lockedList || typeof lockedList.querySelector !== 'function') return;
+      const kextsReady = Boolean(state.status && state.status.prebuiltKextsReady);
+      const hasOC = Boolean(trimPath(state.repairOpenCorePath));
+      const hasEFI = Boolean(trimPath(state.repairEFIDir));
+      const clearOC = lockedList.querySelector('[data-repair-clear="openCore"]');
+      if (clearOC) setHidden(clearOC, !hasOC);
+      const clearEFI = lockedList.querySelector('[data-repair-clear="efi"]');
+      if (clearEFI) setHidden(clearEFI, !hasEFI);
+      const gpuCheck = lockedList.querySelector('[data-repair-inject-gpu]');
+      if (gpuCheck) {
+        const canInject = hasEFI && kextsReady && !state.repairingVMName;
+        gpuCheck.disabled = !canInject;
+        gpuCheck.checked = Boolean(state.repairInjectGPU && hasEFI && kextsReady);
+        if (gpuCheck.parentElement && gpuCheck.parentElement.classList) {
+          gpuCheck.parentElement.classList.toggle('is-disabled', !canInject);
+        }
+      }
+      const applyBtn = lockedList.querySelector('[data-repair-apply]');
+      if (applyBtn) {
+        const vmName = applyBtn.getAttribute('data-repair-apply');
+        const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+        const vm = lockedVMs.find((item) => item && item.name === vmName);
+        const needsSource = Boolean(vm && vm.backupReady === false);
+        applyBtn.disabled = Boolean(state.repairingVMName) || Boolean(state.launchingVMName) || (needsSource && !hasOC && !hasEFI);
+      }
+    }
+
     function render() {
       if (!doc) return;
       const v = validateForm(state);
@@ -3115,11 +3554,19 @@ html, body {
         }
       }
 
-      setText(el('gg-subtitle'), t('subtitle', { version: targetVersion, build: targetBuild }));
+      setText(el('gg-target-label'), t('targetLabel', { version: targetVersion, build: targetBuild }));
+      setText(el('risk-summary'), t('riskSummary', { donorBuild, minDisk, minFree }));
       setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild }));
+      setText(el('kv-target-spec'), t('statusTargetSpecValue', {
+        version: targetVersion,
+        build: targetBuild,
+        donorBuild,
+        minDisk,
+        minFree,
+      }));
 
       const refreshBtn = el('btn-refresh');
-      if (refreshBtn) refreshBtn.disabled = state.statusLoading || locked;
+      if (refreshBtn) refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName);
 
       // Status banners
       setHidden(el('status-loading'), !state.statusLoading);
@@ -3129,63 +3576,47 @@ html, body {
       setText(el('status-unsupported-reason'), (st && st.reason) || '');
 
       const showStatusCard = !state.statusLoading && !state.statusError && Boolean(st);
-      setHidden(el('status-card'), !showStatusCard);
+      setHidden(el('toolbar-status-pills'), !showStatusCard);
       if (showStatusCard) {
-        const kvRuntime = el('kv-runtime');
-        if (kvRuntime) {
-          kvRuntime.textContent = '';
-          const badge = doc.createElement('span');
-          badge.className = st.supported ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-danger';
-          badge.textContent = st.supported
-            ? (st.runtimeCommit ? t('statusRuntimeReady', { commit: st.runtimeCommit }) : t('statusRuntimeReadyShort'))
-            : t('statusRuntimeUnavailable');
-          kvRuntime.appendChild(badge);
+        const pillRuntime = el('pill-runtime');
+        if (pillRuntime) {
+          pillRuntime.className = st.supported ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-danger';
+          pillRuntime.textContent = st.supported
+            ? (st.runtimeCommit ? t('pillRuntimeReady', { commit: st.runtimeCommit }) : t('pillRuntimeReadyShort'))
+            : t('pillRuntimeUnavailable');
         }
 
-        const kvKexts = el('kv-kexts');
-        if (kvKexts) {
-          kvKexts.textContent = '';
-          const badge = doc.createElement('span');
-          badge.className = st.prebuiltKextsReady ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-warn';
-          badge.textContent = st.prebuiltKextsReady ? t('statusKextsReady') : t('statusKextsMissing');
-          kvKexts.appendChild(badge);
-          if (!st.prebuiltKextsReady && st.prebuiltKextsReason) {
-            const note = doc.createElement('span');
-            note.className = 'gg-row-desc';
-            note.textContent = st.prebuiltKextsReason;
-            kvKexts.appendChild(note);
-          }
+        const pillKexts = el('pill-kexts');
+        if (pillKexts) {
+          pillKexts.className = st.prebuiltKextsReady ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-warn';
+          pillKexts.textContent = st.prebuiltKextsReady ? t('pillKextsReady') : t('pillKextsMissing');
+          pillKexts.title = (!st.prebuiltKextsReady && st.prebuiltKextsReason) ? st.prebuiltKextsReason : '';
         }
 
-        const kvDonors = el('kv-donors');
-        if (kvDonors) {
-          kvDonors.textContent = '';
+        const tipKextsReason = el('tip-kexts-reason');
+        if (tipKextsReason) {
+          const showReason = !st.prebuiltKextsReady && Boolean(st.prebuiltKextsReason);
+          setHidden(tipKextsReason, !showReason);
+          setText(tipKextsReason, showReason ? st.prebuiltKextsReason : '');
+        }
+
+        const pillDonors = el('pill-donors');
+        if (pillDonors) {
           if (!st.supported) {
-            kvDonors.textContent = '—';
-          } else if (donors.length > 0) {
-            const badge = doc.createElement('span');
-            badge.className = 'gg-badge gg-badge-accent';
-            badge.textContent = t('statusDonorsCount', { n: donors.length });
-            kvDonors.appendChild(badge);
-            const names = doc.createElement('span');
-            names.className = 'gg-mono-sm';
-            names.textContent = donors.map((d) => d.name).join(', ');
-            kvDonors.appendChild(names);
+            setHidden(pillDonors, true);
           } else {
-            const badge = doc.createElement('span');
-            badge.className = 'gg-badge gg-badge-warn';
-            badge.textContent = t('statusDonorsNone');
-            kvDonors.appendChild(badge);
+            setHidden(pillDonors, false);
+            if (donors.length > 0) {
+              pillDonors.className = 'gg-badge gg-badge-accent';
+              pillDonors.textContent = t('pillDonorsCount', { n: donors.length });
+              pillDonors.title = donors.map((d) => d.name).join(', ');
+            } else {
+              pillDonors.className = 'gg-badge gg-badge-warn';
+              pillDonors.textContent = t('pillDonorsNone');
+              pillDonors.title = '';
+            }
           }
         }
-
-        setText(el('kv-target-spec'), t('statusTargetSpecValue', {
-          version: targetVersion,
-          build: targetBuild,
-          donorBuild,
-          minDisk,
-          minFree,
-        }));
       }
 
       // Locked VMs card
@@ -3195,7 +3626,11 @@ html, body {
         const list = el('locked-vms-list');
         if (list) {
           list.textContent = '';
+          const busyLockedAction = locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName);
           for (const vm of lockedVMs) {
+            const item = doc.createElement('div');
+            item.className = 'gg-locked-vm-item';
+
             const row = doc.createElement('div');
             row.className = 'gg-row';
 
@@ -3218,42 +3653,213 @@ html, body {
 
             if (vm.build) {
               const buildBadge = doc.createElement('span');
-              buildBadge.className = 'gg-badge gg-badge-warn gg-mono-sm';
+              buildBadge.className = 'gg-badge gg-badge-muted gg-mono-sm';
               buildBadge.textContent = t('vmBuildTag', { build: vm.build });
               titleRow.appendChild(buildBadge);
+            }
+
+            if (vm.opencoreTampered) {
+              const tamperedBadge = doc.createElement('span');
+              tamperedBadge.className = 'gg-badge gg-badge-tampered';
+              tamperedBadge.setAttribute('data-vm-tampered-badge', vm.name || '');
+              tamperedBadge.textContent = t('vmTampered');
+              titleRow.appendChild(tamperedBadge);
+            } else if (vm.backupReady === true) {
+              const backupBadge = doc.createElement('span');
+              backupBadge.className = 'gg-badge gg-badge-ok';
+              backupBadge.setAttribute('data-vm-backup-badge', vm.name || '');
+              backupBadge.textContent = t('vmBackupProtected');
+              titleRow.appendChild(backupBadge);
+            }
+
+            if (vm.backupReady === false) {
+              const noBackupBadge = doc.createElement('span');
+              noBackupBadge.className = 'gg-badge gg-badge-muted';
+              noBackupBadge.setAttribute('data-vm-nobackup-badge', vm.name || '');
+              noBackupBadge.textContent = t('vmNoBackup');
+              titleRow.appendChild(noBackupBadge);
             }
 
             info.appendChild(titleRow);
             if (vm.dir) {
               const dirEl = doc.createElement('div');
-              dirEl.className = 'gg-row-desc gg-mono-sm';
+              dirEl.className = 'gg-row-desc gg-mono-sm gg-locked-vm-dir';
               dirEl.textContent = vm.dir;
+              dirEl.title = vm.dir;
               info.appendChild(dirEl);
             }
 
             const ctrl = doc.createElement('div');
-            ctrl.className = 'gg-row-ctrl';
+            ctrl.className = 'gg-row-ctrl gg-hstack';
 
             const launchBtn = doc.createElement('button');
             launchBtn.type = 'button';
-            launchBtn.className = 'gg-btn gg-btn-primary';
+            launchBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
             launchBtn.setAttribute('data-launch-vm', vm.name || '');
             const isLaunchingThis = state.launchingVMName === vm.name;
-            launchBtn.disabled = locked || Boolean(state.launchingVMName) || isVMRunning;
+            launchBtn.disabled = busyLockedAction || isVMRunning;
             launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
             ctrl.appendChild(launchBtn);
 
+            const isRepairOpen = state.repairOpenVMName === vm.name;
+            const isRepairingThis = state.repairingVMName === vm.name;
+            const repairBtn = doc.createElement('button');
+            repairBtn.type = 'button';
+            repairBtn.className = 'gg-btn gg-btn-sm';
+            repairBtn.setAttribute('data-toggle-repair', vm.name || '');
+            repairBtn.disabled = isVMRunning || locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName);
+            repairBtn.textContent = isRepairingThis ? t('repairingBoot') : t('repairBoot');
+            ctrl.appendChild(repairBtn);
+
             row.appendChild(info);
             row.appendChild(ctrl);
-            list.appendChild(row);
+            item.appendChild(row);
+
+            if (isRepairOpen) {
+              const repairPanel = doc.createElement('div');
+              repairPanel.className = 'gg-repair-panel';
+              repairPanel.setAttribute('data-repair-panel', vm.name || '');
+
+              const hint = doc.createElement('div');
+              hint.className = 'gg-repair-hint';
+              hint.textContent = vm.backupReady === false ? t('repairHintNoBackup') : t('repairHint');
+              repairPanel.appendChild(hint);
+
+              // OpenCore image field
+              const ocField = doc.createElement('div');
+              ocField.className = 'gg-repair-field';
+              const ocLabel = doc.createElement('label');
+              ocLabel.className = 'gg-repair-label';
+              ocLabel.textContent = t('repairOpenCoreLabel');
+              ocField.appendChild(ocLabel);
+
+              const ocBar = doc.createElement('div');
+              ocBar.className = 'gg-path-bar';
+              const ocInput = doc.createElement('input');
+              ocInput.type = 'text';
+              ocInput.className = 'gg-input gg-input-path gg-mono';
+              ocInput.setAttribute('data-repair-input', 'repairOpenCorePath');
+              ocInput.placeholder = filePh;
+              ocInput.value = state.repairOpenCorePath;
+              ocInput.disabled = Boolean(state.repairingVMName);
+              ocBar.appendChild(ocInput);
+
+              const ocBtns = doc.createElement('div');
+              ocBtns.className = 'gg-hstack';
+              const ocClear = doc.createElement('button');
+              ocClear.type = 'button';
+              ocClear.className = 'gg-btn gg-btn-ghost gg-btn-sm' + (trimPath(state.repairOpenCorePath) ? '' : ' is-hidden');
+              ocClear.setAttribute('data-repair-clear', 'openCore');
+              ocClear.disabled = Boolean(state.repairingVMName);
+              ocClear.textContent = t('clear');
+              ocBtns.appendChild(ocClear);
+
+              const ocPick = doc.createElement('button');
+              ocPick.type = 'button';
+              ocPick.className = 'gg-btn gg-btn-sm';
+              ocPick.setAttribute('data-repair-pick', 'openCore');
+              ocPick.disabled = Boolean(state.repairingVMName);
+              ocPick.textContent = t('browse');
+              ocBtns.appendChild(ocPick);
+              ocBar.appendChild(ocBtns);
+              ocField.appendChild(ocBar);
+              repairPanel.appendChild(ocField);
+
+              // EFI directory field
+              const efiField = doc.createElement('div');
+              efiField.className = 'gg-repair-field';
+              const efiLabel = doc.createElement('label');
+              efiLabel.className = 'gg-repair-label';
+              efiLabel.textContent = t('repairEFILabel');
+              efiField.appendChild(efiLabel);
+
+              const efiBar = doc.createElement('div');
+              efiBar.className = 'gg-path-bar';
+              const efiInput = doc.createElement('input');
+              efiInput.type = 'text';
+              efiInput.className = 'gg-input gg-input-path gg-mono';
+              efiInput.setAttribute('data-repair-input', 'repairEFIDir');
+              efiInput.placeholder = dirPh;
+              efiInput.value = state.repairEFIDir;
+              efiInput.disabled = Boolean(state.repairingVMName);
+              efiBar.appendChild(efiInput);
+
+              const efiBtns = doc.createElement('div');
+              efiBtns.className = 'gg-hstack';
+              const efiClear = doc.createElement('button');
+              efiClear.type = 'button';
+              efiClear.className = 'gg-btn gg-btn-ghost gg-btn-sm' + (trimPath(state.repairEFIDir) ? '' : ' is-hidden');
+              efiClear.setAttribute('data-repair-clear', 'efi');
+              efiClear.disabled = Boolean(state.repairingVMName);
+              efiClear.textContent = t('clear');
+              efiBtns.appendChild(efiClear);
+
+              const efiPick = doc.createElement('button');
+              efiPick.type = 'button';
+              efiPick.className = 'gg-btn gg-btn-sm';
+              efiPick.setAttribute('data-repair-pick', 'efi');
+              efiPick.disabled = Boolean(state.repairingVMName);
+              efiPick.textContent = t('browse');
+              efiBtns.appendChild(efiPick);
+              efiBar.appendChild(efiBtns);
+              efiField.appendChild(efiBar);
+              repairPanel.appendChild(efiField);
+
+              // Footer: GPU inject checkbox + Cancel / Apply Repair
+              const repairFooter = doc.createElement('div');
+              repairFooter.className = 'gg-repair-footer';
+
+              const hasRepairEFI = Boolean(trimPath(state.repairEFIDir));
+              const canInjectRepairGPU = hasRepairEFI && v.kextsReady && !state.repairingVMName;
+              const checkWrap = doc.createElement('label');
+              checkWrap.className = 'gg-repair-check' + (canInjectRepairGPU ? '' : ' is-disabled');
+              const checkInput = doc.createElement('input');
+              checkInput.type = 'checkbox';
+              checkInput.setAttribute('data-repair-inject-gpu', '1');
+              checkInput.checked = Boolean(state.repairInjectGPU && hasRepairEFI && v.kextsReady);
+              checkInput.disabled = !canInjectRepairGPU;
+              const checkText = doc.createElement('span');
+              checkText.textContent = t('repairInjectGPU');
+              checkWrap.appendChild(checkInput);
+              checkWrap.appendChild(checkText);
+              repairFooter.appendChild(checkWrap);
+
+              const repairActions = doc.createElement('div');
+              repairActions.className = 'gg-hstack';
+
+              const cancelRepairBtn = doc.createElement('button');
+              cancelRepairBtn.type = 'button';
+              cancelRepairBtn.className = 'gg-btn gg-btn-ghost gg-btn-sm';
+              cancelRepairBtn.setAttribute('data-repair-cancel', '1');
+              cancelRepairBtn.disabled = Boolean(state.repairingVMName);
+              cancelRepairBtn.textContent = t('repairCancel');
+              repairActions.appendChild(cancelRepairBtn);
+
+              const needsSource = vm.backupReady === false;
+              const hasAnySource = Boolean(trimPath(state.repairOpenCorePath) || hasRepairEFI);
+              const applyRepairBtn = doc.createElement('button');
+              applyRepairBtn.type = 'button';
+              applyRepairBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
+              applyRepairBtn.setAttribute('data-repair-apply', vm.name || '');
+              applyRepairBtn.disabled = Boolean(state.repairingVMName) || Boolean(state.launchingVMName) || (needsSource && !hasAnySource);
+              applyRepairBtn.textContent = isRepairingThis ? t('repairingBoot') : t('repairApply');
+              repairActions.appendChild(applyRepairBtn);
+
+              repairFooter.appendChild(repairActions);
+              repairPanel.appendChild(repairFooter);
+
+              item.appendChild(repairPanel);
+            }
+
+            list.appendChild(item);
           }
         }
 
         const fbWrap = el('locked-vm-feedback-wrap');
         const fbBox = el('locked-vm-feedback');
-        const hasLaunchFb = Boolean(state.launchedVMName || state.launchError);
-        setHidden(fbWrap, !hasLaunchFb);
-        if (hasLaunchFb && fbBox) {
+        const hasFeedback = Boolean(state.launchedVMName || state.launchError || state.repairedVMName || state.repairError);
+        setHidden(fbWrap, !hasFeedback);
+        if (hasFeedback && fbBox) {
           fbBox.classList.remove('gg-notice-ok', 'gg-notice-error');
           if (state.launchError) {
             fbBox.classList.add('gg-notice-error');
@@ -3261,10 +3867,24 @@ html, body {
               name: state.launchErrorVMName || '',
               err: state.launchError,
             }));
-          } else {
+          } else if (state.repairError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('repairFailed', {
+              name: state.repairErrorVMName || '',
+              err: state.repairError,
+            }));
+          } else if (state.launchedVMName) {
             fbBox.classList.add('gg-notice-ok');
-            setText(el('locked-vm-feedback-text'), t('launchSucceeded', {
-              name: state.launchedVMName,
+            setText(
+              el('locked-vm-feedback-text'),
+              t(state.launchedVMRestored ? 'launchRestoredSucceeded' : 'launchSucceeded', {
+                name: state.launchedVMName,
+              }),
+            );
+          } else if (state.repairedVMName) {
+            fbBox.classList.add('gg-notice-ok');
+            setText(el('locked-vm-feedback-text'), t('repairSucceeded', {
+              name: state.repairedVMName,
             }));
           }
         }
@@ -3344,7 +3964,10 @@ html, body {
 
         setHidden(el('result-started-msg'), !state.startedVM);
         if (state.startedVM) {
-          setText(el('result-started-msg'), t('startSucceeded', { name: resultVMName }));
+          setText(
+            el('result-started-msg'),
+            t(state.launchedVMRestored ? 'launchRestoredSucceeded' : 'startSucceeded', { name: resultVMName }),
+          );
         }
 
         const startErrText = state.startedVM ? '' : (state.startRetryError || res.startError || '');
@@ -3667,6 +4290,12 @@ html, body {
       submit,
       cancel,
       launchVM,
+      openRepair,
+      closeRepair,
+      toggleRepair,
+      setRepairField,
+      pickRepairPath,
+      repairOpenCore,
       retryStart,
       clearOperation,
       render,

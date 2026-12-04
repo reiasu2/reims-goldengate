@@ -68,11 +68,13 @@ type donor struct {
 }
 
 type lockedVM struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Dir   string `json:"dir"`
-	Build string `json:"build"`
-	Kind  string `json:"kind"`
+	Name             string `json:"name"`
+	State            string `json:"state"`
+	Dir              string `json:"dir"`
+	Build            string `json:"build"`
+	Kind             string `json:"kind"`
+	BackupReady      bool   `json:"backupReady"`
+	OpenCoreTampered bool   `json:"opencoreTampered"`
 }
 
 type statusResult struct {
@@ -202,15 +204,41 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		if err := rt.StartLockedOpenCore(ctx, args.Name); err != nil {
+		restored, err := rt.StartLockedOpenCore(ctx, args.Name)
+		if err != nil {
 			return nil, err
 		}
 		return struct {
-			OK      bool   `json:"ok"`
-			Started bool   `json:"started"`
-			Name    string `json:"name"`
-			Error   string `json:"error"`
-		}{OK: true, Started: true, Name: args.Name}, nil
+			OK       bool   `json:"ok"`
+			Started  bool   `json:"started"`
+			Name     string `json:"name"`
+			Error    string `json:"error"`
+			Restored bool   `json:"restored"`
+		}{OK: true, Started: true, Name: args.Name, Restored: restored}, nil
+	case "repair-opencore":
+		var args struct {
+			Name           string  `json:"name"`
+			OpenCorePath   string  `json:"openCorePath"`
+			EFIDir         string  `json:"efiDir"`
+			InjectReimsGPU boolArg `json:"injectReimsGPU"`
+			DataRoot       string  `json:"dataRoot"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if !goldengate.ValidVMName(args.Name) {
+			return nil, fmt.Errorf("invalid VM name %q", args.Name)
+		}
+		for _, path := range []*string{&args.OpenCorePath, &args.EFIDir} {
+			if err := absolutePath(path); err != nil {
+				return nil, err
+			}
+		}
+		rt, _, err := w.runtime(args.DataRoot)
+		if err != nil {
+			return nil, err
+		}
+		return rt.RepairOpenCore(ctx, args.Name, args.OpenCorePath, args.EFIDir, bool(args.InjectReimsGPU))
 	default:
 		return nil, &sidecar.RPCError{Code: sidecar.MethodNotFound, Message: "unknown Golden Gate command: " + command}
 	}
@@ -288,7 +316,11 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 	for _, vm := range list {
 		meta, err := vm.LockMeta()
 		if err == nil && meta.Locked {
-			result.LockedVMs = append(result.LockedVMs, lockedVM{vm.Name, vm.State, vm.Dir, meta.Build, meta.Kind})
+			backupReady, tampered, _ := meta.OpenCoreStatus(inventory, vm.Dir)
+			result.LockedVMs = append(result.LockedVMs, lockedVM{
+				Name: vm.Name, State: vm.State, Dir: vm.Dir, Build: meta.Build, Kind: meta.Kind,
+				BackupReady: backupReady, OpenCoreTampered: tampered,
+			})
 			continue
 		}
 		if vm.State != "stopped" || vm.PID != nil {

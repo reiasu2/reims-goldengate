@@ -353,13 +353,20 @@ func StageReimsKextsToEFI(efiRoot, prebuiltKextsDir string) (err error) {
 }
 
 func ValidateEFITree(efiRoot string) error {
+	if err := ValidateOpenCoreEFITree(efiRoot); err != nil {
+		return err
+	}
+	_, err := requirePath(filepath.Join(efiRoot, "EFI", "OC", "Kexts", "HaoExec.kext"), true)
+	return err
+}
+
+func ValidateOpenCoreEFITree(efiRoot string) error {
 	for _, rel := range []string{"EFI/BOOT/BOOTx64.efi", "EFI/OC/OpenCore.efi", "EFI/OC/config.plist"} {
 		if _, err := requirePath(filepath.Join(efiRoot, filepath.FromSlash(rel)), false); err != nil {
 			return err
 		}
 	}
-	_, err := requirePath(filepath.Join(efiRoot, "EFI", "OC", "Kexts", "HaoExec.kext"), true)
-	return err
+	return nil
 }
 
 type RuntimeKext struct {

@@ -1140,3 +1140,175 @@ test('launch-vm safely starts installed lockedVMs and reports errors without ove
   ctrl.destroy();
   host.bridge.destroy();
 });
+
+test('repair-opencore opens only for stopped VMs, picks paths, submits exact args, refreshes status on success, and keeps panel open on error', async () => {
+  const repairCalls = [];
+  let statusCalls = 0;
+  let failNextRepair = false;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return sampleStatus({
+          lockedVMs: [
+            {
+              name: 'macos-27-stopped',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-27-stopped',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+              opencoreTampered: statusCalls === 1,
+              backupReady: true,
+            },
+            {
+              name: 'macos-27-running',
+              state: 'running',
+              dir: 'D:\\Reims\\data\\vms\\macos-27-running',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+              opencoreTampered: false,
+              backupReady: true,
+            },
+          ],
+        });
+      }
+      if (command === 'pick-path') {
+        if (args.kind === 'dir') {
+          return { path: 'D:\\Boot\\CustomEFI', name: 'CustomEFI', canceled: false };
+        }
+        return { path: 'D:\\Boot\\opencore-apfs.img', name: 'opencore-apfs.img', canceled: false };
+      }
+      if (command === 'repair-opencore') {
+        repairCalls.push(args);
+        if (failNextRepair) {
+          return { ok: false, error: 'EFI directory missing OC/OpenCore.efi' };
+        }
+        return { ok: true, name: args.name };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(statusCalls, 1);
+
+  // Running VM cannot open repair panel
+  ctrl.openRepair('macos-27-running');
+  assert.equal(ctrl.getState().repairOpenVMName, '');
+
+  // Stopped VM toggles repair panel open
+  ctrl.toggleRepair('macos-27-stopped');
+  assert.equal(ctrl.getState().repairOpenVMName, 'macos-27-stopped');
+
+  // Pick OpenCore image & EFI dir, enable GPU injection
+  await ctrl.pickRepairPath('repairOpenCorePath', 'file', 'pickOpenCoreTitle', panel.FILE_FILTERS.openCore);
+  await ctrl.pickRepairPath('repairEFIDir', 'dir', 'pickEFITitle');
+  ctrl.setRepairField('repairInjectGPU', true);
+  assert.equal(ctrl.getState().repairOpenCorePath, 'D:\\Boot\\opencore-apfs.img');
+  assert.equal(ctrl.getState().repairEFIDir, 'D:\\Boot\\CustomEFI');
+  assert.equal(ctrl.getState().repairInjectGPU, true);
+
+  // Failure path records repairError and keeps repair panel open for retry
+  failNextRepair = true;
+  await ctrl.repairOpenCore('macos-27-stopped');
+  assert.deepEqual(repairCalls[0], {
+    name: 'macos-27-stopped',
+    openCorePath: 'D:\\Boot\\opencore-apfs.img',
+    efiDir: 'D:\\Boot\\CustomEFI',
+    injectReimsGPU: true,
+  });
+  assert.equal(ctrl.getState().repairError, 'EFI directory missing OC/OpenCore.efi');
+  assert.equal(ctrl.getState().repairErrorVMName, 'macos-27-stopped');
+  assert.equal(ctrl.getState().repairOpenVMName, 'macos-27-stopped');
+  assert.equal(statusCalls, 1);
+
+  // Clearing EFI dir automatically disables repairInjectGPU
+  ctrl.setRepairField('repairEFIDir', '');
+  assert.equal(ctrl.getState().repairInjectGPU, false);
+
+  // Success path closes repair panel, records repairedVMName, and auto-refreshes status
+  failNextRepair = false;
+  await ctrl.repairOpenCore('macos-27-stopped');
+  assert.deepEqual(repairCalls[1], {
+    name: 'macos-27-stopped',
+    openCorePath: 'D:\\Boot\\opencore-apfs.img',
+    efiDir: '',
+    injectReimsGPU: false,
+  });
+  assert.equal(ctrl.getState().repairError, '');
+  assert.equal(ctrl.getState().repairedVMName, 'macos-27-stopped');
+  assert.equal(ctrl.getState().repairOpenVMName, '');
+  assert.equal(statusCalls, 2);
+  assert.equal(ctrl.getState().status.lockedVMs[0].opencoreTampered, false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('launch-vm with restored:true clears opencoreTampered and sets auto-restored feedback', async () => {
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          lockedVMs: [
+            {
+              name: 'macos-tampered',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-tampered',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+              opencoreTampered: true,
+              backupReady: true,
+            },
+          ],
+        });
+      }
+      if (command === 'launch-vm') {
+        return { ok: true, started: true, restored: true, name: args.name, error: '' };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(ctrl.getState().status.lockedVMs[0].opencoreTampered, true);
+
+  await ctrl.launchVM('macos-tampered');
+  assert.equal(ctrl.getState().launchedVMName, 'macos-tampered');
+  assert.equal(ctrl.getState().launchedVMRestored, true);
+  assert.equal(ctrl.getState().status.lockedVMs[0].state, 'running');
+  assert.equal(ctrl.getState().status.lockedVMs[0].opencoreTampered, false);
+
+  // Verify bilingual restored & tamper/backup labels
+  const zhRestored = panel.translate('zh-CN', 'launchRestoredSucceeded', { name: 'macos-tampered' });
+  assert.ok(zhRestored.includes('检测到引导镜像曾被覆盖，已自动恢复锁定 OpenCore 并启动虚拟机 macos-tampered'));
+  assert.equal(panel.translate('zh-CN', 'vmTampered'), '引导被覆盖 · 启动时自动恢复');
+  assert.equal(panel.translate('en-US', 'vmTampered'), 'Boot overwritten · Auto-restores on launch');
+  assert.equal(panel.translate('zh-CN', 'vmBackupProtected'), '已受备份保护');
+  assert.equal(panel.translate('en-US', 'vmBackupProtected'), 'Backup protected');
+  assert.equal(panel.translate('zh-CN', 'vmNoBackup'), '未建备份');
+  assert.equal(panel.translate('en-US', 'vmNoBackup'), 'No backup');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('panel wording removes legacy authorized-donor text and drops duplicate H1 title', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(repoRoot, 'panel', 'app.js'), 'utf8');
+
+  assert.equal(html.includes('已授权'), false, 'index.html must not contain legacy 已授权 wording');
+  assert.equal(js.includes('已授权'), false, 'app.js must not contain legacy 已授权 wording');
+  assert.equal(panel.translate('zh-CN', 'statusDonors'), '可用停机供体');
+  assert.equal(panel.translate('zh-CN', 'donorEmptyTitle'), '未找到停机的供体虚拟机');
+  assert.equal(panel.translate('en-US', 'donorEmptyTitle'), 'No stopped donor VM found');
+  assert.equal(/<h1\b/i.test(html), false, 'index.html must omit duplicate H1 title already rendered by host');
+  assert.equal(html.includes('class="gg-toolbar"'), true, 'index.html must use compact top status toolbar');
+});
