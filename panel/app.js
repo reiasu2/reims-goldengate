@@ -82,8 +82,8 @@
       vmTampered: '引导被覆盖 · 启动时自动恢复',
       vmBackupProtected: '已受备份保护',
       vmNoBackup: '未建备份',
-      vmGPUSyncNeeded: 'GPU 驱动需同步',
-      vmGPUSyncNeededTitle: '虚拟机内的 Reims GPU 驱动与当前运行时不一致，同步前可能回退至软件渲染。',
+      vmGPUSyncNeeded: '启动时自动同步 GPU 驱动',
+      vmGPUSyncNeededTitle: '虚拟机内的 Reims GPU 驱动与当前运行时不一致，点击「锁定启动」时会自动同步，无需手动操作。',
       syncGPUDriver: '同步 GPU 驱动',
       syncingGPUDriver: '同步中…',
       syncGPUSucceeded: '已将虚拟机 {name} 的 Reims GPU 驱动同步至当前运行时 {commit}。',
@@ -279,8 +279,8 @@
       vmTampered: 'Boot overwritten · Auto-restores on launch',
       vmBackupProtected: 'Backup protected',
       vmNoBackup: 'No backup',
-      vmGPUSyncNeeded: 'GPU driver out of sync',
-      vmGPUSyncNeededTitle: 'Guest Reims GPU kexts differ from the active runtime; software rendering may occur until synced.',
+      vmGPUSyncNeeded: 'GPU driver auto-syncs on launch',
+      vmGPUSyncNeededTitle: 'Guest Reims GPU kexts differ from the active runtime and will auto-sync automatically on launch.',
       syncGPUDriver: 'Sync GPU Driver',
       syncingGPUDriver: 'Syncing…',
       syncGPUSucceeded: 'Synced Reims GPU kexts for VM {name} to active runtime {commit}.',
@@ -2181,7 +2181,6 @@
 
             const isRepairOpen = state.repairOpenVMName === vm.name;
             const isRepairingThis = state.repairingVMName === vm.name;
-            const isSyncingThis = state.syncingGPUVMName === vm.name;
             const launchBtn = doc.createElement('button');
             launchBtn.type = 'button';
             launchBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
@@ -2190,16 +2189,6 @@
             launchBtn.disabled = busyLockedAction || isVMRunning || isRepairOpen;
             launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
             ctrl.appendChild(launchBtn);
-
-            if (showGPUSync) {
-              const syncBtn = doc.createElement('button');
-              syncBtn.type = 'button';
-              syncBtn.className = 'gg-btn gg-btn-sm';
-              syncBtn.setAttribute('data-sync-gpu', vm.name || '');
-              syncBtn.disabled = busyLockedAction || isVMRunning || isRepairOpen;
-              syncBtn.textContent = isSyncingThis ? t('syncingGPUDriver') : t('syncGPUDriver');
-              ctrl.appendChild(syncBtn);
-            }
 
             const repairBtn = doc.createElement('button');
             repairBtn.type = 'button';

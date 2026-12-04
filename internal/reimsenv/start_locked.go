@@ -147,12 +147,23 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 			return fmt.Errorf("the system disk for %s is already in use by %s", detail.Name, vm.Name)
 		}
 	}
-	if meta.Injected && meta.RuntimeCommit != "" && meta.RuntimeCommit != r.Commit {
-		previousCommit := meta.RuntimeCommit
-		if err := r.repairOpenCore(ctx, detail, &meta, "", "", true); err != nil {
-			return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, previousCommit, r.Commit, err)
+	if !meta.Injected || meta.RuntimeCommit == "" || meta.RuntimeCommit != r.Commit {
+		if _, _, prebuiltErr := r.PrebuiltKexts(); prebuiltErr == nil {
+			_, wasTampered, _ := meta.OpenCoreStatus(ctx, detail.Dir)
+			previousCommit := meta.RuntimeCommit
+			if err := r.repairOpenCore(ctx, detail, &meta, "", "", true); err != nil {
+				if previousCommit != "" {
+					return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, previousCommit, r.Commit, err)
+				}
+				return fmt.Errorf("sync GPU kexts for %s to runtime %s: %w", detail.Name, r.Commit, err)
+			}
+			*gpuSynced = true
+			if wasTampered {
+				*restored = true
+			}
+		} else if meta.Injected && meta.RuntimeCommit != "" && meta.RuntimeCommit != r.Commit {
+			return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, meta.RuntimeCommit, r.Commit, prebuiltErr)
 		}
-		*gpuSynced = true
 	}
 	// reims-ctl reads OpenCore when choosing the QEMU arguments.
 	*restored, err = restoreOpenCore(ctx, detail.Dir, meta)

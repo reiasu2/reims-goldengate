@@ -1474,25 +1474,20 @@ test('gpuSyncNeeded badge and 1-click syncGPUDriver invoke repair-opencore with 
   const list = doc.getElementById('locked-vms-list');
   const badge = list.querySelector('[data-vm-gpusync-badge="macos-27-stale"]');
   assert.ok(badge, 'gpuSyncNeeded badge should render when vm.gpuSyncNeeded && prebuiltKextsReady');
-  assert.equal(badge.textContent, 'GPU 驱动需同步');
+  assert.equal(badge.textContent, '启动时自动同步 GPU 驱动');
   assert.ok(badge.title.length > 0, 'gpuSyncNeeded badge should have explanatory tooltip');
+  assert.equal(list.querySelector('[data-sync-gpu="macos-27-stale"]'), null, 'row stays clean without an extra manual sync button because launch-vm auto-syncs');
 
-  const syncBtn = list.querySelector('[data-sync-gpu="macos-27-stale"]');
-  assert.ok(syncBtn, '1-click Sync GPU Driver button should render');
-  assert.equal(syncBtn.textContent, '同步 GPU 驱动');
-  assert.equal(syncBtn.disabled, false);
-
-  // Opening repair drawer disables both launch and 1-click sync button
+  // Opening repair drawer disables launch button
   ctrl.openRepair('macos-27-stale');
   assert.equal(list.querySelector('[data-launch-vm="macos-27-stale"]').disabled, true);
-  assert.equal(list.querySelector('[data-sync-gpu="macos-27-stale"]').disabled, true);
   // Repair panel checkbox is enabled even with blank OpenCore & EFI paths
   const repairCheck = list.querySelector('[data-repair-inject-gpu]');
   assert.ok(repairCheck);
   assert.equal(repairCheck.disabled, false);
   ctrl.closeRepair();
 
-  // Execute 1-click syncGPUDriver
+  // Execute programmatic syncGPUDriver
   await ctrl.syncGPUDriver('macos-27-stale');
   assert.equal(repairCalls.length, 1);
   assert.deepEqual(repairCalls[0], {
@@ -1506,9 +1501,8 @@ test('gpuSyncNeeded badge and 1-click syncGPUDriver invoke repair-opencore with 
   assert.equal(ctrl.getState().syncedGPUCommit, '6a1f03f');
   assert.equal(ctrl.getState().status.lockedVMs[0].gpuSyncNeeded, false);
 
-  // Badge and sync button disappear after refresh; green feedback notice shown
+  // Badge disappears after refresh; green feedback notice shown
   assert.equal(list.querySelector('[data-vm-gpusync-badge="macos-27-stale"]'), null);
-  assert.equal(list.querySelector('[data-sync-gpu="macos-27-stale"]'), null);
   assert.equal(
     doc.getElementById('locked-vm-feedback-text').textContent,
     '已将虚拟机 macos-27-stale 的 Reims GPU 驱动同步至当前运行时 6a1f03f。',
