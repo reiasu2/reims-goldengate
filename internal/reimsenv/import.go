@@ -155,6 +155,9 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		Schema: 1, Locked: true, Kind: "goldengate-" + goldengate.DefaultBuild, Build: goldengate.DefaultBuild,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Injected: req.InjectReimsGPU, IPSW: sourceIPSW,
 	}
+	if req.InjectReimsGPU {
+		meta.RuntimeCommit = r.Commit
+	}
 	if req.DonorName != "" {
 		meta.Donor = macOSDriver + ":" + req.DonorName
 	}
@@ -191,7 +194,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		}
 		defer unlock()
 		detail.Dir, detail.Disk, detail.OpenCore = result.Dir, result.DiskPath, result.OpenCorePath
-		if err := r.startLockedOpenCore(ctx, detail, meta, new(bool)); err != nil {
+		if err := r.startLockedOpenCore(ctx, detail, meta, new(bool), new(bool)); err != nil {
 			result.StartError = err.Error()
 		}
 	}

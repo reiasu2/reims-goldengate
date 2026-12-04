@@ -24,6 +24,17 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test panel assets
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node --check panel/app.js
+          node --test tests/panel.test.mjs
+          node scripts/inline-panel.mjs
+          git diff --exit-code -- panel/index.html
       - name: Test and build Windows sidecar
         shell: pwsh
         run: |
@@ -68,7 +79,7 @@ jobs:
 
           $stage = Join-Path $env:RUNNER_TEMP 'goldengate-package'
           New-Item -ItemType Directory -Force (Join-Path $stage 'bin') | Out-Null
-          Copy-Item plugin.json,LICENSE $stage
+          Copy-Item plugin.json,LICENSE,README.md,README.zh-CN.md $stage
           Copy-Item -Recurse panel $stage
           Copy-Item bin/reims-goldengate.exe (Join-Path $stage 'bin')
 
@@ -78,6 +89,7 @@ jobs:
           $cli = Join-Path $env:RUNNER_TEMP 'reims-go-plugin-cli.exe'
           & $cli plugin doctor $stage
           & $cli plugin pack --out $zip $stage
+          & $cli plugin doctor --json $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $base.zip" | Set-Content -Encoding ascii $sha
           "zip=$zip" >> $env:GITHUB_OUTPUT

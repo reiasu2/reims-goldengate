@@ -82,8 +82,17 @@
       vmTampered: '引导被覆盖 · 启动时自动恢复',
       vmBackupProtected: '已受备份保护',
       vmNoBackup: '未建备份',
+      vmGPUSyncNeeded: 'GPU 驱动需同步',
+      vmGPUSyncNeededTitle: '虚拟机内的 Reims GPU 驱动与当前运行时不一致，同步前可能回退至软件渲染。',
+      syncGPUDriver: '同步 GPU 驱动',
+      syncingGPUDriver: '同步中…',
+      syncGPUSucceeded: '已将虚拟机 {name} 的 Reims GPU 驱动同步至当前运行时 {commit}。',
+      syncGPUSucceededNoCommit: '已将虚拟机 {name} 的 Reims GPU 驱动同步至当前运行时。',
+      syncGPUFailed: '同步虚拟机 {name} 的 GPU 驱动失败：{err}',
       launchSucceeded: '虚拟机 {name} 已通过锁定模式安全启动。',
       launchRestoredSucceeded: '检测到引导镜像曾被覆盖，已自动恢复锁定 OpenCore 并启动虚拟机 {name}',
+      launchGPUSyncedSucceeded: '已自动同步当前运行时 Reims GPU 驱动并启动虚拟机 {name}。',
+      launchRestoredAndGPUSyncedSucceeded: '检测到引导镜像曾被覆盖，已自动恢复锁定 OpenCore、同步当前运行时 Reims GPU 驱动并启动虚拟机 {name}。',
       launchFailed: '启动虚拟机 {name} 失败：{err}',
       repairBoot: '修复引导',
       repairingBoot: '正在修复…',
@@ -146,7 +155,7 @@
       fieldImportDiskDesc: '选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。',
       errImportDiskRequired: '请选择系统磁盘镜像文件。',
       fieldOpenCore: 'OpenCore 引导镜像',
-      fieldOpenCoreDesc: '选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。',
+      fieldOpenCoreDesc: '选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项（均支持导入时注入 Reims GPU 驱动）。',
       errImportBootRequired: '请至少选择 OpenCore 引导镜像或 EFI 目录之一。',
       fieldOVMFDir: '配套 OVMF 目录（可选）',
       fieldOVMFDirRequired: '配套 OVMF 目录（必选）',
@@ -169,7 +178,7 @@
       fieldInjectGPU: '注入 Reims GPU 驱动（kext）',
       fieldInjectGPUDesc: '自动注入预构建的 Reims Metal-over-Vulkan GPU 驱动包。',
       fieldInjectGPUNoKexts: '未检测到预构建 GPU 驱动包，当前不可启用。',
-      fieldInjectGPUNeedsEFI: '导入模式下仅在选择 EFI 目录后支持注入 GPU 驱动。',
+      fieldInjectGPUNeedsEFI: '导入模式下需先选择 OpenCore 镜像或 EFI 目录后方可注入 GPU 驱动。',
       fieldStartAfter: '注册完成后立即启动',
       fieldStartAfterDesc: '默认关闭，建议先确认配置后再通过“锁定启动”手动启动。',
       submitBuild: '开始构建 macOS 27',
@@ -270,8 +279,17 @@
       vmTampered: 'Boot overwritten · Auto-restores on launch',
       vmBackupProtected: 'Backup protected',
       vmNoBackup: 'No backup',
+      vmGPUSyncNeeded: 'GPU driver out of sync',
+      vmGPUSyncNeededTitle: 'Guest Reims GPU kexts differ from the active runtime; software rendering may occur until synced.',
+      syncGPUDriver: 'Sync GPU Driver',
+      syncingGPUDriver: 'Syncing…',
+      syncGPUSucceeded: 'Synced Reims GPU kexts for VM {name} to active runtime {commit}.',
+      syncGPUSucceededNoCommit: 'Synced Reims GPU kexts for VM {name} to active runtime.',
+      syncGPUFailed: 'Failed to sync GPU driver for VM {name}: {err}',
       launchSucceeded: 'VM {name} launched safely with locked OpenCore.',
       launchRestoredSucceeded: 'Detected overwritten boot image; automatically restored locked OpenCore and started VM {name}.',
+      launchGPUSyncedSucceeded: 'Automatically synced Reims GPU kexts to the active runtime and launched VM {name}.',
+      launchRestoredAndGPUSyncedSucceeded: 'Detected overwritten boot image; automatically restored locked OpenCore, synced Reims GPU kexts to the active runtime, and launched VM {name}.',
       launchFailed: 'Failed to launch VM {name}: {err}',
       repairBoot: 'Repair Boot',
       repairingBoot: 'Repairing…',
@@ -334,7 +352,7 @@
       fieldImportDiskDesc: 'Pick an existing macOS 27 disk image (.qcow2 / .img / .vmdk / .raw).',
       errImportDiskRequired: 'Please select a system disk image.',
       fieldOpenCore: 'OpenCore Image',
-      fieldOpenCoreDesc: 'Pick an OpenCore image (.qcow2 / .img / .raw). Provide OpenCore image or EFI directory.',
+      fieldOpenCoreDesc: 'Pick an OpenCore image (.qcow2 / .img / .raw). Provide OpenCore image or EFI directory (both support GPU kext injection on import).',
       errImportBootRequired: 'Provide at least an OpenCore image or an EFI directory.',
       fieldOVMFDir: 'Companion OVMF Directory (Optional)',
       fieldOVMFDirRequired: 'Companion OVMF Directory (Required)',
@@ -357,7 +375,7 @@
       fieldInjectGPU: 'Inject Reims GPU Kexts',
       fieldInjectGPUDesc: 'Inject prebuilt Reims Metal-over-Vulkan GPU drivers automatically.',
       fieldInjectGPUNoKexts: 'Prebuilt GPU kexts are not ready in this runtime.',
-      fieldInjectGPUNeedsEFI: 'GPU kext injection in import mode requires selecting an EFI directory.',
+      fieldInjectGPUNeedsEFI: 'GPU kext injection in import mode requires selecting an OpenCore image or an EFI directory.',
       fieldStartAfter: 'Start VM Immediately After Registration',
       fieldStartAfterDesc: 'Off by default so you can review settings and launch safely afterwards.',
       submitBuild: 'Build macOS 27 VM',
@@ -529,7 +547,7 @@
         const gpuInjectOk = !state.buildInjectGPU || kextsReady;
         canSubmit = Boolean(state.donorName) && !sshUserError && !releaseSigError && !diskSizeError && ipswOk && gpuInjectOk;
       } else {
-        const gpuInjectOk = !state.importInjectGPU || (hasEfiDir && kextsReady);
+        const gpuInjectOk = !state.importInjectGPU || (hasImportBoot && kextsReady);
         const importIpswOk = !hasIpsw || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
         canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk && importIpswOk;
       }
@@ -587,14 +605,15 @@
       });
     }
 
+    const openCorePath = trimPath(state.openCorePath);
     const efiDir = trimPath(state.efiDir);
     return Object.assign(shared, {
       diskPath: trimPath(state.diskPath),
-      openCorePath: trimPath(state.openCorePath),
+      openCorePath,
       efiDir,
       ovmfDir: trimPath(state.ovmfDir),
       ipswPath: trimPath(state.ipswPath),
-      injectReimsGPU: Boolean(state.importInjectGPU && efiDir && kextsReady),
+      injectReimsGPU: Boolean(state.importInjectGPU && (efiDir || openCorePath) && kextsReady),
     });
   }
 
@@ -770,12 +789,18 @@
       startedVM: false,
       startRetryError: '',
 
-      // Locked VM launch & repair feedback
+      // Locked VM launch, GPU sync & repair feedback
       launchingVMName: '',
       launchedVMName: '',
       launchedVMRestored: false,
+      launchedVMGPUSynced: false,
       launchError: '',
       launchErrorVMName: '',
+      syncingGPUVMName: '',
+      syncedGPUVMName: '',
+      syncedGPUCommit: '',
+      syncGPUError: '',
+      syncGPUErrorVMName: '',
       repairOpenVMName: '',
       repairOpenCorePath: '',
       repairEFIDir: '',
@@ -930,6 +955,7 @@
         if (st && !st.prebuiltKextsReady) {
           state.buildInjectGPU = false;
           state.importInjectGPU = false;
+          state.repairInjectGPU = false;
         }
 
         if (st && st.host && !state.hardwareInitialized) {
@@ -1064,13 +1090,16 @@
       } else if (field === 'openCorePath') {
         state.importTouched = true;
         state.openCorePath = next;
+        if (!trimPath(state.openCorePath) && !trimPath(state.efiDir)) {
+          state.importInjectGPU = false;
+        }
       } else if (field === 'ovmfDir') {
         state.importTouched = true;
         state.ovmfDir = next;
       } else if (field === 'efiDir') {
         state.importTouched = true;
         state.efiDir = next;
-        if (!trimPath(next)) {
+        if (!trimPath(state.openCorePath) && !trimPath(state.efiDir)) {
           state.importInjectGPU = false;
         }
       }
@@ -1306,7 +1335,7 @@
 
     async function launchVM(vmName) {
       const name = String(vmName || '').trim();
-      if (!name || state.launchingVMName || state.repairingVMName) return null;
+      if (!name || state.launchingVMName || state.repairingVMName || state.syncingGPUVMName) return null;
       const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
         ? (state.operation.result.name || state.operation.vmName)
         : '';
@@ -1314,8 +1343,13 @@
 
       state.launchingVMName = name;
       state.launchedVMRestored = false;
+      state.launchedVMGPUSynced = false;
       state.launchError = '';
       state.launchErrorVMName = '';
+      state.syncedGPUVMName = '';
+      state.syncedGPUCommit = '';
+      state.syncGPUError = '';
+      state.syncGPUErrorVMName = '';
       state.repairedVMName = '';
       state.repairError = '';
       state.repairErrorVMName = '';
@@ -1334,6 +1368,7 @@
         if (out && out.started) {
           state.launchedVMName = name;
           state.launchedVMRestored = Boolean(out.restored);
+          state.launchedVMGPUSynced = Boolean(out.gpuSynced);
           state.launchError = '';
           state.launchErrorVMName = '';
           if (state.repairOpenVMName === name) {
@@ -1346,6 +1381,13 @@
                 if (out.restored) {
                   vm.opencoreTampered = false;
                 }
+                if (out.gpuSynced) {
+                  vm.gpuSyncNeeded = false;
+                  vm.reimsKextsInjected = true;
+                  if (state.status.runtimeCommit) {
+                    vm.runtimeCommit = state.status.runtimeCommit;
+                  }
+                }
               }
             }
           }
@@ -1357,6 +1399,7 @@
           const errMsg = (out && out.error) || 'Failed to start VM';
           state.launchedVMName = '';
           state.launchedVMRestored = false;
+          state.launchedVMGPUSynced = false;
           state.launchError = errMsg;
           state.launchErrorVMName = name;
           if (isResultVM) {
@@ -1369,6 +1412,7 @@
         const errMsg = err && err.message ? err.message : String(err);
         state.launchedVMName = '';
         state.launchedVMRestored = false;
+        state.launchedVMGPUSynced = false;
         state.launchError = errMsg;
         state.launchErrorVMName = name;
         if (isResultVM) {
@@ -1386,7 +1430,7 @@
 
     function openRepair(vmName) {
       const name = String(vmName || '').trim();
-      if (!name || state.repairingVMName || state.launchingVMName) return;
+      if (!name || state.repairingVMName || state.launchingVMName || state.syncingGPUVMName) return;
       if (state.operation && state.operation.status === 'running') return;
       const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
@@ -1426,9 +1470,6 @@
         state.repairOpenCorePath = String(value ?? '');
       } else if (field === 'repairEFIDir') {
         state.repairEFIDir = String(value ?? '');
-        if (!trimPath(state.repairEFIDir)) {
-          state.repairInjectGPU = false;
-        }
       } else if (field === 'repairInjectGPU') {
         state.repairInjectGPU = Boolean(value);
       }
@@ -1436,7 +1477,7 @@
     }
 
     async function pickRepairPath(field, kind, titleKey, filter) {
-      if (state.repairingVMName || (state.operation && state.operation.status === 'running')) return null;
+      if (state.repairingVMName || state.syncingGPUVMName || (state.operation && state.operation.status === 'running')) return null;
       const args = {
         kind: kind === 'dir' ? 'dir' : 'file',
         title: t(titleKey),
@@ -1458,20 +1499,25 @@
 
     async function repairOpenCore(vmName) {
       const name = String(vmName || state.repairOpenVMName || '').trim();
-      if (!name || state.repairingVMName || state.launchingVMName) return null;
+      if (!name || state.repairingVMName || state.launchingVMName || state.syncingGPUVMName) return null;
       if (state.operation && state.operation.status === 'running') return null;
 
       const kextsReady = Boolean(state.status && state.status.prebuiltKextsReady);
       const openCorePath = trimPath(state.repairOpenCorePath);
       const efiDir = trimPath(state.repairEFIDir);
-      const injectReimsGPU = Boolean(state.repairInjectGPU && efiDir && kextsReady);
+      const injectReimsGPU = Boolean(state.repairInjectGPU && kextsReady);
 
       state.repairingVMName = name;
       state.repairedVMName = '';
       state.repairError = '';
       state.repairErrorVMName = '';
+      state.syncedGPUVMName = '';
+      state.syncedGPUCommit = '';
+      state.syncGPUError = '';
+      state.syncGPUErrorVMName = '';
       state.launchedVMName = '';
       state.launchedVMRestored = false;
+      state.launchedVMGPUSynced = false;
       state.launchError = '';
       state.launchErrorVMName = '';
       notify();
@@ -1511,6 +1557,68 @@
         state.repairError = err && err.message ? err.message : String(err);
         state.repairErrorVMName = name;
         state.repairingVMName = '';
+        notify();
+        return null;
+      }
+    }
+
+    async function syncGPUDriver(vmName) {
+      const name = String(vmName || '').trim();
+      if (!name || state.syncingGPUVMName || state.repairingVMName || state.launchingVMName) return null;
+      if (state.operation && state.operation.status === 'running') return null;
+      if (!state.status || !state.status.prebuiltKextsReady) return null;
+      const lockedVMs = Array.isArray(state.status.lockedVMs) ? state.status.lockedVMs : [];
+      const target = lockedVMs.find((vm) => vm && vm.name === name);
+      if (target && String(target.state || '').toLowerCase() === 'running') return null;
+
+      state.syncingGPUVMName = name;
+      state.syncedGPUVMName = '';
+      state.syncedGPUCommit = '';
+      state.syncGPUError = '';
+      state.syncGPUErrorVMName = '';
+      state.launchedVMName = '';
+      state.launchedVMRestored = false;
+      state.launchedVMGPUSynced = false;
+      state.launchError = '';
+      state.launchErrorVMName = '';
+      state.repairedVMName = '';
+      state.repairError = '';
+      state.repairErrorVMName = '';
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'repair-opencore',
+          args: {
+            name,
+            openCorePath: '',
+            efiDir: '',
+            injectReimsGPU: true,
+          },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          state.syncGPUError = out.error || 'Failed to sync GPU driver';
+          state.syncGPUErrorVMName = name;
+          state.syncingGPUVMName = '';
+          notify();
+          return out;
+        }
+        const commit = (out && out.runtimeCommit) || (state.status && state.status.runtimeCommit) || '';
+        state.syncedGPUVMName = name;
+        state.syncedGPUCommit = commit;
+        state.syncGPUError = '';
+        state.syncGPUErrorVMName = '';
+        state.syncingGPUVMName = '';
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.syncedGPUVMName = '';
+        state.syncedGPUCommit = '';
+        state.syncGPUError = err && err.message ? err.message : String(err);
+        state.syncGPUErrorVMName = name;
+        state.syncingGPUVMName = '';
         notify();
         return null;
       }
@@ -1582,6 +1690,11 @@
             void launchVM(launchBtn.getAttribute('data-launch-vm'));
             return;
           }
+          const syncBtn = target.closest('[data-sync-gpu]');
+          if (syncBtn && !syncBtn.disabled) {
+            void syncGPUDriver(syncBtn.getAttribute('data-sync-gpu'));
+            return;
+          }
           const toggleRepairBtn = target.closest('[data-toggle-repair]');
           if (toggleRepairBtn && !toggleRepairBtn.disabled) {
             toggleRepair(toggleRepairBtn.getAttribute('data-toggle-repair'));
@@ -1621,9 +1734,6 @@
           const field = target.getAttribute('data-repair-input');
           if (field !== 'repairOpenCorePath' && field !== 'repairEFIDir') return;
           state[field] = String(target.value ?? '');
-          if (field === 'repairEFIDir' && !trimPath(state.repairEFIDir)) {
-            state.repairInjectGPU = false;
-          }
           syncRepairPanelControlsInPlace(lockedList);
         });
 
@@ -1798,9 +1908,9 @@
       if (clearEFI) setHidden(clearEFI, !hasEFI);
       const gpuCheck = lockedList.querySelector('[data-repair-inject-gpu]');
       if (gpuCheck) {
-        const canInject = hasEFI && kextsReady && !state.repairingVMName;
+        const canInject = kextsReady && !state.repairingVMName && !state.syncingGPUVMName;
         gpuCheck.disabled = !canInject;
-        gpuCheck.checked = Boolean(state.repairInjectGPU && hasEFI && kextsReady);
+        gpuCheck.checked = Boolean(state.repairInjectGPU && kextsReady);
         if (gpuCheck.parentElement && gpuCheck.parentElement.classList) {
           gpuCheck.parentElement.classList.toggle('is-disabled', !canInject);
         }
@@ -1811,7 +1921,8 @@
         const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
         const vm = lockedVMs.find((item) => item && item.name === vmName);
         const needsSource = Boolean(vm && vm.backupReady === false);
-        applyBtn.disabled = Boolean(state.repairingVMName) || Boolean(state.launchingVMName) || (needsSource && !hasOC && !hasEFI);
+        const canSyncGPUOnly = Boolean(state.repairInjectGPU && kextsReady);
+        applyBtn.disabled = Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName) || Boolean(state.launchingVMName) || (needsSource && !hasOC && !hasEFI && !canSyncGPUOnly);
       }
     }
 
@@ -1852,7 +1963,7 @@
 
       const refreshBtn = el('btn-refresh');
       if (refreshBtn) {
-        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName);
+        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
         refreshBtn.title = t('refresh');
         refreshBtn.setAttribute('aria-label', t('refresh'));
       }
@@ -1992,7 +2103,7 @@
         const list = el('locked-vms-list');
         if (list) {
           list.textContent = '';
-          const busyLockedAction = locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName);
+          const busyLockedAction = locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
           for (const vm of lockedVMs) {
             const item = doc.createElement('div');
             item.className = 'gg-locked-vm-item';
@@ -2046,6 +2157,16 @@
               titleRow.appendChild(noBackupBadge);
             }
 
+            const showGPUSync = Boolean(vm.gpuSyncNeeded === true && v.kextsReady);
+            if (showGPUSync) {
+              const gpuSyncBadge = doc.createElement('span');
+              gpuSyncBadge.className = 'gg-badge gg-badge-warn';
+              gpuSyncBadge.setAttribute('data-vm-gpusync-badge', vm.name || '');
+              gpuSyncBadge.textContent = t('vmGPUSyncNeeded');
+              gpuSyncBadge.title = t('vmGPUSyncNeededTitle');
+              titleRow.appendChild(gpuSyncBadge);
+            }
+
             info.appendChild(titleRow);
             if (vm.dir) {
               const dirEl = doc.createElement('div');
@@ -2060,6 +2181,7 @@
 
             const isRepairOpen = state.repairOpenVMName === vm.name;
             const isRepairingThis = state.repairingVMName === vm.name;
+            const isSyncingThis = state.syncingGPUVMName === vm.name;
             const launchBtn = doc.createElement('button');
             launchBtn.type = 'button';
             launchBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
@@ -2069,11 +2191,21 @@
             launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
             ctrl.appendChild(launchBtn);
 
+            if (showGPUSync) {
+              const syncBtn = doc.createElement('button');
+              syncBtn.type = 'button';
+              syncBtn.className = 'gg-btn gg-btn-sm';
+              syncBtn.setAttribute('data-sync-gpu', vm.name || '');
+              syncBtn.disabled = busyLockedAction || isVMRunning || isRepairOpen;
+              syncBtn.textContent = isSyncingThis ? t('syncingGPUDriver') : t('syncGPUDriver');
+              ctrl.appendChild(syncBtn);
+            }
+
             const repairBtn = doc.createElement('button');
             repairBtn.type = 'button';
             repairBtn.className = 'gg-btn gg-btn-sm';
             repairBtn.setAttribute('data-toggle-repair', vm.name || '');
-            repairBtn.disabled = isVMRunning || locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName);
+            repairBtn.disabled = isVMRunning || busyLockedAction;
             repairBtn.textContent = isRepairingThis ? t('repairingBoot') : t('repairBoot');
             ctrl.appendChild(repairBtn);
 
@@ -2176,13 +2308,13 @@
               repairFooter.className = 'gg-repair-footer';
 
               const hasRepairEFI = Boolean(trimPath(state.repairEFIDir));
-              const canInjectRepairGPU = hasRepairEFI && v.kextsReady && !state.repairingVMName;
+              const canInjectRepairGPU = v.kextsReady && !state.repairingVMName && !state.syncingGPUVMName;
               const checkWrap = doc.createElement('label');
               checkWrap.className = 'gg-repair-check' + (canInjectRepairGPU ? '' : ' is-disabled');
               const checkInput = doc.createElement('input');
               checkInput.type = 'checkbox';
               checkInput.setAttribute('data-repair-inject-gpu', '1');
-              checkInput.checked = Boolean(state.repairInjectGPU && hasRepairEFI && v.kextsReady);
+              checkInput.checked = Boolean(state.repairInjectGPU && v.kextsReady);
               checkInput.disabled = !canInjectRepairGPU;
               const checkText = doc.createElement('span');
               checkText.textContent = t('repairInjectGPU');
@@ -2203,11 +2335,12 @@
 
               const needsSource = vm.backupReady === false;
               const hasAnySource = Boolean(trimPath(state.repairOpenCorePath) || hasRepairEFI);
+              const canSyncGPUOnly = Boolean(state.repairInjectGPU && v.kextsReady);
               const applyRepairBtn = doc.createElement('button');
               applyRepairBtn.type = 'button';
               applyRepairBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
               applyRepairBtn.setAttribute('data-repair-apply', vm.name || '');
-              applyRepairBtn.disabled = Boolean(state.repairingVMName) || Boolean(state.launchingVMName) || (needsSource && !hasAnySource);
+              applyRepairBtn.disabled = Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName) || Boolean(state.launchingVMName) || (needsSource && !hasAnySource && !canSyncGPUOnly);
               applyRepairBtn.textContent = isRepairingThis ? t('repairingBoot') : t('repairApply');
               repairActions.appendChild(applyRepairBtn);
 
@@ -2221,9 +2354,23 @@
           }
         }
 
+        const launchFeedbackKey = (restored, gpuSynced, fallbackKey) => {
+          if (restored && gpuSynced) return 'launchRestoredAndGPUSyncedSucceeded';
+          if (restored) return 'launchRestoredSucceeded';
+          if (gpuSynced) return 'launchGPUSyncedSucceeded';
+          return fallbackKey;
+        };
+
         const fbWrap = el('locked-vm-feedback-wrap');
         const fbBox = el('locked-vm-feedback');
-        const hasFeedback = Boolean(state.launchedVMName || state.launchError || state.repairedVMName || state.repairError);
+        const hasFeedback = Boolean(
+          state.launchedVMName
+          || state.launchError
+          || state.syncedGPUVMName
+          || state.syncGPUError
+          || state.repairedVMName
+          || state.repairError,
+        );
         setHidden(fbWrap, !hasFeedback);
         if (hasFeedback && fbBox) {
           fbBox.classList.remove('gg-notice-ok', 'gg-notice-error');
@@ -2232,6 +2379,12 @@
             setText(el('locked-vm-feedback-text'), t('launchFailed', {
               name: state.launchErrorVMName || '',
               err: state.launchError,
+            }));
+          } else if (state.syncGPUError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('syncGPUFailed', {
+              name: state.syncGPUErrorVMName || '',
+              err: state.syncGPUError,
             }));
           } else if (state.repairError) {
             fbBox.classList.add('gg-notice-error');
@@ -2243,9 +2396,22 @@
             fbBox.classList.add('gg-notice-ok');
             setText(
               el('locked-vm-feedback-text'),
-              t(state.launchedVMRestored ? 'launchRestoredSucceeded' : 'launchSucceeded', {
+              t(launchFeedbackKey(state.launchedVMRestored, state.launchedVMGPUSynced, 'launchSucceeded'), {
                 name: state.launchedVMName,
               }),
+            );
+          } else if (state.syncedGPUVMName) {
+            fbBox.classList.add('gg-notice-ok');
+            setText(
+              el('locked-vm-feedback-text'),
+              state.syncedGPUCommit
+                ? t('syncGPUSucceeded', {
+                  name: state.syncedGPUVMName,
+                  commit: state.syncedGPUCommit,
+                })
+                : t('syncGPUSucceededNoCommit', {
+                  name: state.syncedGPUVMName,
+                }),
             );
           } else if (state.repairedVMName) {
             fbBox.classList.add('gg-notice-ok');
@@ -2330,9 +2496,16 @@
 
         setHidden(el('result-started-msg'), !state.startedVM);
         if (state.startedVM) {
+          const startedKey = (state.launchedVMRestored && state.launchedVMGPUSynced)
+            ? 'launchRestoredAndGPUSyncedSucceeded'
+            : state.launchedVMRestored
+              ? 'launchRestoredSucceeded'
+              : state.launchedVMGPUSynced
+                ? 'launchGPUSyncedSucceeded'
+                : 'startSucceeded';
           setText(
             el('result-started-msg'),
-            t(state.launchedVMRestored ? 'launchRestoredSucceeded' : 'startSucceeded', { name: resultVMName }),
+            t(startedKey, { name: resultVMName }),
           );
         }
 
@@ -2600,13 +2773,13 @@
       setText(el('desc-gpu-compat'), compatText);
 
       // GPU Kext injection
-      const hasEfiDir = Boolean(trimPath(state.efiDir));
-      const injectDisabled = locked || !v.kextsReady || (state.mode === 'import' && !hasEfiDir);
+      const hasImportBootSource = Boolean(trimPath(state.efiDir) || trimPath(state.openCorePath));
+      const injectDisabled = locked || !v.kextsReady || (state.mode === 'import' && !hasImportBootSource);
       const injectToggle = el('toggle-inject-gpu');
       if (injectToggle) {
         injectToggle.checked = state.mode === 'build'
           ? Boolean(state.buildInjectGPU && v.kextsReady)
-          : Boolean(state.importInjectGPU && v.kextsReady && hasEfiDir);
+          : Boolean(state.importInjectGPU && v.kextsReady && hasImportBootSource);
         injectToggle.disabled = injectDisabled;
       }
       if (el('row-inject-gpu')) el('row-inject-gpu').classList.toggle('is-disabled', injectDisabled);
@@ -2614,7 +2787,7 @@
         el('desc-inject-gpu'),
         !v.kextsReady
           ? ((st && st.prebuiltKextsReason) || t('fieldInjectGPUNoKexts'))
-          : (state.mode === 'import' && !hasEfiDir)
+          : (state.mode === 'import' && !hasImportBootSource)
             ? t('fieldInjectGPUNeedsEFI')
             : t('fieldInjectGPUDesc'),
       );
@@ -2657,6 +2830,7 @@
       submit,
       cancel,
       launchVM,
+      syncGPUDriver,
       openRepair,
       closeRepair,
       toggleRepair,

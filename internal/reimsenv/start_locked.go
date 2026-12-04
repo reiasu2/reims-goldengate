@@ -111,18 +111,17 @@ func (q lockedQMPEndpoint) waitForGreeting(ctx context.Context) bool {
 	return false
 }
 
-func (r Runtime) StartLockedOpenCore(ctx context.Context, name string) (bool, error) {
+func (r Runtime) StartLockedOpenCore(ctx context.Context, name string) (restored, gpuSynced bool, err error) {
 	detail, meta, unlock, err := r.lockOpenCoreVM(ctx, name)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer unlock()
-	var restored bool
-	err = r.startLockedOpenCore(ctx, detail, meta, &restored)
-	return restored, err
+	err = r.startLockedOpenCore(ctx, detail, meta, &restored, &gpuSynced)
+	return restored, gpuSynced, err
 }
 
-func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta CustomOpenCoreMeta, restored *bool) (err error) {
+func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta CustomOpenCoreMeta, restored, gpuSynced *bool) (err error) {
 	if detail.State != "stopped" || detail.PID != nil {
 		return fmt.Errorf("%s is not stopped", detail.Name)
 	}
@@ -147,6 +146,13 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 		if sameFilePath(detail.Disk, other.Disk) {
 			return fmt.Errorf("the system disk for %s is already in use by %s", detail.Name, vm.Name)
 		}
+	}
+	if meta.Injected && meta.RuntimeCommit != "" && meta.RuntimeCommit != r.Commit {
+		previousCommit := meta.RuntimeCommit
+		if err := r.repairOpenCore(ctx, detail, &meta, "", "", true); err != nil {
+			return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, previousCommit, r.Commit, err)
+		}
+		*gpuSynced = true
 	}
 	// reims-ctl reads OpenCore when choosing the QEMU arguments.
 	*restored, err = restoreOpenCore(ctx, detail.Dir, meta)

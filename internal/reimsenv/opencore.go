@@ -153,6 +153,13 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		if err := copyTree(ctx, req.EFIDir, "EFI", filepath.Join(efi, "EFI")); err != nil {
 			return "", "", err
 		}
+	} else if req.OpenCorePath != "" && req.InjectReimsGPU {
+		efi, err = r.extractOpenCoreEFI(ctx, req.OpenCorePath, stage)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	if efi != "" {
 		if err := validateEFI(efi); err != nil {
 			return "", "", err
 		}
@@ -190,8 +197,11 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 	}
 
 	firmware := req.OVMFDir
-	if firmware == "" && req.OpenCorePath != "" && !req.InjectReimsGPU {
-		firmware = filepath.Dir(req.OpenCorePath)
+	if firmware == "" && req.OpenCorePath != "" {
+		imageDir := filepath.Dir(req.OpenCorePath)
+		if !req.InjectReimsGPU || exists(filepath.Join(imageDir, firmwareFiles[0])) && exists(filepath.Join(imageDir, firmwareFiles[1])) {
+			firmware = imageDir
+		}
 	}
 	if firmware == "" {
 		firmware = r.FirmwareDir
@@ -243,6 +253,25 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		return "", "", err
 	}
 	return boot, efi, r.convertDisk(ctx, rawPath, boot, true)
+}
+
+func (r Runtime) extractOpenCoreEFI(ctx context.Context, imagePath, stage string) (string, error) {
+	format, err := inspectDisk(ctx, r, imagePath, true)
+	if err != nil {
+		return "", err
+	}
+	raw := imagePath
+	if format != "raw" {
+		raw = filepath.Join(stage, "opencore-source.raw")
+		if _, err := r.Tool(ctx, stage, r.QemuImg, "convert", "-f", format, "-O", "raw", imagePath, raw); err != nil {
+			return "", err
+		}
+	}
+	efi := filepath.Join(stage, "boot")
+	if err := goldengate.ExtractEFIFromRawImage(raw, efi); err != nil {
+		return "", fmt.Errorf("extract EFI from %s: %w", imagePath, err)
+	}
+	return efi, nil
 }
 
 func (r Runtime) convertDisk(ctx context.Context, source, dest string, openCore bool) error {

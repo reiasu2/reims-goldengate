@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 ## Scope and Experimental Boundaries
 
 - **Pinned builds and space requirements**: This `alpha` plugin targets macOS `27.2.1` (build `26B131`) assembled via a macOS 26 Tahoe donor environment (`25G342`). Building requires a target virtual disk of at least `80 GiB` (`minDiskSizeGiB: 80`) and at least `120 GiB` of free space (`minFreeSpaceGiB: 120`) in the target directory and any custom working directory.
-- **Standalone `pluginApi ^1.2.0` design (zero host PR dependency)**: Compatible out of the box with stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`). Runtime capability checks, native Windows file/directory dialogs (`pick-path`), `BuildManifest` inspection, Golden Gate manifests (`hao-patcher`, `hao-runtime`, `OpenCore`, `Lilu`, `CryptexFixup`, `VirtualSMC`, `blacktop/ipsw`, `HfsPlus` EFI, Tahoe `InstallAssistant`, Restore IPSW and KDK handling, and optional `PatcherSupportPkg` release overrides), isolated donor VM session management, the loopback HTTP asset bridge, guest SSH assembly, OpenCore image generation, `.reims-go-custom-opencore.json` registration, and safe locked-VM startup (`launch-vm`) all live in this repository.
+- **Standalone `pluginApi ^1.2.0` design (zero host PR dependency)**: Compatible out of the box with stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`). Runtime capability checks, native Windows file/directory dialogs (`pick-path`), `BuildManifest` inspection, Golden Gate manifests (`hao-patcher`, `hao-runtime`, `OpenCore`, `Lilu`, `CryptexFixup`, `VirtualSMC`, `blacktop/ipsw`, `HfsPlus` EFI, Tahoe `InstallAssistant`, Restore IPSW and KDK handling, and optional `PatcherSupportPkg` release overrides), isolated donor VM session management, the loopback HTTP asset bridge, guest SSH assembly, OpenCore image generation, `.reims-go-custom-opencore.json` + `.reims-go-custom-opencore.backup.qcow2` registration, OpenCore backup self-healing (`repair-opencore`), and safe locked-VM startup (`launch-vm`) all live in this repository.
 - **No bundled proprietary assets**: The plugin archive contains no Apple images, KDKs, or proprietary keys. Restore IPSW can be supplied locally or downloaded into the plugin data directory's cache; the Tahoe `25G342` donor KDK (`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`) is never downloaded automatically and must be provided locally.
 - **Execution model**: The manifest declares only `permissions: ["ui:slot"]` and communicates over standard `bridgeApi ^1.0.0` (`hello`, `events.subscribe`, `command.invoke`). Because `reims.goldengate` ships a native L3 sidecar executable (`bin/reims-goldengate.exe`), enabling it requires L3 native execution approval in Reims-Go, and the sidecar runs under the current Windows user account's OS permissions.
 
@@ -64,7 +64,7 @@ Enabling the plugin adds **Golden Gate (macOS 27)** to the Reims-Go sidebar. On 
   - Reims GPU kext injection defaults to off in import mode and requires an `EFI` directory tree plus prebuilt runtime kexts when enabled.
   - If optional first boot fails after registration (`startError`), the registered VM is preserved and can be started safely via `launch-vm`.
 - **Locked VMs**:
-  - Registered Golden Gate VMs appear in the panel's locked VM list and result view, where **Start** invokes `launch-vm` directly without overwriting the custom OpenCore image.
+  - Registered Golden Gate VMs appear in the panel's locked VM list (reporting per-VM `backupReady` and `opencoreTampered` state) and result view. **Start** invokes `launch-vm` directly (automatically restoring `.reims-go-custom-opencore.backup.qcow2` if `opencore.qcow2` was overwritten or deleted), and stopped VMs provide a **Repair OpenCore** action (`repair-opencore`) to restore or re-establish backup protection.
 
 ### CLI Reference
 
@@ -76,20 +76,21 @@ reims-go plugin run reims.goldengate <command> [key=value...]
 
 All file paths, directory paths, and VM names are passed directly as plain `key=value` arguments (`ipswPath=...`, `kdkPath=...`, `diskPath=...`, `openCorePath=...`, `ovmfDir=...`, `efiDir=...`, `workDir=...`, `targetDir=...`, `releaseManifestPath=...`, `releaseSigPath=...`, `donorName=...`, `dataRoot=...`)—no `@file`, `@efi`, `@work`, or `@target` grant suffixes are used. The sidecar coerces `bool` and `int` fields automatically.
 
-`build` and `import` start asynchronously and immediately return `{ "operationId": "op-...", "status": "running", "operation": { ... } }` (`< 100ms`). Use `operation-status` to inspect progress, `cancel` to stop an active operation, and `launch-vm name=<vm>` to safely boot a locked Golden Gate VM.
+`build` and `import` start asynchronously and immediately return `{ "operationId": "op-...", "status": "running", "operation": { ... } }` (`< 100ms`). Use `operation-status` to inspect progress, `cancel` to stop an active operation, `launch-vm name=<vm>` to safely boot (and auto-restore) a locked Golden Gate VM, and `repair-opencore name=<vm>` to repair or establish OpenCore backup protection for a stopped locked VM.
 
 #### Sidecar Commands
 
 | Command | Mode | Purpose and Key Arguments |
 | :--- | :--- | :--- |
-| `status` | Sync | Returns runtime compatibility (`supported`, `runtimeCommit`), `prebuiltKextsReady`, `27.2.1` / `26B131` / `25G342` build targets, space thresholds, host hardware summary, stopped `donors`, `lockedVMs`, and `activeOperation` (optional `dataRoot`). |
+| `status` | Sync | Returns runtime compatibility (`supported`, `runtimeCommit`), `prebuiltKextsReady`, `27.2.1` / `26B131` / `25G342` build targets, space thresholds, host hardware summary, stopped `donors`, `lockedVMs` (with per-VM `backupReady` and `opencoreTampered`), and `activeOperation` (optional `dataRoot`). |
 | `pick-path` | Sync | Opens a native Windows file or directory dialog (`kind` = `file` or `dir`, optional `title`, `filter`, `initialPath`) and returns `path`, `name`, and `canceled`. |
 | `inspect-ipsw` | Sync | Validates a local Restore IPSW (`ipswPath`) and reports `name`, `sizeBytes`, `version`, `build`, `supported`, and `reason`. |
 | `build` | Async (`operationId`) | Starts assembling and registering a Golden Gate VM from a stopped Tahoe donor (`name`, `donorName`, `sshUser`, `downloadIPSW`, `ipswPath`, `kdkPath`, `releaseManifestPath`, `releaseSigPath`, `allowUnsignedRelease`, `diskSizeGiB`, `workDir`, `targetDir`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `dataRoot`, optional `operationId`). |
 | `import` | Async (`operationId`) | Starts importing and registering an existing Golden Gate disk (`name`, `diskPath`, `openCorePath`, `efiDir`, `ovmfDir`, `ipswPath`, `targetDir`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `dataRoot`, optional `operationId`). |
 | `operation-status` | Sync | Queries step (`download`, `prepare`, `assemble`, `upload`, `complete`), progress percentage, and `result` for `operationId` (or the current/latest operation if omitted); also resets the host's 5-minute sidecar idle timer. |
 | `cancel` | Sync | Requests cooperative cancellation (`operationId`) and cleans up donor sessions and temporary staging files. |
-| `launch-vm` | Sync | Safely starts a locked custom-OpenCore VM (`name`, optional `dataRoot`) via built-in `startLockedOpenCore` without calling `reims-ctl start` or overwriting OpenCore. |
+| `launch-vm` | Sync | Safely starts a locked custom-OpenCore VM (`name`, optional `dataRoot`) via built-in `startLockedOpenCore` without calling `reims-ctl start` or overwriting OpenCore; automatically verifies and restores `.reims-go-custom-opencore.backup.qcow2` if `opencore.qcow2` was overwritten or deleted (returning `restored: true`). |
+| `repair-opencore` | Sync | Repairs or establishes the locked `opencore.qcow2` image and `.reims-go-custom-opencore.backup.qcow2` + `opencore_sha256` protection for a stopped locked VM (`name`, optional `openCorePath`, `efiDir`, `injectReimsGPU`, `dataRoot`; supports `.qcow2`, raw `.img`/`.raw` conversion, `EFI` rebuild, or restoring from an existing backup/saved EFI). |
 
 #### CLI Examples
 
@@ -160,10 +161,20 @@ reims-go plugin run reims.goldengate operation-status operationId=op-123456
 reims-go plugin run reims.goldengate cancel operationId=op-123456
 ```
 
-Safely start a registered locked Golden Gate VM without overwriting OpenCore:
+Safely start a registered locked Golden Gate VM without overwriting OpenCore (auto-restoring `.reims-go-custom-opencore.backup.qcow2` if needed):
 
 ```powershell
 reims-go plugin run reims.goldengate launch-vm name=macos-goldengate
+```
+
+Repair or establish locked OpenCore backup protection for a stopped VM (from existing backup/saved EFI, or from a custom OpenCore image or `EFI` directory):
+
+```powershell
+reims-go plugin run reims.goldengate repair-opencore name=macos-goldengate
+reims-go plugin run reims.goldengate repair-opencore `
+  name=macos-goldengate `
+  efiDir=D:\Images\EFI `
+  injectReimsGPU=true
 ```
 
 ## Permissions and Settings
@@ -183,22 +194,36 @@ reims-go plugin run reims.goldengate launch-vm name=macos-goldengate
 
 ## Locked OpenCore and Safe Startup
 
-VMs created or imported by `reims.goldengate` are marked with `.reims-go-custom-opencore.json` (`locked_opencore: true`) in the VM directory. `reims.goldengate` uses this marker to list locked VMs under `lockedVMs`, exclude them from donor selection, and start them via `launch-vm` (`startLockedOpenCore`), which parses `reims-ctl command <name>` and launches QEMU directly in a detached process group (rotating logs and waiting for the PID and main QMP greeting) without calling `reims-ctl start`.
+VMs created or imported by `reims.goldengate` are marked with `.reims-go-custom-opencore.json` (`locked_opencore: true`, `backup_file`, `opencore_sha256`) alongside a protected `.reims-go-custom-opencore.backup.qcow2` copy in the VM directory. `reims.goldengate` uses this metadata to list locked VMs under `lockedVMs` (reporting `backupReady` and `opencoreTampered`), exclude them from donor selection, and start them via `launch-vm` (`startLockedOpenCore`), which verifies and automatically restores `opencore.qcow2` from `.reims-go-custom-opencore.backup.qcow2` (`restored: true`) if it was overwritten or deleted, parses `reims-ctl command <name>`, and launches QEMU directly in a detached process group (rotating logs and waiting for the PID and main QMP greeting) without calling `reims-ctl start`. Stopped locked VMs can also run `repair-opencore` to restore from an existing backup/saved `.reims-go-efi` or replace the locked OpenCore image and backup from a `.qcow2`/`.img`/`.raw` image or `EFI` directory.
 
 Until generic locked-OpenCore protection is merged into the upstream `Reims-Go` main repository, stock `Reims-Go` does not skip `startprep` OpenCore regeneration during normal VM startup. Do not start Golden Gate VMs from the main Reims-Go VM list or `reims-go vm start <name>`; always start them from the plugin panel or `reims-go plugin run reims.goldengate launch-vm name=<name>`.
 
-## Local Build and Packaging
+## Building from Source
 
-Building from source requires Go 1.26 or later on Windows x64 and a stock `reims-go` CLI (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`).
+Building from source requires Go 1.26 or later on Windows x64, Node.js (when editing panel assets or running panel tests), and a stock `reims-go` CLI (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`).
 
-Run tests, compile the sidecar, validate manifest and static security rules, and build the `.zip` archive from the repository root:
+- **Panel asset inlining (CSP)**: Reims-Go renders plugin views inside an opaque-origin sandbox whose CSP blocks external `<link>` and `<script src>` loads. Whenever you edit `panel/styles.css` or `panel/app.js`, run `node scripts/inline-panel.mjs` to inline both assets into `panel/index.html`, then run `node --test tests/panel.test.mjs` to verify CSP, bridge, and controller behavior.
+- **Clean runtime staging before `plugin pack`**: Stage only runtime files (`plugin.json`, `LICENSE`, `README*.md`, `panel/`, and `bin/reims-goldengate.exe`) into a clean directory before running `reims-go plugin pack` so repository sources, scripts, tests, and `docs/` are excluded from the packaged archive.
+
+Inline and test panel assets, run Go tests, compile the sidecar, and stage/pack the `.zip` archive:
 
 ```powershell
+node scripts/inline-panel.mjs
+node --test tests/panel.test.mjs
+
 $env:CGO_ENABLED = "0"
 go test ./...
-go build -o bin/reims-goldengate.exe ./cmd/reims-goldengate
-reims-go plugin doctor .
-reims-go plugin pack .
+go build -trimpath -o bin/reims-goldengate.exe ./cmd/reims-goldengate
+
+$stage = Join-Path $env:TEMP "reims-goldengate-stage"
+Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force (Join-Path $stage "bin") | Out-Null
+Copy-Item plugin.json, LICENSE, README*.md $stage
+Copy-Item -Recurse panel $stage
+Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
+
+reims-go plugin doctor $stage
+reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.1.zip $stage
 ```
 
 Install the packaged `.zip` archive (or link a local checkout with `reims-go plugin link .`) and enable the plugin in stock Reims-Go:
@@ -208,7 +233,7 @@ reims-go plugin install .\reims.goldengate-0.1.0-alpha.1.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack .` produces `reims.goldengate-0.1.0-alpha.1.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`, `"version": "0.1.0-alpha.1"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); replace the `sha256` placeholder after publishing the GitHub Release archive.
+`reims-go plugin pack` produces `reims.goldengate-0.1.0-alpha.1.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`, `"version": "0.1.0-alpha.1"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); replace the `sha256` placeholder after publishing the GitHub Release archive.
 
 ## License
 

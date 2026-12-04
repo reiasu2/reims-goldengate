@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -420,6 +421,43 @@ func TestRepairOpenCore(t *testing.T) {
 			}
 		})
 	}
+	t.Run("publish failure restores EFI and metadata", func(t *testing.T) {
+		beforeMarker, err := os.ReadFile(marker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeBackup, err := os.ReadFile(backup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(image); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(image, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		savedConfig := filepath.Join(efi, "EFI", "OC", "config.plist")
+		beforeConfig, err := os.ReadFile(savedConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newEFI := filepath.Join(root, "new-efi")
+		for _, name := range []string{"EFI/BOOT/BOOTx64.efi", "EFI/OC/OpenCore.efi", "EFI/OC/config.plist"} {
+			put(t, filepath.Join(newEFI, name), "replacement")
+		}
+		args, err := json.Marshal(map[string]string{"name": "legacy", "efiDir": newEFI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Invoke(t.Context(), "repair-opencore", args); err == nil {
+			t.Fatal("published OpenCore over a directory")
+		}
+		for path, want := range map[string][]byte{marker: beforeMarker, backup: beforeBackup, savedConfig: beforeConfig} {
+			if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, want) {
+				t.Errorf("rollback did not restore %s: %v", path, err)
+			}
+		}
+	})
 	t.Run("running VM", func(t *testing.T) {
 		t.Setenv("GOLDENGATE_FAKE_RUNNING", "legacy")
 		_, err := w.Invoke(t.Context(), "repair-opencore", json.RawMessage(`{"name":"legacy"}`))
@@ -427,6 +465,149 @@ func TestRepairOpenCore(t *testing.T) {
 			t.Fatalf("repair running VM: %v", err)
 		}
 	})
+}
+
+func TestOpenCoreImageGPUSync(t *testing.T) {
+	w, root, _ := fixture(t)
+	bundle := filepath.Join(root, "runtimes", "fixture")
+	input := filepath.Join(root, "inputs")
+	disk := filepath.Join(input, "disk.qcow2")
+	image := filepath.Join(input, "opencore.qcow2")
+	rawImage := openCoreFATFixture()
+	wrappedImage := string(append(qcowFixture(), rawImage...))
+	put(t, disk, string(qcowFixture()))
+	put(t, image, wrappedImage)
+	put(t, filepath.Join(input, "OVMF_CODE.fd"), "code")
+	put(t, filepath.Join(input, "OVMF_VARS.fd"), "vars")
+	op := startOperation(t, w, "import", map[string]interface{}{
+		"name": "golden", "diskPath": disk, "openCorePath": image, "injectReimsGPU": true,
+	})
+	w.mu.Lock()
+	done := w.active.done
+	w.mu.Unlock()
+	<-done
+	imported := waitOperation(t, w, op.OperationID, "done").Result
+	marker := filepath.Join(imported.Dir, ".reims-go-custom-opencore.json")
+	backup := filepath.Join(imported.Dir, ".reims-go-custom-opencore.backup.qcow2")
+	gpuStatus := func() lockedVM {
+		t.Helper()
+		status := invoke(t, w, "status", nil).(statusResult)
+		if len(status.LockedVMs) != 1 {
+			t.Fatalf("locked VM status: %+v", status.LockedVMs)
+		}
+		return status.LockedVMs[0]
+	}
+	assertGPU := func(commit, executable string) {
+		t.Helper()
+		if imported.EFIPath != filepath.Join(imported.Dir, ".reims-go-efi") {
+			t.Fatalf("unexpected saved EFI path %q", imported.EFIPath)
+		}
+		oc := filepath.Join(imported.EFIPath, "EFI", "OC")
+		for path, want := range map[string]string{
+			"Drivers/apfs.efi": "apfs", "Kexts/HaoExec.kext/Contents/Info.plist": "hao",
+			"Kexts/First.kext/Contents/MacOS/First": executable,
+		} {
+			if data, err := os.ReadFile(filepath.Join(oc, path)); err != nil || string(data) != want {
+				t.Fatalf("saved EFI %s = %q, %v", path, data, err)
+			}
+		}
+		config, err := os.ReadFile(filepath.Join(oc, "config.plist"))
+		if err != nil || bytes.Count(config, []byte("First.kext")) != 1 ||
+			!bytes.Contains(config, []byte("GlobalConnect")) || !bytes.Contains(config, []byte("apfs.efi")) {
+			t.Fatalf("GPU/APFS config = %s, %v", config, err)
+		}
+		boot, err := os.ReadFile(imported.OpenCorePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := os.ReadFile(backup)
+		if err != nil || !bytes.Equal(boot, saved) {
+			t.Fatalf("published OpenCore and backup differ: %v", err)
+		}
+		meta, err := (reimsenv.VM{Dir: imported.Dir}).LockMeta()
+		if err != nil || !meta.Injected || meta.RuntimeCommit != commit || meta.OpenCoreSHA256 != fmt.Sprintf("%x", sha256.Sum256(boot)) {
+			t.Fatalf("published OpenCore metadata = %+v, %v", meta, err)
+		}
+	}
+	assertGPU("fixture", "kext")
+	if err := os.Rename(imported.EFIPath, filepath.Join(root, "original-efi")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(backup); err != nil {
+		t.Fatal(err)
+	}
+	put(t, marker, `{"locked_opencore":true,"reims_kexts_injected":true}`)
+	put(t, imported.OpenCorePath, wrappedImage)
+	syncArgs := map[string]interface{}{"name": "golden", "injectReimsGPU": true}
+	if result := invoke(t, w, "repair-opencore", syncArgs).(reimsenv.RepairOpenCoreResult); !result.ReimsKextsInjected || result.RuntimeCommit != "fixture" {
+		t.Fatalf("repair from current QCOW2: %+v", result)
+	}
+	assertGPU("fixture", "kext")
+	if vm := gpuStatus(); vm.RuntimeCommit != "fixture" || !vm.ReimsKextsInjected || vm.GPUSyncNeeded || vm.OpenCoreTampered {
+		t.Fatalf("repaired GPU sync status: %+v", vm)
+	}
+
+	updatedKext := filepath.Join(bundle, "prebuilt", "First.kext", "Contents", "MacOS", "First")
+	put(t, updatedKext, "updated kext")
+	put(t, backup, "unusable backup")
+	invoke(t, w, "repair-opencore", syncArgs)
+	assertGPU("fixture", "updated kext")
+
+	if err := os.Rename(imported.EFIPath, filepath.Join(root, "synced-efi")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, backup, wrappedImage)
+	put(t, imported.OpenCorePath, "unusable current image")
+	put(t, marker, fmt.Sprintf(`{"locked_opencore":true,"opencore_sha256":"%x"}`, sha256.Sum256([]byte(wrappedImage))))
+	invoke(t, w, "repair-opencore", syncArgs)
+	assertGPU("fixture", "updated kext")
+
+	replacement := filepath.Join(input, "replacement.img")
+	put(t, replacement, string(rawImage))
+	result := invoke(t, w, "repair-opencore", map[string]interface{}{"name": "golden", "openCorePath": replacement}).(reimsenv.RepairOpenCoreResult)
+	if result.ReimsKextsInjected || result.RuntimeCommit != "" {
+		t.Fatalf("unmodified image replacement reported injection: %+v", result)
+	}
+	meta, err := (reimsenv.VM{Dir: imported.Dir}).LockMeta()
+	if err != nil || meta.Injected || meta.RuntimeCommit != "" {
+		t.Fatalf("replacement OpenCore metadata = %+v, %v", meta, err)
+	}
+	invoke(t, w, "repair-opencore", map[string]interface{}{"name": "golden", "openCorePath": replacement, "injectReimsGPU": true})
+	assertGPU("fixture", "updated kext")
+
+	put(t, filepath.Join(root, "reims-go.json"), `{"active_runtime":"upgraded"}`)
+	put(t, filepath.Join(bundle, "manifest.json"), `{"commit":"upgraded"}`)
+	put(t, updatedKext, "upgraded runtime kext")
+	if vm := gpuStatus(); vm.RuntimeCommit != "fixture" || !vm.GPUSyncNeeded {
+		t.Fatalf("upgraded runtime GPU sync status: %+v", vm)
+	}
+	t.Setenv("GOLDENGATE_FAKE_COMMAND_RUNTIME", "upgraded")
+	t.Setenv("GOLDENGATE_FAKE_OVERWRITE_OPENCORE", "1")
+	reply := invoke(t, w, "launch-vm", map[string]interface{}{"name": "golden"})
+	pid, err := os.ReadFile(filepath.Join(imported.Dir, "qemu.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(pid)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	process, err := os.FindProcess(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = process.Kill()
+		_, _ = process.Wait()
+	})
+	response, err := json.Marshal(reply)
+	if err != nil || !bytes.Contains(response, []byte(`"gpuSynced":true`)) || !bytes.Contains(response, []byte(`"restored":true`)) {
+		t.Fatalf("GPU sync launch response = %s, %v", response, err)
+	}
+	assertGPU("upgraded", "upgraded runtime kext")
+	if vm := gpuStatus(); vm.RuntimeCommit != "upgraded" || !vm.ReimsKextsInjected || vm.GPUSyncNeeded || vm.OpenCoreTampered {
+		t.Fatalf("synced GPU launch status: %+v", vm)
+	}
 }
 
 func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
@@ -567,6 +748,60 @@ func qcowFixture() []byte {
 	return data
 }
 
+func openCoreFATFixture() []byte {
+	const sector = 512
+	image := make([]byte, 128*sector)
+	binary.LittleEndian.PutUint16(image[11:], sector)
+	image[13], image[16] = 1, 1
+	binary.LittleEndian.PutUint16(image[14:], 1)
+	binary.LittleEndian.PutUint32(image[32:], 128)
+	binary.LittleEndian.PutUint32(image[36:], 1)
+	binary.LittleEndian.PutUint32(image[44:], 2)
+	copy(image[510:], "\x55\xaa")
+	for cluster := range 15 {
+		binary.LittleEndian.PutUint32(image[sector+cluster*4:], 0x0fffffff)
+	}
+	entry := func(dir []byte, name, alias string, cluster byte, content string) []byte {
+		if name != alias {
+			dir[0], dir[11] = 0x41, 0x0f
+			for _, b := range []byte(alias) {
+				dir[13] = (dir[13]>>1 | dir[13]<<7) + b
+			}
+			for i, offset := range [13]int{1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30} {
+				switch {
+				case i < len(name):
+					dir[offset] = name[i]
+				case i > len(name):
+					binary.LittleEndian.PutUint16(dir[offset:], 0xffff)
+				}
+			}
+			dir = dir[32:]
+		}
+		copy(dir, alias)
+		dir[26] = cluster
+		dir[11] = 0x10
+		if content != "" {
+			dir[11] = 0x20
+			binary.LittleEndian.PutUint32(dir[28:], uint32(len(content)))
+			copy(image[int(cluster)*sector:], content)
+		}
+		return dir[32:]
+	}
+	entry(image[2*sector:], "EFI        ", "EFI        ", 3, "")
+	dir := entry(image[3*sector:], "BOOT       ", "BOOT       ", 4, "")
+	entry(dir, "OC         ", "OC         ", 5, "")
+	entry(image[4*sector:], "BOOTx64.efi", "BOOTX64 EFI", 9, "boot")
+	dir = entry(image[5*sector:], "OpenCore.efi", "OPENCOREEFI", 10, "opencore")
+	dir = entry(dir, "config.plist", "CONFIG~1PLI", 11, strings.Replace(efiConfig, "<key>APFS</key>", "<key>Drivers</key><array/><key>APFS</key>", 1))
+	dir = entry(dir, "Drivers", "DRIVERS    ", 6, "")
+	entry(dir, "Kexts", "KEXTS      ", 7, "")
+	entry(image[6*sector:], "apfs.efi", "APFS    EFI", 12, "apfs")
+	entry(image[7*sector:], "HaoExec.kext", "HAOEXE~1KEX", 8, "")
+	entry(image[8*sector:], "Contents", "CONTENTS   ", 13, "")
+	entry(image[13*sector:], "Info.plist", "INFO~1  PLI", 14, "hao")
+	return image
+}
+
 func argAfter(args []string, flag string) string {
 	for i, arg := range args[:len(args)-1] {
 		if arg == flag {
@@ -593,6 +828,15 @@ func fakeRuntime(args []string) error {
 			data := qcowFixture()
 			if argAfter(args, "-O") == "raw" {
 				data = make([]byte, 512)
+				if argAfter(args, "-f") == "qcow2" {
+					wrapped, err := os.ReadFile(args[len(args)-2])
+					if err != nil {
+						return err
+					}
+					if len(wrapped) > len(data) {
+						data = wrapped[len(data):]
+					}
+				}
 			}
 			return fakeWrite(args[len(args)-1], data)
 		}
@@ -665,6 +909,12 @@ func fakeControl(args []string) error {
 				}
 				fmt.Printf("%s\n  directory  %s\n  state  %s\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (qcow2, SATA)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n", vm.Name, vm.Dir, vm.State, network)
 				return nil
+			}
+			if expected := os.Getenv("GOLDENGATE_FAKE_COMMAND_RUNTIME"); expected != "" {
+				meta, err := vm.LockMeta()
+				if err != nil || meta.RuntimeCommit != expected {
+					return fmt.Errorf("OpenCore runtime at command = %q, want %q: %v", meta.RuntimeCommit, expected, err)
+				}
 			}
 			if os.Getenv("GOLDENGATE_FAKE_OVERWRITE_OPENCORE") != "" {
 				if err := fakeWrite(filepath.Join(vm.Dir, "opencore.qcow2"), []byte("default OpenCore from reims-ctl")); err != nil {

@@ -232,9 +232,20 @@ test('form validation enforces VM name, Windows reserved names, donor conflict, 
   assert.equal(v.importDiskError, 'required');
   assert.equal(v.importBootError, 'required');
 
-  // Import mode: GPU inject requires efiDir
+  // Import mode: GPU inject is allowed with openCorePath (and companion OVMF) even without efiDir
   v = panel.validateForm({
     ...importBase,
+    diskPath: 'D:\\images\\disk.qcow2',
+    openCorePath: 'D:\\images\\OpenCore.img',
+    ovmfDir: 'D:\\images\\OVMF',
+    importInjectGPU: true,
+  });
+  assert.equal(v.canSubmit, true);
+
+  // Import mode: GPU inject blocked when prebuiltKextsReady is false
+  v = panel.validateForm({
+    ...importBase,
+    status: sampleStatus({ prebuiltKextsReady: false }),
     diskPath: 'D:\\images\\disk.qcow2',
     openCorePath: 'D:\\images\\OpenCore.img',
     ovmfDir: 'D:\\images\\OVMF',
@@ -1226,9 +1237,9 @@ test('repair-opencore opens only for stopped VMs, picks paths, submits exact arg
   assert.equal(ctrl.getState().repairOpenVMName, 'macos-27-stopped');
   assert.equal(statusCalls, 1);
 
-  // Clearing EFI dir automatically disables repairInjectGPU
+  // Clearing EFI dir preserves repairInjectGPU (works with openCorePath or blank for GPU sync)
   ctrl.setRepairField('repairEFIDir', '');
-  assert.equal(ctrl.getState().repairInjectGPU, false);
+  assert.equal(ctrl.getState().repairInjectGPU, true);
 
   // Success path closes repair panel, records repairedVMName, and auto-refreshes status
   failNextRepair = false;
@@ -1237,7 +1248,7 @@ test('repair-opencore opens only for stopped VMs, picks paths, submits exact arg
     name: 'macos-27-stopped',
     openCorePath: 'D:\\Boot\\opencore-apfs.img',
     efiDir: '',
-    injectReimsGPU: false,
+    injectReimsGPU: true,
   });
   assert.equal(ctrl.getState().repairError, '');
   assert.equal(ctrl.getState().repairedVMName, 'macos-27-stopped');
@@ -1312,4 +1323,352 @@ test('panel wording removes legacy authorized-donor text and drops duplicate H1 
   assert.equal(/<h1\b/i.test(html), false, 'index.html must omit duplicate H1 title already rendered by host');
   assert.equal(html.includes('class="gg-kpi-grid"'), true, 'index.html must use HostView-aligned 4-up KPI grid');
   assert.equal(html.includes('class="gg-card-head"'), false, 'index.html must use external section titles instead of boxed card headers');
+});
+
+function createMinimalDoc(ids) {
+  const byId = new Map();
+  function makeNode(tag, id) {
+    const attrs = new Map();
+    const classes = new Set();
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      id: id || '',
+      value: '',
+      checked: false,
+      disabled: false,
+      title: '',
+      placeholder: '',
+      parentElement: null,
+      children,
+      style: { setProperty() {} },
+      dataset: {},
+      classList: {
+        add(...cs) { for (const c of cs) classes.add(c); },
+        remove(...cs) { for (const c of cs) classes.delete(c); },
+        toggle(c, force) {
+          if (force === undefined) {
+            if (classes.has(c)) classes.delete(c);
+            else classes.add(c);
+          } else if (force) {
+            classes.add(c);
+          } else {
+            classes.delete(c);
+          }
+        },
+        contains(c) { return classes.has(c); },
+      },
+      set className(val) {
+        classes.clear();
+        for (const c of String(val || '').split(/\s+/).filter(Boolean)) classes.add(c);
+      },
+      get className() {
+        return Array.from(classes).join(' ');
+      },
+      _text: '',
+      get textContent() { return this._text; },
+      set textContent(v) {
+        this._text = String(v ?? '');
+        if (this._text === '') children.length = 0;
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      addEventListener() {},
+      appendChild(child) {
+        child.parentElement = node;
+        children.push(child);
+        return child;
+      },
+      querySelector(sel) {
+        const all = this.querySelectorAll(sel);
+        return all.length > 0 ? all[0] : null;
+      },
+      querySelectorAll(sel) {
+        const m = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(sel);
+        const out = [];
+        function walk(n) {
+          for (const ch of n.children) {
+            if (m) {
+              const attrName = m[1];
+              const attrVal = m[2];
+              if (ch.hasAttribute(attrName) && (attrVal === undefined || ch.getAttribute(attrName) === attrVal)) {
+                out.push(ch);
+              }
+            }
+            walk(ch);
+          }
+        }
+        walk(this);
+        return out;
+      },
+    };
+    return node;
+  }
+  for (const id of ids) {
+    byId.set(id, makeNode('div', id));
+  }
+  return {
+    documentElement: makeNode('html'),
+    getElementById(id) { return byId.get(id) || null; },
+    createElement(tag) { return makeNode(tag); },
+    querySelectorAll() { return []; },
+  };
+}
+
+test('gpuSyncNeeded badge and 1-click syncGPUDriver invoke repair-opencore with empty paths + injectReimsGPU:true and refresh status', async () => {
+  const repairCalls = [];
+  let statusCalls = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return sampleStatus({
+          runtimeCommit: '6a1f03f',
+          prebuiltKextsReady: true,
+          lockedVMs: [
+            {
+              name: 'macos-27-stale',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-27-stale',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+              backupReady: true,
+              opencoreTampered: false,
+              reimsKextsInjected: true,
+              runtimeCommit: statusCalls === 1 ? '3731afd' : '6a1f03f',
+              gpuSyncNeeded: statusCalls === 1,
+            },
+          ],
+        });
+      }
+      if (command === 'repair-opencore') {
+        repairCalls.push(args);
+        return {
+          ok: true,
+          name: args.name,
+          openCorePath: 'D:\\Reims\\data\\vms\\macos-27-stale\\opencore.qcow2',
+          backupReady: true,
+          sha256: 'abc123',
+          reimsKextsInjected: true,
+          runtimeCommit: '6a1f03f',
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'locked-vms-card',
+    'locked-vms-list',
+    'locked-vm-feedback-wrap',
+    'locked-vm-feedback',
+    'locked-vm-feedback-text',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const list = doc.getElementById('locked-vms-list');
+  const badge = list.querySelector('[data-vm-gpusync-badge="macos-27-stale"]');
+  assert.ok(badge, 'gpuSyncNeeded badge should render when vm.gpuSyncNeeded && prebuiltKextsReady');
+  assert.equal(badge.textContent, 'GPU 驱动需同步');
+  assert.ok(badge.title.length > 0, 'gpuSyncNeeded badge should have explanatory tooltip');
+
+  const syncBtn = list.querySelector('[data-sync-gpu="macos-27-stale"]');
+  assert.ok(syncBtn, '1-click Sync GPU Driver button should render');
+  assert.equal(syncBtn.textContent, '同步 GPU 驱动');
+  assert.equal(syncBtn.disabled, false);
+
+  // Opening repair drawer disables both launch and 1-click sync button
+  ctrl.openRepair('macos-27-stale');
+  assert.equal(list.querySelector('[data-launch-vm="macos-27-stale"]').disabled, true);
+  assert.equal(list.querySelector('[data-sync-gpu="macos-27-stale"]').disabled, true);
+  // Repair panel checkbox is enabled even with blank OpenCore & EFI paths
+  const repairCheck = list.querySelector('[data-repair-inject-gpu]');
+  assert.ok(repairCheck);
+  assert.equal(repairCheck.disabled, false);
+  ctrl.closeRepair();
+
+  // Execute 1-click syncGPUDriver
+  await ctrl.syncGPUDriver('macos-27-stale');
+  assert.equal(repairCalls.length, 1);
+  assert.deepEqual(repairCalls[0], {
+    name: 'macos-27-stale',
+    openCorePath: '',
+    efiDir: '',
+    injectReimsGPU: true,
+  });
+  assert.equal(statusCalls, 2);
+  assert.equal(ctrl.getState().syncedGPUVMName, 'macos-27-stale');
+  assert.equal(ctrl.getState().syncedGPUCommit, '6a1f03f');
+  assert.equal(ctrl.getState().status.lockedVMs[0].gpuSyncNeeded, false);
+
+  // Badge and sync button disappear after refresh; green feedback notice shown
+  assert.equal(list.querySelector('[data-vm-gpusync-badge="macos-27-stale"]'), null);
+  assert.equal(list.querySelector('[data-sync-gpu="macos-27-stale"]'), null);
+  assert.equal(
+    doc.getElementById('locked-vm-feedback-text').textContent,
+    '已将虚拟机 macos-27-stale 的 Reims GPU 驱动同步至当前运行时 6a1f03f。',
+  );
+  assert.equal(
+    panel.translate('en-US', 'syncGPUSucceeded', { name: 'macos-27-stale', commit: '6a1f03f' }),
+    'Synced Reims GPU kexts for VM macos-27-stale to active runtime 6a1f03f.',
+  );
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('launch-vm with gpuSynced:true updates VM state and renders bilingual feedback (including restored + gpuSynced)', async () => {
+  let nextResp = { ok: true, started: true, restored: false, gpuSynced: true, name: 'macos-27-gpu', error: '' };
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          runtimeCommit: '6a1f03f',
+          lockedVMs: [
+            {
+              name: 'macos-27-gpu',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-27-gpu',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+              backupReady: true,
+              opencoreTampered: false,
+              reimsKextsInjected: false,
+              runtimeCommit: '',
+              gpuSyncNeeded: true,
+            },
+            {
+              name: 'macos-27-both',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-27-both',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+              backupReady: true,
+              opencoreTampered: true,
+              reimsKextsInjected: false,
+              runtimeCommit: '',
+              gpuSyncNeeded: true,
+            },
+          ],
+        });
+      }
+      if (command === 'launch-vm') {
+        return nextResp;
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'locked-vms-card',
+    'locked-vms-list',
+    'locked-vm-feedback-wrap',
+    'locked-vm-feedback',
+    'locked-vm-feedback-text',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  await ctrl.launchVM('macos-27-gpu');
+  assert.equal(ctrl.getState().launchedVMName, 'macos-27-gpu');
+  assert.equal(ctrl.getState().launchedVMGPUSynced, true);
+  assert.equal(ctrl.getState().launchedVMRestored, false);
+  assert.equal(ctrl.getState().status.lockedVMs[0].gpuSyncNeeded, false);
+  assert.equal(ctrl.getState().status.lockedVMs[0].reimsKextsInjected, true);
+  assert.equal(ctrl.getState().status.lockedVMs[0].runtimeCommit, '6a1f03f');
+  assert.ok(
+    doc.getElementById('locked-vm-feedback-text').textContent.includes('Reims GPU kexts'),
+    'en-US launch feedback should mention GPU kexts sync',
+  );
+
+  nextResp = { ok: true, started: true, restored: true, gpuSynced: true, name: 'macos-27-both', error: '' };
+  await ctrl.launchVM('macos-27-both');
+  assert.equal(ctrl.getState().launchedVMRestored, true);
+  assert.equal(ctrl.getState().launchedVMGPUSynced, true);
+  assert.equal(ctrl.getState().status.lockedVMs[1].opencoreTampered, false);
+  assert.equal(ctrl.getState().status.lockedVMs[1].gpuSyncNeeded, false);
+  assert.ok(
+    doc.getElementById('locked-vm-feedback-text').textContent.includes('restored locked OpenCore'),
+    'combined feedback should mention restored OpenCore',
+  );
+  assert.ok(
+    doc.getElementById('locked-vm-feedback-text').textContent.includes('synced Reims GPU kexts'),
+    'combined feedback should mention synced GPU kexts',
+  );
+
+  // Also verify zh-CN translations
+  assert.ok(panel.translate('zh-CN', 'launchGPUSyncedSucceeded', { name: 'vm1' }).includes('Reims GPU 驱动'));
+  assert.ok(panel.translate('zh-CN', 'launchRestoredAndGPUSyncedSucceeded', { name: 'vm1' }).includes('恢复锁定 OpenCore'));
+  assert.ok(panel.translate('zh-CN', 'launchRestoredAndGPUSyncedSucceeded', { name: 'vm1' }).includes('Reims GPU 驱动'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('import mode allows injectReimsGPU:true with openCorePath only (no efiDir)', async () => {
+  let importArgs = null;
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'import') {
+        importArgs = args;
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            message: 'Importing',
+            cancelable: true,
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    pollIntervalMs: 0,
+    generateOperationId: () => 'op-import-oc-gpu',
+  });
+  await ctrl.init();
+
+  ctrl.setMode('import');
+  ctrl.getState().name = 'imported-oc-gpu';
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('openCorePath', 'D:\\Boot\\OpenCore.img');
+  ctrl.setPath('ovmfDir', 'D:\\Boot\\OVMF');
+  ctrl.getState().importInjectGPU = true;
+
+  // Clearing efiDir (already empty) keeps importInjectGPU enabled when openCorePath is set
+  ctrl.setPath('efiDir', '');
+  assert.equal(ctrl.getState().importInjectGPU, true);
+  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, true);
+
+  await ctrl.submit();
+  assert.equal(importArgs.openCorePath, 'D:\\Boot\\OpenCore.img');
+  assert.equal(importArgs.efiDir, '');
+  assert.equal(importArgs.injectReimsGPU, true);
+
+  // Clearing openCorePath when efiDir is also empty resets importInjectGPU
+  ctrl.clearOperation();
+  ctrl.setPath('openCorePath', '');
+  assert.equal(ctrl.getState().importInjectGPU, false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
 });

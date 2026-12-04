@@ -29,6 +29,7 @@ type CustomOpenCoreMeta struct {
 	Build          string `json:"build,omitempty"`
 	CreatedAt      string `json:"created_at,omitempty"`
 	Injected       bool   `json:"reims_kexts_injected"`
+	RuntimeCommit  string `json:"runtime_commit,omitempty"`
 	Donor          string `json:"donor_vm,omitempty"`
 	IPSW           string `json:"source_ipsw,omitempty"`
 	OpenCoreSHA256 string `json:"opencore_sha256,omitempty"`
@@ -144,11 +145,15 @@ func (meta *CustomOpenCoreMeta) stageOpenCoreBackup(ctx context.Context, source,
 			"opencore_sha256":      json.RawMessage(strconv.Quote(meta.OpenCoreSHA256)),
 			"backup_file":          json.RawMessage(strconv.Quote(meta.BackupFile)),
 			"reims_kexts_injected": json.RawMessage(strconv.FormatBool(meta.Injected)),
+			"runtime_commit":       json.RawMessage(strconv.Quote(meta.RuntimeCommit)),
 		}
 		for key := range meta.record {
 			if _, replaced := updates[strings.ToLower(key)]; replaced {
 				delete(meta.record, key)
 			}
+		}
+		if meta.RuntimeCommit == "" {
+			delete(updates, "runtime_commit")
 		}
 		for key, value := range updates {
 			meta.record[key] = value

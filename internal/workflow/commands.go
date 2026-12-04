@@ -68,13 +68,16 @@ type donor struct {
 }
 
 type lockedVM struct {
-	Name             string `json:"name"`
-	State            string `json:"state"`
-	Dir              string `json:"dir"`
-	Build            string `json:"build"`
-	Kind             string `json:"kind"`
-	BackupReady      bool   `json:"backupReady"`
-	OpenCoreTampered bool   `json:"opencoreTampered"`
+	Name               string `json:"name"`
+	State              string `json:"state"`
+	Dir                string `json:"dir"`
+	Build              string `json:"build"`
+	Kind               string `json:"kind"`
+	BackupReady        bool   `json:"backupReady"`
+	OpenCoreTampered   bool   `json:"opencoreTampered"`
+	ReimsKextsInjected bool   `json:"reimsKextsInjected"`
+	RuntimeCommit      string `json:"runtimeCommit"`
+	GPUSyncNeeded      bool   `json:"gpuSyncNeeded"`
 }
 
 type statusResult struct {
@@ -155,7 +158,7 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err := args.hardwareArgs.validate(); err != nil {
 			return nil, err
 		}
-		if args.DiskPath == "" || args.EFIDir == "" && (args.OpenCorePath == "" || bool(args.InjectReimsGPU)) {
+		if args.DiskPath == "" || args.EFIDir == "" && args.OpenCorePath == "" {
 			return nil, errors.New("provide a disk and an OpenCore image or the EFI directory")
 		}
 		for _, path := range []*string{&args.DiskPath, &args.OpenCorePath, &args.EFIDir, &args.OVMFDir, &args.TargetDir, &args.IPSWPath} {
@@ -204,17 +207,18 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		restored, err := rt.StartLockedOpenCore(ctx, args.Name)
+		restored, gpuSynced, err := rt.StartLockedOpenCore(ctx, args.Name)
 		if err != nil {
 			return nil, err
 		}
 		return struct {
-			OK       bool   `json:"ok"`
-			Started  bool   `json:"started"`
-			Name     string `json:"name"`
-			Error    string `json:"error"`
-			Restored bool   `json:"restored"`
-		}{OK: true, Started: true, Name: args.Name, Restored: restored}, nil
+			OK        bool   `json:"ok"`
+			Started   bool   `json:"started"`
+			Name      string `json:"name"`
+			Error     string `json:"error"`
+			Restored  bool   `json:"restored"`
+			GPUSynced bool   `json:"gpuSynced"`
+		}{OK: true, Started: true, Name: args.Name, Restored: restored, GPUSynced: gpuSynced}, nil
 	case "repair-opencore":
 		var args struct {
 			Name           string  `json:"name"`
@@ -320,6 +324,8 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 			result.LockedVMs = append(result.LockedVMs, lockedVM{
 				Name: vm.Name, State: vm.State, Dir: vm.Dir, Build: meta.Build, Kind: meta.Kind,
 				BackupReady: backupReady, OpenCoreTampered: tampered,
+				ReimsKextsInjected: meta.Injected, RuntimeCommit: meta.RuntimeCommit,
+				GPUSyncNeeded: result.PrebuiltKextsReady && (!meta.Injected || meta.RuntimeCommit == "" || meta.RuntimeCommit != result.RuntimeCommit),
 			})
 			continue
 		}
