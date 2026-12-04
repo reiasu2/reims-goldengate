@@ -14,6 +14,15 @@
   const SSH_USER_RE = /^[A-Za-z0-9._-]+$/;
   const STEP_ORDER = ['download', 'prepare', 'assemble', 'upload', 'complete'];
 
+  const FILE_FILTERS = {
+    ipsw: 'IPSW (*.ipsw)|*.ipsw|All Files (*.*)|*.*',
+    kdk: 'KDK Disk Image (*.dmg)|*.dmg|All Files (*.*)|*.*',
+    manifest: 'JSON (*.json)|*.json|All Files (*.*)|*.*',
+    sig: 'Signature (*.sig)|*.sig|All Files (*.*)|*.*',
+    disk: 'Disk Images (*.qcow2;*.img;*.vmdk;*.raw)|*.qcow2;*.img;*.vmdk;*.raw|All Files (*.*)|*.*',
+    openCore: 'OpenCore Images (*.qcow2;*.img;*.raw)|*.qcow2;*.img;*.raw|All Files (*.*)|*.*',
+  };
+
   const MESSAGES = {
     'zh-CN': {
       title: 'Golden Gate (macOS 27)',
@@ -23,9 +32,10 @@
       retry: '重试',
       clear: '清除',
       useDefault: '恢复默认',
-      chooseFile: '选择文件',
-      chooseFolder: '选择目录',
+      browse: '浏览',
       notSelected: '未选择',
+      pathPlaceholderFile: '输入本地文件路径或点击“浏览”',
+      pathPlaceholderDir: '输入本地目录路径或点击“浏览”',
       riskTitle: '实验性 macOS 27 支持',
       riskBody: 'Golden Gate 为实验性插件流程（目标 {version} / {build}）。构建阶段会启动已授权的停机供体 VM 完成镜像装配，请确保工作目录具备充足磁盘空间。',
       statusLoading: '正在检测 Golden Gate 运行时环境…',
@@ -44,6 +54,15 @@
       statusDonorsNone: '无可用供体',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
+      lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
+      lockedVMsHint: '在主仓支持锁定保护前，请通过此处安全启动，可防止自定义 OpenCore 引导镜像被覆盖。',
+      launchSafely: '锁定启动',
+      launching: '正在启动…',
+      vmStateRunning: '运行中',
+      vmStateStopped: '已停机',
+      vmBuildTag: '构建 {build}',
+      launchSucceeded: '虚拟机 {name} 已通过锁定模式安全启动。',
+      launchFailed: '启动虚拟机 {name} 失败：{err}',
       tabBuild: '从供体构建',
       tabImport: '导入已有磁盘',
       sectionBasics: '基本信息与目标目录',
@@ -56,10 +75,10 @@
       fieldTargetDirDefault: '默认保存在 Reims 虚拟机目录中',
       sectionBuildInputs: '供体与系统镜像',
       donorEmptyTitle: '未找到已授权的停机供体虚拟机',
-      donorEmptyDesc: '请在已有 macOS 供体 VM 的插件设置中开启供体授权（allow_ai_access）并保持该 VM 处于停机状态，或直接切换到“导入已有磁盘”模式。',
+      donorEmptyDesc: '请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。',
       switchToImport: '切换导入磁盘',
       fieldDonor: '供体虚拟机',
-      fieldDonorDesc: '用于离线装配 macOS 27 系统盘的已授权停机供体（推荐供体版本 {donorBuild}）。',
+      fieldDonorDesc: '用于离线装配 macOS 27 系统盘的停机供体（推荐供体版本 {donorBuild}）。',
       fieldSSHUser: 'SSH 用户名（可选覆盖）',
       fieldSSHUserDescDefault: '留空将使用供体已保存的默认 SSH 用户名。',
       fieldSSHUserDescSaved: '留空将使用供体已保存用户名：{user}',
@@ -119,11 +138,12 @@
       fieldInjectGPUNoKexts: '未检测到预构建 GPU 驱动包，当前不可启用。',
       fieldInjectGPUNeedsEFI: '导入模式下仅在选择 EFI 目录后支持注入 GPU 驱动。',
       fieldStartAfter: '注册完成后立即启动',
-      fieldStartAfterDesc: '默认关闭，建议先确认配置后再手动启动。',
+      fieldStartAfterDesc: '默认关闭，建议先确认配置后再通过“锁定启动”手动启动。',
       submitBuild: '开始构建 macOS 27',
       submitImport: '导入 macOS 27 虚拟机',
       runningBuild: '正在构建 {name}…',
       runningImport: '正在导入 {name}…',
+      keepOpenHint: '构建期间请保持本页面打开，避免宿主回收后台进程。',
       cancelTask: '取消',
       cancelingTask: '正在取消…',
       stepDownload: '下载',
@@ -167,11 +187,12 @@
       retry: 'Retry',
       clear: 'Clear',
       useDefault: 'Use Default',
-      chooseFile: 'Choose File',
-      chooseFolder: 'Choose Folder',
+      browse: 'Browse',
       notSelected: 'Not selected',
+      pathPlaceholderFile: 'Enter a local file path or click Browse',
+      pathPlaceholderDir: 'Enter a local folder path or click Browse',
       riskTitle: 'Experimental macOS 27 Support',
-      riskBody: 'Golden Gate is an experimental plugin workflow (target {version} / {build}). Building boots an authorized stopped donor VM to assemble the target disk. Ensure sufficient free disk space.',
+      riskBody: 'Golden Gate is an experimental plugin workflow (target {version} / {build}). Building boots a stopped donor VM to assemble the target disk. Ensure sufficient free disk space.',
       statusLoading: 'Checking Golden Gate runtime environment…',
       statusLoadFailed: 'Failed to load Golden Gate status',
       unavailableTitle: 'Current runtime does not support Golden Gate',
@@ -183,11 +204,20 @@
       statusKexts: 'Reims GPU Kexts',
       statusKextsReady: 'Ready',
       statusKextsMissing: 'Unavailable',
-      statusDonors: 'Authorized Stopped Donors',
+      statusDonors: 'Stopped Donor VMs',
       statusDonorsCount: '{n} available',
       statusDonorsNone: 'None available',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
+      lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',
+      lockedVMsHint: 'Launch from here until the main app supports lock protection, so your custom OpenCore image is not overwritten.',
+      launchSafely: 'Launch Safely',
+      launching: 'Starting…',
+      vmStateRunning: 'Running',
+      vmStateStopped: 'Stopped',
+      vmBuildTag: 'Build {build}',
+      launchSucceeded: 'VM {name} launched safely with locked OpenCore.',
+      launchFailed: 'Failed to launch VM {name}: {err}',
       tabBuild: 'Build from Donor',
       tabImport: 'Import Existing Disk',
       sectionBasics: 'Basics & Target Directory',
@@ -199,11 +229,11 @@
       fieldTargetDir: 'Target Directory',
       fieldTargetDirDefault: 'Uses default Reims VM directory',
       sectionBuildInputs: 'Donor & System Image',
-      donorEmptyTitle: 'No authorized stopped donor VM found',
-      donorEmptyDesc: 'Enable donor authorization (allow_ai_access) in an existing macOS VM’s plugin settings and keep it powered off, or switch directly to “Import Existing Disk”.',
+      donorEmptyTitle: 'No stopped donor VM found',
+      donorEmptyDesc: 'Keep an existing macOS donor VM powered off to build from it, or switch directly to “Import Existing Disk”.',
       switchToImport: 'Switch to Import',
       fieldDonor: 'Donor VM',
-      fieldDonorDesc: 'Authorized stopped donor VM used to assemble macOS 27 (recommended donor {donorBuild}).',
+      fieldDonorDesc: 'Stopped donor VM used to assemble macOS 27 (recommended donor {donorBuild}).',
       fieldSSHUser: 'SSH User (Optional Override)',
       fieldSSHUserDescDefault: 'Leave blank to use the donor VM’s saved SSH username.',
       fieldSSHUserDescSaved: 'Leave blank to use saved donor username: {user}',
@@ -263,11 +293,12 @@
       fieldInjectGPUNoKexts: 'Prebuilt GPU kexts are not ready in this runtime.',
       fieldInjectGPUNeedsEFI: 'GPU kext injection in import mode requires selecting an EFI directory.',
       fieldStartAfter: 'Start VM Immediately After Registration',
-      fieldStartAfterDesc: 'Off by default so you can review settings before booting.',
+      fieldStartAfterDesc: 'Off by default so you can review settings and launch safely afterwards.',
       submitBuild: 'Build macOS 27 VM',
       submitImport: 'Import macOS 27 VM',
       runningBuild: 'Building {name}…',
       runningImport: 'Importing {name}…',
+      keepOpenHint: 'Keep this panel open during the build so the host keeps the plugin active.',
       cancelTask: 'Cancel',
       cancelingTask: 'Canceling…',
       stepDownload: 'Download',
@@ -304,6 +335,10 @@
       pickOVMFTitle: 'Choose Companion OVMF Directory',
     },
   };
+
+  function trimPath(value) {
+    return String(value || '').trim();
+  }
 
   function normalizeLocale(raw) {
     if (typeof raw === 'string' && raw.toLowerCase().startsWith('zh')) {
@@ -399,8 +434,8 @@
 
     const nameError = validateVMName(state.name, { mode: state.mode, donorName: state.donorName });
     const sshUserError = validateSSHUser(state.sshUser, state.mode);
-    const hasManifest = Boolean(state.releaseManifestFile && state.releaseManifestFile.id);
-    const hasSig = Boolean(state.releaseSigFile && state.releaseSigFile.id);
+    const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+    const hasSig = Boolean(trimPath(state.releaseSigPath));
     const releaseSigError = (state.mode === 'build' && hasManifest && !state.allowUnsignedRelease && !hasSig)
       ? 'required'
       : '';
@@ -409,10 +444,11 @@
       ? 'tooSmall'
       : '';
 
-    const hasImportDisk = Boolean(state.importDiskFile && state.importDiskFile.id);
-    const hasOpenCore = Boolean(state.openCoreFile && state.openCoreFile.id);
-    const hasEfiDir = Boolean(state.efiDir && state.efiDir.id);
-    const hasOvmfDir = Boolean(state.ovmfDir && state.ovmfDir.id);
+    const hasIpsw = Boolean(trimPath(state.ipswPath));
+    const hasImportDisk = Boolean(trimPath(state.diskPath));
+    const hasOpenCore = Boolean(trimPath(state.openCorePath));
+    const hasEfiDir = Boolean(trimPath(state.efiDir));
+    const hasOvmfDir = Boolean(trimPath(state.ovmfDir));
     const hasImportBoot = hasOpenCore || hasEfiDir;
     const willRebuildFromEFI = hasEfiDir && Boolean(state.importInjectGPU) && kextsReady;
     const ovmfRequired = state.mode === 'import' && hasOpenCore && !willRebuildFromEFI;
@@ -428,7 +464,7 @@
         canSubmit = Boolean(state.donorName) && !sshUserError && !releaseSigError && !diskSizeError && ipswOk && gpuInjectOk;
       } else {
         const gpuInjectOk = !state.importInjectGPU || (hasEfiDir && kextsReady);
-        const importIpswOk = !state.ipswFile || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
+        const importIpswOk = !hasIpsw || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
         canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk && importIpswOk;
       }
     }
@@ -458,8 +494,9 @@
     const memGB = Math.max(4, Math.round(Number(state.memGB) || 8));
     const shared = {
       operationId,
+      dataRoot: '',
       name: trimmedName,
-      targetDirId: state.targetDir ? state.targetDir.id : '',
+      targetDir: trimPath(state.targetDir),
       cpus,
       memory: `${memGB}G`,
       resolution: state.resolution || '1920x1080',
@@ -468,32 +505,30 @@
     };
 
     if (state.mode === 'build') {
-      const donors = Array.isArray(status.donors) ? status.donors : [];
-      const donor = donors.find((d) => d.name === state.donorName);
-      const hasManifest = Boolean(state.releaseManifestFile && state.releaseManifestFile.id);
+      const hasManifest = Boolean(trimPath(state.releaseManifestPath));
       return Object.assign(shared, {
-        donorRef: donor && donor.ref ? donor.ref : { driver_id: 'macos', name: state.donorName || '' },
         donorName: state.donorName || '',
         sshUser: String(state.sshUser || '').trim(),
         downloadIPSW: Boolean(state.downloadIPSW),
-        ipswId: state.downloadIPSW ? '' : (state.ipswFile ? state.ipswFile.id : ''),
-        kdkId: state.kdkFile ? state.kdkFile.id : '',
-        releaseManifestId: hasManifest ? state.releaseManifestFile.id : '',
-        releaseSigId: (hasManifest && !state.allowUnsignedRelease && state.releaseSigFile) ? state.releaseSigFile.id : '',
+        ipswPath: state.downloadIPSW ? '' : trimPath(state.ipswPath),
+        kdkPath: trimPath(state.kdkPath),
+        releaseManifestPath: hasManifest ? trimPath(state.releaseManifestPath) : '',
+        releaseSigPath: (hasManifest && !state.allowUnsignedRelease) ? trimPath(state.releaseSigPath) : '',
         allowUnsignedRelease: Boolean(hasManifest && state.allowUnsignedRelease),
         diskSizeGiB: Math.round(Number(state.diskSizeGiB) || 128),
-        workDirId: state.workDir ? state.workDir.id : '',
+        workDir: trimPath(state.workDir),
         injectReimsGPU: Boolean(state.buildInjectGPU && kextsReady),
       });
     }
 
+    const efiDir = trimPath(state.efiDir);
     return Object.assign(shared, {
-      diskId: state.importDiskFile ? state.importDiskFile.id : '',
-      openCoreId: state.openCoreFile ? state.openCoreFile.id : '',
-      efiDirId: state.efiDir ? state.efiDir.id : '',
-      ovmfDirId: state.ovmfDir ? state.ovmfDir.id : '',
-      ipswId: state.ipswFile ? state.ipswFile.id : '',
-      injectReimsGPU: Boolean(state.importInjectGPU && state.efiDir && state.efiDir.id && kextsReady),
+      diskPath: trimPath(state.diskPath),
+      openCorePath: trimPath(state.openCorePath),
+      efiDir,
+      ovmfDir: trimPath(state.ovmfDir),
+      ipswPath: trimPath(state.ipswPath),
+      injectReimsGPU: Boolean(state.importInjectGPU && efiDir && kextsReady),
     });
   }
 
@@ -615,7 +650,7 @@
   function createPanelController(options) {
     const bridge = options.bridge;
     const doc = options.doc || null;
-    const pollIntervalMs = typeof options.pollIntervalMs === 'number' ? options.pollIntervalMs : 1500;
+    const pollIntervalMs = typeof options.pollIntervalMs === 'number' ? options.pollIntervalMs : 2500;
     const idGenerator = options.generateOperationId || generateOperationId;
     const listeners = new Set();
 
@@ -630,7 +665,7 @@
       statusError: '',
       mode: 'build',
       name: 'macos-goldengate',
-      targetDir: null,
+      targetDir: '',
       cpus: 4,
       memGB: 8,
       resolution: '1920x1080',
@@ -642,23 +677,23 @@
       donorName: '',
       sshUser: '',
       downloadIPSW: false,
-      ipswFile: null,
+      ipswPath: '',
       ipswInspecting: false,
       ipswInfo: null,
       ipswError: '',
-      kdkFile: null,
-      releaseManifestFile: null,
-      releaseSigFile: null,
+      kdkPath: '',
+      releaseManifestPath: '',
+      releaseSigPath: '',
       allowUnsignedRelease: false,
       diskSizeGiB: 128,
-      workDir: null,
+      workDir: '',
       buildInjectGPU: true,
 
       // Import mode
-      importDiskFile: null,
-      openCoreFile: null,
-      ovmfDir: null,
-      efiDir: null,
+      diskPath: '',
+      openCorePath: '',
+      ovmfDir: '',
+      efiDir: '',
       importInjectGPU: false,
       importTouched: false,
 
@@ -668,6 +703,12 @@
       startingVM: false,
       startedVM: false,
       startRetryError: '',
+
+      // Locked VM launch feedback
+      launchingVMName: '',
+      launchedVMName: '',
+      launchError: '',
+      launchErrorVMName: '',
     };
 
     let ipswReqSeq = 0;
@@ -710,7 +751,7 @@
       }, pollIntervalMs);
     }
 
-    function applyActiveOperation(op) {
+    function applyActiveOperation(op, extra) {
       if (!op || typeof op !== 'object') return;
       const prev = state.operation;
       const nextOpId = op.operationId || (prev ? prev.operationId : '');
@@ -727,9 +768,12 @@
       const nextStep = (typeof op.step === 'string' && STEP_ORDER.includes(op.step))
         ? op.step
         : (prev && STEP_ORDER.includes(prev.step) ? prev.step : 'download');
+      const autoStarted = (extra && extra.autoStarted !== undefined)
+        ? Boolean(extra.autoStarted)
+        : (prev ? Boolean(prev.autoStarted) : false);
+
       state.operation = {
         operationId: nextOpId,
-        taskId: op.taskId || (prev ? prev.taskId : ''),
         mode: op.mode === 'import' ? 'import' : (op.mode === 'build' ? 'build' : state.mode),
         vmName: op.vmName || (prev ? prev.vmName : state.name),
         status: nextStatus,
@@ -740,6 +784,7 @@
         error: op.error || '',
         errorDetail: op.errorDetail || '',
         result: op.result || null,
+        autoStarted,
       };
       if (state.operation.mode === 'build' || state.operation.mode === 'import') {
         state.mode = state.operation.mode;
@@ -749,6 +794,9 @@
       } else {
         stopPolling();
         state.canceling = false;
+        if (state.operation.status === 'done' && state.operation.autoStarted && state.operation.result && !state.operation.result.startError) {
+          state.startedVM = true;
+        }
       }
     }
 
@@ -866,26 +914,6 @@
         }
       }));
 
-      unsubs.push(bridge.on('task.updated', (task) => {
-        if (!task || !state.operation || state.operation.status !== 'running') return;
-        const op = state.operation;
-        if (!op.taskId || typeof task.id !== 'string' || task.id !== op.taskId) return;
-        const desc = (typeof task.step === 'string' && task.step)
-          ? task.step
-          : (typeof task.message === 'string' ? task.message : '');
-        if (desc) op.message = desc;
-        const pct = task.percent !== undefined ? task.percent : task.progress;
-        if (Number.isFinite(Number(pct))) {
-          op.progress = Math.max(0, Math.min(100, Math.round(Number(pct))));
-        }
-        if (typeof task.cancelable === 'boolean') op.cancelable = task.cancelable;
-        const taskStatus = normalizeOperationStatus(task.status);
-        if (isTerminalOperationStatus(taskStatus)) {
-          void pollOperationStatus({ force: true });
-        }
-        notify();
-      }));
-
       try {
         const hello = await bridge.call('hello', {});
         if (!destroyed && hello) {
@@ -907,7 +935,7 @@
 
       try {
         await bridge.call('events.subscribe', {
-          events: ['task.updated', 'view.visibilityChanged'],
+          events: ['view.visibilityChanged'],
         });
       } catch {
         // Non-fatal: polling still keeps progress synced.
@@ -936,52 +964,68 @@
       state.ipswError = '';
     }
 
-    async function pickFile(field, titleKey, pattern) {
-      if (state.operation && state.operation.status === 'running') return null;
-      const picked = await bridge.call('file.pick', { title: t(titleKey), pattern });
-      if (destroyed || !picked || picked.canceled || !picked.id) return null;
-      if (field === 'ipswFile') {
-        state.ipswFile = picked;
-        invalidateIpswInspection();
-      } else if (field === 'kdkFile') {
-        state.kdkFile = picked;
-      } else if (field === 'releaseManifestFile') {
-        state.releaseManifestFile = picked;
-      } else if (field === 'releaseSigFile') {
-        state.releaseSigFile = picked;
-      } else if (field === 'importDiskFile') {
-        state.importTouched = true;
-        state.importDiskFile = picked;
-      } else if (field === 'openCoreFile') {
-        state.importTouched = true;
-        state.openCoreFile = picked;
-      }
-      notify();
-      return picked;
-    }
-
-    async function pickDirectory(field, titleKey, purpose) {
-      if (state.operation && state.operation.status === 'running') return null;
-      const picked = await bridge.call('file.pickDirectory', { title: t(titleKey), purpose });
-      if (destroyed || !picked || picked.canceled || !picked.id) return null;
+    function setPath(field, value) {
+      const next = String(value ?? '');
       if (field === 'targetDir') {
-        state.targetDir = picked;
+        state.targetDir = next;
+      } else if (field === 'ipswPath') {
+        state.ipswPath = next;
+        invalidateIpswInspection();
+      } else if (field === 'kdkPath') {
+        state.kdkPath = next;
+      } else if (field === 'releaseManifestPath') {
+        state.releaseManifestPath = next;
+        if (!trimPath(next)) {
+          state.releaseSigPath = '';
+          state.allowUnsignedRelease = false;
+        }
+      } else if (field === 'releaseSigPath') {
+        state.releaseSigPath = next;
       } else if (field === 'workDir') {
-        state.workDir = picked;
-      } else if (field === 'efiDir') {
+        state.workDir = next;
+      } else if (field === 'diskPath') {
         state.importTouched = true;
-        state.efiDir = picked;
+        state.diskPath = next;
+      } else if (field === 'openCorePath') {
+        state.importTouched = true;
+        state.openCorePath = next;
       } else if (field === 'ovmfDir') {
         state.importTouched = true;
-        state.ovmfDir = picked;
+        state.ovmfDir = next;
+      } else if (field === 'efiDir') {
+        state.importTouched = true;
+        state.efiDir = next;
+        if (!trimPath(next)) {
+          state.importInjectGPU = false;
+        }
       }
       notify();
+    }
+
+    async function pickPath(field, kind, titleKey, filter) {
+      if (state.operation && state.operation.status === 'running') return null;
+      const args = {
+        kind: kind === 'dir' ? 'dir' : 'file',
+        title: t(titleKey),
+        initialPath: trimPath(state[field]),
+      };
+      if (args.kind === 'file' && filter) {
+        args.filter = filter;
+      }
+      const picked = await bridge.call('command.invoke', {
+        command: 'pick-path',
+        args,
+      });
+      if (destroyed || !picked || picked.canceled || !trimPath(picked.path)) {
+        return null;
+      }
+      setPath(field, picked.path);
       return picked;
     }
 
     async function inspectIPSW() {
-      if (!state.ipswFile || !state.ipswFile.id) return null;
-      const targetId = state.ipswFile.id;
+      const targetPath = trimPath(state.ipswPath);
+      if (!targetPath) return null;
       const seq = ++ipswReqSeq;
       state.ipswInspecting = true;
       state.ipswInfo = null;
@@ -990,7 +1034,7 @@
       try {
         const info = await bridge.call('command.invoke', {
           command: 'inspect-ipsw',
-          args: { ipswId: targetId },
+          args: { ipswPath: targetPath },
         });
         if (destroyed || ipswReqSeq !== seq) return null;
         state.ipswInfo = info;
@@ -1019,17 +1063,18 @@
 
       const frozenMode = state.mode;
       const frozenName = String(state.name || '').trim();
+      const frozenStart = Boolean(state.startAfter);
       const operationId = idGenerator();
       const args = buildInvokeArgs(state, operationId);
 
       opPollSeq += 1;
+      stopPolling();
       state.canceling = false;
       state.startingVM = false;
       state.startedVM = false;
       state.startRetryError = '';
       state.operation = {
         operationId,
-        taskId: '',
         mode: frozenMode,
         vmName: frozenName,
         status: 'running',
@@ -1040,8 +1085,8 @@
         error: '',
         errorDetail: '',
         result: null,
+        autoStarted: frozenStart,
       };
-      startPolling();
       notify();
 
       try {
@@ -1050,12 +1095,38 @@
           args,
         });
         if (destroyed) return null;
+
+        if (res && res.operation && typeof res.operation === 'object') {
+          applyActiveOperation(res.operation, { autoStarted: frozenStart });
+          notify();
+          return res;
+        }
+
+        const resStatus = res ? normalizeOperationStatus(res.status) : '';
+        if (resStatus === 'running') {
+          applyActiveOperation({
+            operationId: (res && res.operationId) || operationId,
+            mode: frozenMode,
+            vmName: frozenName,
+            status: 'running',
+            step: frozenMode === 'build' ? 'download' : 'prepare',
+            progress: 0,
+            message: '',
+            cancelable: true,
+            error: '',
+            errorDetail: '',
+            result: null,
+          }, { autoStarted: frozenStart });
+          notify();
+          return res;
+        }
+
+        // Fallback for synchronous terminal response
         opPollSeq += 1;
         stopPolling();
         state.canceling = false;
         state.operation = {
           operationId: (res && res.operationId) || operationId,
-          taskId: (res && res.taskId) || (state.operation ? state.operation.taskId : ''),
           mode: frozenMode,
           vmName: (res && res.name) || frozenName,
           status: 'done',
@@ -1066,7 +1137,11 @@
           error: '',
           errorDetail: '',
           result: res,
+          autoStarted: frozenStart,
         };
+        if (frozenStart && res && !res.startError) {
+          state.startedVM = true;
+        }
         notify();
         return res;
       } catch (err) {
@@ -1107,7 +1182,6 @@
 
         state.canceling = false;
         state.operation = Object.assign({}, state.operation, {
-          taskId: (snapshot && snapshot.taskId) || state.operation.taskId,
           step: nextStep,
           progress: (snapshot && Number.isFinite(Number(snapshot.progress)))
             ? Math.max(0, Math.min(100, Math.round(Number(snapshot.progress))))
@@ -1155,37 +1229,78 @@
       }
     }
 
-    async function retryStart() {
-      const res = state.operation && state.operation.result;
-      if (!res || state.startingVM) return null;
-      const ref = res.ref || { driver_id: 'macos', name: res.name || state.operation.vmName };
-      const operationId = (res && res.operationId) || (state.operation && state.operation.operationId) || '';
-      state.startingVM = true;
-      state.startRetryError = '';
+    async function launchVM(vmName) {
+      const name = String(vmName || '').trim();
+      if (!name || state.launchingVMName) return null;
+      const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
+        ? (state.operation.result.name || state.operation.vmName)
+        : '';
+      const isResultVM = Boolean(resultVMName && resultVMName === name);
+
+      state.launchingVMName = name;
+      state.launchError = '';
+      state.launchErrorVMName = '';
+      if (isResultVM) {
+        state.startingVM = true;
+        state.startRetryError = '';
+      }
       notify();
+
       try {
         const out = await bridge.call('command.invoke', {
-          command: 'retry-start',
-          args: { ref, operationId },
+          command: 'launch-vm',
+          args: { name },
         });
         if (destroyed) return null;
         if (out && out.started) {
-          state.startedVM = true;
-          state.startRetryError = '';
+          state.launchedVMName = name;
+          state.launchError = '';
+          state.launchErrorVMName = '';
+          if (state.status && Array.isArray(state.status.lockedVMs)) {
+            for (const vm of state.status.lockedVMs) {
+              if (vm && vm.name === name) {
+                vm.state = 'running';
+              }
+            }
+          }
+          if (isResultVM) {
+            state.startedVM = true;
+            state.startRetryError = '';
+          }
         } else {
-          state.startRetryError = (out && out.error) || 'Failed to start VM';
+          const errMsg = (out && out.error) || 'Failed to start VM';
+          state.launchedVMName = '';
+          state.launchError = errMsg;
+          state.launchErrorVMName = name;
+          if (isResultVM) {
+            state.startRetryError = errMsg;
+          }
         }
         return out;
       } catch (err) {
         if (destroyed) return null;
-        state.startRetryError = err && err.message ? err.message : String(err);
+        const errMsg = err && err.message ? err.message : String(err);
+        state.launchedVMName = '';
+        state.launchError = errMsg;
+        state.launchErrorVMName = name;
+        if (isResultVM) {
+          state.startRetryError = errMsg;
+        }
         return null;
       } finally {
         if (!destroyed) {
+          state.launchingVMName = '';
           state.startingVM = false;
           notify();
         }
       }
+    }
+
+    async function retryStart() {
+      const res = state.operation && state.operation.result;
+      if (!res || state.startingVM || state.launchingVMName) return null;
+      const vmName = res.name || state.operation.vmName;
+      return launchVM(vmName);
     }
 
     function clearOperation() {
@@ -1233,18 +1348,26 @@
       on('btn-canceled-back', 'click', () => clearOperation());
       on('btn-error-back', 'click', () => clearOperation());
       on('btn-result-new', 'click', () => clearOperation());
+      on('btn-result-launch', 'click', () => { void retryStart(); });
       on('btn-retry-start', 'click', () => { void retryStart(); });
+
+      const lockedList = el('locked-vms-list');
+      if (lockedList) {
+        lockedList.addEventListener('click', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-launch-vm]') : null;
+          if (!btn || btn.disabled) return;
+          void launchVM(btn.getAttribute('data-launch-vm'));
+        });
+      }
 
       on('input-name', 'input', (e) => {
         state.name = e.target.value;
         notify();
       });
 
-      on('btn-pick-target-dir', 'click', () => { void pickDirectory('targetDir', 'pickTargetDirTitle', 'target'); });
-      on('btn-clear-target-dir', 'click', () => {
-        state.targetDir = null;
-        notify();
-      });
+      on('input-target-dir', 'input', (e) => { setPath('targetDir', e.target.value); });
+      on('btn-pick-target-dir', 'click', () => { void pickPath('targetDir', 'dir', 'pickTargetDirTitle'); });
+      on('btn-clear-target-dir', 'click', () => { setPath('targetDir', ''); });
 
       on('select-donor', 'change', (e) => {
         state.donorName = e.target.value;
@@ -1262,33 +1385,22 @@
         notify();
       });
 
-      on('btn-pick-ipsw', 'click', () => { void pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw'); });
-      on('btn-clear-ipsw', 'click', () => {
-        state.ipswFile = null;
-        invalidateIpswInspection();
-        notify();
-      });
+      on('input-ipsw', 'input', (e) => { setPath('ipswPath', e.target.value); });
+      on('btn-pick-ipsw', 'click', () => { void pickPath('ipswPath', 'file', 'pickIPSWTitle', FILE_FILTERS.ipsw); });
+      on('btn-clear-ipsw', 'click', () => { setPath('ipswPath', ''); });
       on('btn-inspect-ipsw', 'click', () => { void inspectIPSW(); });
 
-      on('btn-pick-kdk', 'click', () => { void pickFile('kdkFile', 'pickKDKTitle', '*.dmg'); });
-      on('btn-clear-kdk', 'click', () => {
-        state.kdkFile = null;
-        notify();
-      });
+      on('input-kdk', 'input', (e) => { setPath('kdkPath', e.target.value); });
+      on('btn-pick-kdk', 'click', () => { void pickPath('kdkPath', 'file', 'pickKDKTitle', FILE_FILTERS.kdk); });
+      on('btn-clear-kdk', 'click', () => { setPath('kdkPath', ''); });
 
-      on('btn-pick-manifest', 'click', () => { void pickFile('releaseManifestFile', 'pickManifestTitle', '*.json'); });
-      on('btn-clear-manifest', 'click', () => {
-        state.releaseManifestFile = null;
-        state.releaseSigFile = null;
-        state.allowUnsignedRelease = false;
-        notify();
-      });
+      on('input-manifest', 'input', (e) => { setPath('releaseManifestPath', e.target.value); });
+      on('btn-pick-manifest', 'click', () => { void pickPath('releaseManifestPath', 'file', 'pickManifestTitle', FILE_FILTERS.manifest); });
+      on('btn-clear-manifest', 'click', () => { setPath('releaseManifestPath', ''); });
 
-      on('btn-pick-sig', 'click', () => { void pickFile('releaseSigFile', 'pickSigTitle', '*.sig'); });
-      on('btn-clear-sig', 'click', () => {
-        state.releaseSigFile = null;
-        notify();
-      });
+      on('input-sig', 'input', (e) => { setPath('releaseSigPath', e.target.value); });
+      on('btn-pick-sig', 'click', () => { void pickPath('releaseSigPath', 'file', 'pickSigTitle', FILE_FILTERS.sig); });
+      on('btn-clear-sig', 'click', () => { setPath('releaseSigPath', ''); });
 
       on('toggle-allow-unsigned', 'change', (e) => {
         state.allowUnsignedRelease = Boolean(e.target.checked);
@@ -1310,47 +1422,29 @@
         });
       }
 
-      on('btn-pick-work-dir', 'click', () => { void pickDirectory('workDir', 'pickWorkDirTitle', 'work'); });
-      on('btn-clear-work-dir', 'click', () => {
-        state.workDir = null;
-        notify();
-      });
+      on('input-work-dir', 'input', (e) => { setPath('workDir', e.target.value); });
+      on('btn-pick-work-dir', 'click', () => { void pickPath('workDir', 'dir', 'pickWorkDirTitle'); });
+      on('btn-clear-work-dir', 'click', () => { setPath('workDir', ''); });
 
-      on('btn-pick-import-disk', 'click', () => { void pickFile('importDiskFile', 'pickDiskTitle', '*.qcow2;*.img;*.vmdk;*.raw'); });
-      on('btn-clear-import-disk', 'click', () => {
-        state.importTouched = true;
-        state.importDiskFile = null;
-        notify();
-      });
+      on('input-import-disk', 'input', (e) => { setPath('diskPath', e.target.value); });
+      on('btn-pick-import-disk', 'click', () => { void pickPath('diskPath', 'file', 'pickDiskTitle', FILE_FILTERS.disk); });
+      on('btn-clear-import-disk', 'click', () => { setPath('diskPath', ''); });
 
-      on('btn-pick-opencore', 'click', () => { void pickFile('openCoreFile', 'pickOpenCoreTitle', '*.qcow2;*.img;*.raw'); });
-      on('btn-clear-opencore', 'click', () => {
-        state.importTouched = true;
-        state.openCoreFile = null;
-        notify();
-      });
+      on('input-opencore', 'input', (e) => { setPath('openCorePath', e.target.value); });
+      on('btn-pick-opencore', 'click', () => { void pickPath('openCorePath', 'file', 'pickOpenCoreTitle', FILE_FILTERS.openCore); });
+      on('btn-clear-opencore', 'click', () => { setPath('openCorePath', ''); });
 
-      on('btn-pick-ovmf-dir', 'click', () => { void pickDirectory('ovmfDir', 'pickOVMFTitle', 'efi'); });
-      on('btn-clear-ovmf-dir', 'click', () => {
-        state.importTouched = true;
-        state.ovmfDir = null;
-        notify();
-      });
+      on('input-ovmf-dir', 'input', (e) => { setPath('ovmfDir', e.target.value); });
+      on('btn-pick-ovmf-dir', 'click', () => { void pickPath('ovmfDir', 'dir', 'pickOVMFTitle'); });
+      on('btn-clear-ovmf-dir', 'click', () => { setPath('ovmfDir', ''); });
 
-      on('btn-pick-efi-dir', 'click', () => { void pickDirectory('efiDir', 'pickEFITitle', 'efi'); });
-      on('btn-clear-efi-dir', 'click', () => {
-        state.importTouched = true;
-        state.efiDir = null;
-        state.importInjectGPU = false;
-        notify();
-      });
+      on('input-efi-dir', 'input', (e) => { setPath('efiDir', e.target.value); });
+      on('btn-pick-efi-dir', 'click', () => { void pickPath('efiDir', 'dir', 'pickEFITitle'); });
+      on('btn-clear-efi-dir', 'click', () => { setPath('efiDir', ''); });
 
-      on('btn-pick-import-ipsw', 'click', () => { void pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw'); });
-      on('btn-clear-import-ipsw', 'click', () => {
-        state.ipswFile = null;
-        invalidateIpswInspection();
-        notify();
-      });
+      on('input-import-ipsw', 'input', (e) => { setPath('ipswPath', e.target.value); });
+      on('btn-pick-import-ipsw', 'click', () => { void pickPath('ipswPath', 'file', 'pickIPSWTitle', FILE_FILTERS.ipsw); });
+      on('btn-clear-import-ipsw', 'click', () => { setPath('ipswPath', ''); });
       on('btn-inspect-import-ipsw', 'click', () => { void inspectIPSW(); });
 
       on('range-cpus', 'input', (e) => {
@@ -1404,6 +1498,19 @@
       });
     }
 
+    function syncPathInput(inputId, clearBtnId, pickBtnId, value, placeholder, disabled) {
+      const input = el(inputId);
+      if (input) {
+        if (input.value !== value) input.value = value;
+        if (placeholder !== undefined) input.placeholder = placeholder;
+        input.disabled = disabled;
+      }
+      const hasVal = Boolean(trimPath(value));
+      setHidden(el(clearBtnId), !hasVal);
+      if (el(clearBtnId)) el(clearBtnId).disabled = disabled;
+      if (el(pickBtnId)) el(pickBtnId).disabled = disabled;
+    }
+
     function render() {
       if (!doc) return;
       const v = validateForm(state);
@@ -1414,8 +1521,11 @@
       const minDisk = v.minDiskGiB;
       const minFree = (st && st.minFreeSpaceGiB > 0) ? st.minFreeSpaceGiB : 120;
       const donors = Array.isArray(st && st.donors) ? st.donors : [];
+      const lockedVMs = Array.isArray(st && st.lockedVMs) ? st.lockedVMs : [];
       const host = (st && st.host) || { logicalCPUs: 8, totalRAMGB: 16, gpus: [] };
       const locked = v.isRunning;
+      const filePh = t('pathPlaceholderFile');
+      const dirPh = t('pathPlaceholderDir');
 
       // Static i18n nodes
       if (typeof doc.querySelectorAll === 'function') {
@@ -1499,6 +1609,88 @@
         }));
       }
 
+      // Locked VMs card
+      const showLockedVMs = showStatusCard && lockedVMs.length > 0;
+      setHidden(el('locked-vms-card'), !showLockedVMs);
+      if (showLockedVMs) {
+        const list = el('locked-vms-list');
+        if (list) {
+          list.textContent = '';
+          for (const vm of lockedVMs) {
+            const row = doc.createElement('div');
+            row.className = 'gg-row';
+
+            const info = doc.createElement('div');
+            info.className = 'gg-row-info';
+
+            const titleRow = doc.createElement('div');
+            titleRow.className = 'gg-locked-vm-meta';
+
+            const title = doc.createElement('span');
+            title.className = 'gg-row-title';
+            title.textContent = vm.name || '';
+            titleRow.appendChild(title);
+
+            const isVMRunning = String(vm.state || '').toLowerCase() === 'running';
+            const stateBadge = doc.createElement('span');
+            stateBadge.className = isVMRunning ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-accent';
+            stateBadge.textContent = isVMRunning ? t('vmStateRunning') : (vm.state === 'stopped' || !vm.state ? t('vmStateStopped') : vm.state);
+            titleRow.appendChild(stateBadge);
+
+            if (vm.build) {
+              const buildBadge = doc.createElement('span');
+              buildBadge.className = 'gg-badge gg-badge-warn gg-mono-sm';
+              buildBadge.textContent = t('vmBuildTag', { build: vm.build });
+              titleRow.appendChild(buildBadge);
+            }
+
+            info.appendChild(titleRow);
+            if (vm.dir) {
+              const dirEl = doc.createElement('div');
+              dirEl.className = 'gg-row-desc gg-mono-sm';
+              dirEl.textContent = vm.dir;
+              info.appendChild(dirEl);
+            }
+
+            const ctrl = doc.createElement('div');
+            ctrl.className = 'gg-row-ctrl';
+
+            const launchBtn = doc.createElement('button');
+            launchBtn.type = 'button';
+            launchBtn.className = 'gg-btn gg-btn-primary';
+            launchBtn.setAttribute('data-launch-vm', vm.name || '');
+            const isLaunchingThis = state.launchingVMName === vm.name;
+            launchBtn.disabled = locked || Boolean(state.launchingVMName) || isVMRunning;
+            launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
+            ctrl.appendChild(launchBtn);
+
+            row.appendChild(info);
+            row.appendChild(ctrl);
+            list.appendChild(row);
+          }
+        }
+
+        const fbWrap = el('locked-vm-feedback-wrap');
+        const fbBox = el('locked-vm-feedback');
+        const hasLaunchFb = Boolean(state.launchedVMName || state.launchError);
+        setHidden(fbWrap, !hasLaunchFb);
+        if (hasLaunchFb && fbBox) {
+          fbBox.classList.remove('gg-notice-ok', 'gg-notice-error');
+          if (state.launchError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('launchFailed', {
+              name: state.launchErrorVMName || '',
+              err: state.launchError,
+            }));
+          } else {
+            fbBox.classList.add('gg-notice-ok');
+            setText(el('locked-vm-feedback-text'), t('launchSucceeded', {
+              name: state.launchedVMName,
+            }));
+          }
+        }
+      }
+
       // Tabs
       const tabBuild = el('tab-build');
       const tabImport = el('tab-import');
@@ -1561,7 +1753,8 @@
       setHidden(el('panel-result'), !showResult);
       if (showResult) {
         const res = op.result;
-        setText(el('result-title'), t('resultTitle', { name: res.name || op.vmName }));
+        const resultVMName = res.name || op.vmName;
+        setText(el('result-title'), t('resultTitle', { name: resultVMName }));
         setText(el('result-dir'), res.dir || '');
         setHidden(el('result-disk-row'), !res.diskPath);
         setText(el('result-disk'), res.diskPath || '');
@@ -1572,7 +1765,7 @@
 
         setHidden(el('result-started-msg'), !state.startedVM);
         if (state.startedVM) {
-          setText(el('result-started-msg'), t('startSucceeded', { name: res.name || op.vmName }));
+          setText(el('result-started-msg'), t('startSucceeded', { name: resultVMName }));
         }
 
         const startErrText = state.startedVM ? '' : (state.startRetryError || res.startError || '');
@@ -1581,9 +1774,17 @@
           setText(el('start-error-text'), startErrText);
           const retryBtn = el('btn-retry-start');
           if (retryBtn) {
-            retryBtn.disabled = state.startingVM;
+            retryBtn.disabled = state.startingVM || Boolean(state.launchingVMName);
             retryBtn.textContent = state.startingVM ? t('retryingStart') : t('retryStart');
           }
+        }
+
+        const showResultLaunchBtn = !state.startedVM && !startErrText;
+        const resultLaunchBtn = el('btn-result-launch');
+        setHidden(resultLaunchBtn, !showResultLaunchBtn);
+        if (resultLaunchBtn && showResultLaunchBtn) {
+          resultLaunchBtn.disabled = state.startingVM || Boolean(state.launchingVMName);
+          resultLaunchBtn.textContent = state.startingVM ? t('launching') : t('launchSafely');
         }
       }
 
@@ -1607,10 +1808,8 @@
       setHidden(el('err-name'), !nameErrMsg);
       setText(el('err-name'), nameErrMsg);
 
-      setText(el('desc-target-dir'), state.targetDir ? state.targetDir.name : t('fieldTargetDirDefault'));
-      setHidden(el('btn-clear-target-dir'), !state.targetDir);
-      if (el('btn-pick-target-dir')) el('btn-pick-target-dir').disabled = locked;
-      if (el('btn-clear-target-dir')) el('btn-clear-target-dir').disabled = locked;
+      setText(el('desc-target-dir'), t('fieldTargetDirDefault'));
+      syncPathInput('input-target-dir', 'btn-clear-target-dir', 'btn-pick-target-dir', state.targetDir, dirPh, locked);
 
       // Build section
       const showEmptyDonor = Boolean(st && !state.statusLoading && !state.statusError && st.supported && donors.length === 0);
@@ -1654,13 +1853,11 @@
       }
       setHidden(el('row-ipsw'), state.downloadIPSW);
 
-      setText(el('label-ipsw'), state.ipswFile ? state.ipswFile.name : t('notSelected'));
-      setHidden(el('btn-clear-ipsw'), !state.ipswFile);
-      if (el('btn-pick-ipsw')) el('btn-pick-ipsw').disabled = locked;
-      if (el('btn-clear-ipsw')) el('btn-clear-ipsw').disabled = locked;
+      const hasIpsw = Boolean(trimPath(state.ipswPath));
+      syncPathInput('input-ipsw', 'btn-clear-ipsw', 'btn-pick-ipsw', state.ipswPath, filePh, locked);
       const inspectBtn = el('btn-inspect-ipsw');
       if (inspectBtn) {
-        inspectBtn.disabled = locked || state.ipswInspecting || !state.ipswFile;
+        inspectBtn.disabled = locked || state.ipswInspecting || !hasIpsw;
         inspectBtn.textContent = state.ipswInspecting ? t('inspectingIPSW') : t('inspectIPSW');
       }
 
@@ -1695,23 +1892,17 @@
 
       renderIpswInspectBox('ipsw-inspect-result', 'ipsw-inspect-title', 'ipsw-inspect-sub');
 
-      setText(el('desc-kdk'), state.kdkFile ? state.kdkFile.name : t('fieldKDKDesc', { donorBuild }));
-      setHidden(el('btn-clear-kdk'), !state.kdkFile);
-      if (el('btn-pick-kdk')) el('btn-pick-kdk').disabled = locked;
-      if (el('btn-clear-kdk')) el('btn-clear-kdk').disabled = locked;
+      setText(el('desc-kdk'), t('fieldKDKDesc', { donorBuild }));
+      syncPathInput('input-kdk', 'btn-clear-kdk', 'btn-pick-kdk', state.kdkPath, filePh, locked);
 
       // Advanced release manifest
-      const hasManifest = Boolean(state.releaseManifestFile);
-      setText(el('desc-manifest'), hasManifest ? state.releaseManifestFile.name : t('fieldReleaseManifestDesc'));
-      setHidden(el('btn-clear-manifest'), !hasManifest);
-      if (el('btn-pick-manifest')) el('btn-pick-manifest').disabled = locked;
-      if (el('btn-clear-manifest')) el('btn-clear-manifest').disabled = locked;
+      const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+      setText(el('desc-manifest'), t('fieldReleaseManifestDesc'));
+      syncPathInput('input-manifest', 'btn-clear-manifest', 'btn-pick-manifest', state.releaseManifestPath, filePh, locked);
 
-      setText(el('desc-sig'), state.releaseSigFile ? state.releaseSigFile.name : t('fieldReleaseSigDesc'));
-      setHidden(el('btn-clear-sig'), !state.releaseSigFile);
+      setText(el('desc-sig'), t('fieldReleaseSigDesc'));
       const sigDisabled = locked || !hasManifest || state.allowUnsignedRelease;
-      if (el('btn-pick-sig')) el('btn-pick-sig').disabled = sigDisabled;
-      if (el('btn-clear-sig')) el('btn-clear-sig').disabled = sigDisabled;
+      syncPathInput('input-sig', 'btn-clear-sig', 'btn-pick-sig', state.releaseSigPath, filePh, sigDisabled);
       if (el('row-release-sig')) el('row-release-sig').classList.toggle('is-disabled', sigDisabled);
       setHidden(el('err-release-sig'), !v.releaseSigError);
       setText(el('err-release-sig'), v.releaseSigError ? t('errReleaseSigRequired') : '');
@@ -1741,51 +1932,36 @@
         }
       }
 
-      setText(el('desc-work-dir'), state.workDir ? state.workDir.name : t('fieldWorkDirDefault', { minFree }));
-      setHidden(el('btn-clear-work-dir'), !state.workDir);
-      if (el('btn-pick-work-dir')) el('btn-pick-work-dir').disabled = locked;
-      if (el('btn-clear-work-dir')) el('btn-clear-work-dir').disabled = locked;
+      setText(el('desc-work-dir'), t('fieldWorkDirDefault', { minFree }));
+      syncPathInput('input-work-dir', 'btn-clear-work-dir', 'btn-pick-work-dir', state.workDir, dirPh, locked);
 
       // Import section
-      setText(el('desc-import-disk'), state.importDiskFile ? state.importDiskFile.name : t('fieldImportDiskDesc'));
-      setHidden(el('btn-clear-import-disk'), !state.importDiskFile);
-      if (el('btn-pick-import-disk')) el('btn-pick-import-disk').disabled = locked;
-      if (el('btn-clear-import-disk')) el('btn-clear-import-disk').disabled = locked;
+      setText(el('desc-import-disk'), t('fieldImportDiskDesc'));
+      syncPathInput('input-import-disk', 'btn-clear-import-disk', 'btn-pick-import-disk', state.diskPath, filePh, locked);
       setHidden(el('err-import-disk'), !v.importDiskError);
       setText(el('err-import-disk'), v.importDiskError ? t('errImportDiskRequired') : '');
 
-      setText(el('desc-opencore'), state.openCoreFile ? state.openCoreFile.name : t('fieldOpenCoreDesc'));
-      setHidden(el('btn-clear-opencore'), !state.openCoreFile);
-      if (el('btn-pick-opencore')) el('btn-pick-opencore').disabled = locked;
-      if (el('btn-clear-opencore')) el('btn-clear-opencore').disabled = locked;
+      setText(el('desc-opencore'), t('fieldOpenCoreDesc'));
+      syncPathInput('input-opencore', 'btn-clear-opencore', 'btn-pick-opencore', state.openCorePath, filePh, locked);
       setHidden(el('err-import-boot'), !v.importBootError);
       setText(el('err-import-boot'), v.importBootError ? t('errImportBootRequired') : '');
 
       setText(el('title-ovmf-dir'), v.ovmfRequired ? t('fieldOVMFDirRequired') : t('fieldOVMFDir'));
       setText(
         el('desc-ovmf-dir'),
-        state.ovmfDir
-          ? state.ovmfDir.name
-          : (v.ovmfRequired ? t('fieldOVMFDirRequiredDesc') : t('fieldOVMFDirDesc')),
+        v.ovmfRequired ? t('fieldOVMFDirRequiredDesc') : t('fieldOVMFDirDesc'),
       );
-      setHidden(el('btn-clear-ovmf-dir'), !state.ovmfDir);
-      if (el('btn-pick-ovmf-dir')) el('btn-pick-ovmf-dir').disabled = locked;
-      if (el('btn-clear-ovmf-dir')) el('btn-clear-ovmf-dir').disabled = locked;
+      syncPathInput('input-ovmf-dir', 'btn-clear-ovmf-dir', 'btn-pick-ovmf-dir', state.ovmfDir, dirPh, locked);
       setHidden(el('err-ovmf-dir'), !v.importOvmfError);
       setText(el('err-ovmf-dir'), v.importOvmfError ? t('errImportOVMFRequired') : '');
 
-      setText(el('desc-efi-dir'), state.efiDir ? state.efiDir.name : t('fieldEFIDirDesc'));
-      setHidden(el('btn-clear-efi-dir'), !state.efiDir);
-      if (el('btn-pick-efi-dir')) el('btn-pick-efi-dir').disabled = locked;
-      if (el('btn-clear-efi-dir')) el('btn-clear-efi-dir').disabled = locked;
+      setText(el('desc-efi-dir'), t('fieldEFIDirDesc'));
+      syncPathInput('input-efi-dir', 'btn-clear-efi-dir', 'btn-pick-efi-dir', state.efiDir, dirPh, locked);
 
-      setText(el('label-import-ipsw'), state.ipswFile ? state.ipswFile.name : t('notSelected'));
-      setHidden(el('btn-clear-import-ipsw'), !state.ipswFile);
-      if (el('btn-pick-import-ipsw')) el('btn-pick-import-ipsw').disabled = locked;
-      if (el('btn-clear-import-ipsw')) el('btn-clear-import-ipsw').disabled = locked;
+      syncPathInput('input-import-ipsw', 'btn-clear-import-ipsw', 'btn-pick-import-ipsw', state.ipswPath, filePh, locked);
       const importInspectBtn = el('btn-inspect-import-ipsw');
       if (importInspectBtn) {
-        importInspectBtn.disabled = locked || state.ipswInspecting || !state.ipswFile;
+        importInspectBtn.disabled = locked || state.ipswInspecting || !hasIpsw;
         importInspectBtn.textContent = state.ipswInspecting ? t('inspectingIPSW') : t('inspectIPSW');
       }
       renderIpswInspectBox('import-ipsw-inspect-result', 'import-ipsw-inspect-title', 'import-ipsw-inspect-sub');
@@ -1855,12 +2031,13 @@
       setText(el('desc-gpu-compat'), compatText);
 
       // GPU Kext injection
-      const injectDisabled = locked || !v.kextsReady || (state.mode === 'import' && !state.efiDir);
+      const hasEfiDir = Boolean(trimPath(state.efiDir));
+      const injectDisabled = locked || !v.kextsReady || (state.mode === 'import' && !hasEfiDir);
       const injectToggle = el('toggle-inject-gpu');
       if (injectToggle) {
         injectToggle.checked = state.mode === 'build'
           ? Boolean(state.buildInjectGPU && v.kextsReady)
-          : Boolean(state.importInjectGPU && v.kextsReady && state.efiDir);
+          : Boolean(state.importInjectGPU && v.kextsReady && hasEfiDir);
         injectToggle.disabled = injectDisabled;
       }
       if (el('row-inject-gpu')) el('row-inject-gpu').classList.toggle('is-disabled', injectDisabled);
@@ -1868,7 +2045,7 @@
         el('desc-inject-gpu'),
         !v.kextsReady
           ? ((st && st.prebuiltKextsReason) || t('fieldInjectGPUNoKexts'))
-          : (state.mode === 'import' && !state.efiDir)
+          : (state.mode === 'import' && !hasEfiDir)
             ? t('fieldInjectGPUNeedsEFI')
             : t('fieldInjectGPUDesc'),
       );
@@ -1905,11 +2082,12 @@
       pollOperationStatus,
       applyActiveOperation,
       setMode,
-      pickFile,
-      pickDirectory,
+      setPath,
+      pickPath,
       inspectIPSW,
       submit,
       cancel,
+      launchVM,
       retryStart,
       clearOperation,
       render,
@@ -1945,6 +2123,7 @@
 
   return {
     STEP_ORDER,
+    FILE_FILTERS,
     MESSAGES,
     normalizeLocale,
     translate,

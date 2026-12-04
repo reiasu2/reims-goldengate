@@ -2,21 +2,21 @@
 
 English | [简体中文](README.zh-CN.md)
 
-`reims.goldengate` (`0.1.0-alpha.1`) is a community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building and importing x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a native Windows sidecar (`bin/reims-goldengate.exe`) and a sandboxed sidebar view (`panel/index.html`).
+`reims.goldengate` (`0.1.0-alpha.1`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building and importing x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a native Windows sidecar (`bin/reims-goldengate.exe`) and a sandboxed sidebar view (`panel/index.html`), and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
 
 ## Scope and Experimental Boundaries
 
 - **Pinned builds and space requirements**: This `alpha` plugin targets macOS `27.2.1` (build `26B131`) assembled via a macOS 26 Tahoe donor environment (`25G342`). Building requires a target virtual disk of at least `80 GiB` (`minDiskSizeGiB: 80`) and at least `120 GiB` of free space (`minFreeSpaceGiB: 120`) in the target directory and any custom working directory.
-- **Host vs. plugin boundary**: The `Reims-Go` main repository retains only generic locked OpenCore protection and the `pluginApi 1.3.0` (`bridgeApi 1.1.0`) host interfaces—runtime capability checks, isolated donor VM session lifecycle, OpenCore image generation, atomic VM import, file/directory grants, and cooperative task cancellation. Build-specific Golden Gate manifests (`hao-patcher`, `hao-runtime`, `OpenCore`, `Lilu`, `CryptexFixup`, `VirtualSMC`, `blacktop/ipsw`, `HfsPlus` EFI, Tahoe `InstallAssistant`, Restore IPSW and KDK handling, and optional `PatcherSupportPkg` release overrides), `BuildManifest` inspection, the loopback HTTP asset bridge, and guest SSH assembly live in this repository.
+- **Standalone `pluginApi ^1.2.0` design (zero host PR dependency)**: Compatible out of the box with stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`). Runtime capability checks, native Windows file/directory dialogs (`pick-path`), `BuildManifest` inspection, Golden Gate manifests (`hao-patcher`, `hao-runtime`, `OpenCore`, `Lilu`, `CryptexFixup`, `VirtualSMC`, `blacktop/ipsw`, `HfsPlus` EFI, Tahoe `InstallAssistant`, Restore IPSW and KDK handling, and optional `PatcherSupportPkg` release overrides), isolated donor VM session management, the loopback HTTP asset bridge, guest SSH assembly, OpenCore image generation, `.reims-go-custom-opencore.json` registration, and safe locked-VM startup (`launch-vm`) all live in this repository.
 - **No bundled proprietary assets**: The plugin archive contains no Apple images, KDKs, or proprietary keys. Restore IPSW can be supplied locally or downloaded into the plugin data directory's cache; the Tahoe `25G342` donor KDK (`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`) is never downloaded automatically and must be provided locally.
-- **Execution model**: Because `reims.goldengate` contains a native L3 sidecar executable, the sidecar runs under the current Windows account's OS permissions. Host VM, runtime, and file picker calls remain enforced by Reims-Go permission checks and per-VM donor authorization.
+- **Execution model**: The manifest declares only `permissions: ["ui:slot"]` and communicates over standard `bridgeApi ^1.0.0` (`hello`, `events.subscribe`, `command.invoke`). Because `reims.goldengate` ships a native L3 sidecar executable (`bin/reims-goldengate.exe`), enabling it requires L3 native execution approval in Reims-Go, and the sidecar runs under the current Windows user account's OS permissions.
 
 ## Prerequisites
 
 ### Host and Client
 
 - Windows x64 (`windows-x64`).
-- `Reims-Go` supporting `pluginApi ^1.3.0` and `bridgeApi ^1.1.0`, with built-in macOS support enabled and an active Golden Gate–compatible runtime (`reims-ctl` with `--opencore`, `reims-vgpu-compile`, `reims-graphics-pci`, and prebuilt Reims GPU kexts if GPU kext injection is enabled).
+- Stock `Reims-Go` supporting `pluginApi ^1.2.0`, `uiApi ^2.1.0`, and `bridgeApi ^1.0.0` (no extra main-repository PR required), with built-in macOS support configured and an active `reims-vgpu` runtime supporting `reims-ctl create --opencore` and `reims-graphics-pci` (plus `reims-vgpu-compile` and prebuilt Reims GPU kexts if Reims GPU kext injection is enabled).
 - Local Windows `OpenSSH` client (`ssh`) available on `PATH` (used in `BatchMode` when assembling through a donor VM).
 - At least `120 GiB` of free disk space on the target drive (and on the optional working directory drive), plus a target virtual disk size of `80 GiB` or larger.
 
@@ -26,15 +26,14 @@ Importing an existing Golden Gate disk does not require a donor VM. To assemble 
 
 1. **Powered off**: State is `stopped`, with no suspended state and no locked custom OpenCore image.
 2. **Clean boot media and network**: Installer media is ejected and the VM network adapter is enabled.
-3. **Unattended SSH and `sudo`**: Remote Login (SSH) is enabled in macOS, and the SSH user is configured for passwordless `sudo` so non-interactive `BatchMode` scripts can run over the host-assigned loopback port.
-4. **Per-VM donor authorization**: Enable donor access (`allow_ai_access`) for that VM in the `reims.goldengate` per-VM settings in Reims-Go (off by default), and optionally set its default `ssh_user`.
+3. **Unattended SSH and `sudo`**: Remote Login (SSH) is enabled in macOS, and the SSH user is configured for passwordless `sudo` so non-interactive `BatchMode` scripts can run over the host-assigned loopback port. You can optionally set a default per-VM `ssh_user` in the plugin settings or pass `sshUser` per build.
 
 ### First-Time Build Inputs (Required for Build from Donor Only)
 
-- **Tahoe donor KDK (local only)**: Provide `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` (macOS 26.7.3 build `25G342`). The plugin never downloads KDKs automatically—pick the local file (`kdkId@file=...` on CLI) or pre-stage it at `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg` in the plugin data directory.
-- **Target Restore IPSW**: Provide `UniversalMac_27.2.1_26B131_Restore.ipsw` locally (`ipswId@file=...`), pre-stage it at `cache/UniversalMac_27.2.1_26B131_Restore.ipsw`, or enable **Download IPSW** (`downloadIPSW=true`).
+- **Tahoe donor KDK (local only)**: Provide `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` (macOS 26.7.3 build `25G342`). The plugin never downloads KDKs automatically—pick the local file (`kdkPath=...` on CLI) or pre-stage it at `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg` in the plugin data directory.
+- **Target Restore IPSW**: Provide `UniversalMac_27.2.1_26B131_Restore.ipsw` locally (`ipswPath=...`), pre-stage it at `cache/UniversalMac_27.2.1_26B131_Restore.ipsw`, or enable **Download IPSW** (`downloadIPSW=true`).
 - **Golden Gate assembly inputs (choose one)**:
-  1. **Release manifest mode**: Supply a `generic-26B131` release manifest (`releaseManifestId@file=...`, plus `releaseSigId@file=...` or `allowUnsignedRelease=true`) together with the local assets referenced by that manifest (such as `PatcherSupportPkg` 2.0.5 `Universal-Binaries.dmg`).
+  1. **Release manifest mode**: Supply a `generic-26B131` release manifest (`releaseManifestPath=...`, plus `releaseSigPath=...` or `allowUnsignedRelease=true`) together with the local assets referenced by that manifest (such as `PatcherSupportPkg` 2.0.5 `Universal-Binaries.dmg`).
   2. **Source-inputs mode (no release manifest)**: Pre-stage all 4 required regular files under `cache/source-inputs/` in the plugin data directory (other pinned archives are downloaded into `cache/` automatically):
      - `kernel_repair_efi.tar`
      - `kernel_repair_binding.tar`
@@ -43,57 +42,58 @@ Importing an existing Golden Gate disk does not require a donor VM. To assemble 
 
 ## Usage
 
-Enable the plugin and approve its high-risk `vm:control` capability in the Reims-Go **Plugins** page (or via `reims-go plugin enable --approve-high-risk reims.goldengate`).
+Install the plugin and approve community L3 execution in the Reims-Go **Plugins** page (or via `reims-go plugin enable --approve-high-risk reims.goldengate`).
+
+### Usage Notes
+
+1. **Start locked VMs from the plugin panel or `launch-vm`**: Until generic locked-OpenCore protection is merged into the `Reims-Go` main repository, starting a locked Golden Gate VM directly from the main Reims-Go VM list (or via `reims-go vm start`) triggers standard startup preparation and overwrites the custom OpenCore image. Always start locked VMs from the **Golden Gate (macOS 27)** plugin panel or with `reims-go plugin run reims.goldengate launch-vm name=<vm>`.
+2. **Keep the plugin panel open during builds**: Stock `Reims-Go` reclaims idle plugin sidecars after 5 minutes of inactivity. Keep the **Golden Gate (macOS 27)** panel open while `build` or `import` is running so its ~2.5-second `operation-status` polling keeps the sidecar active until completion.
 
 ### Desktop Sidebar Panel
 
-Enabling the plugin adds **Golden Gate (macOS 27)** to the Reims-Go sidebar. On open, the panel queries host runtime compatibility, prebuilt GPU kext readiness, hardware limits, and authorized stopped donor VMs.
+Enabling the plugin adds **Golden Gate (macOS 27)** to the Reims-Go sidebar. On open, `status` queries host runtime compatibility, prebuilt GPU kext readiness, hardware limits, stopped donor VMs (`donors`), registered locked Golden Gate VMs (`lockedVMs`), and any `activeOperation`.
 
 - **Build from Donor**:
-  - Select an authorized stopped donor VM and optional SSH username override.
-  - Enable **Download IPSW** or pick and inspect a local `27.2.1` (`26B131`) Restore IPSW; select the local Tahoe `25G342` donor KDK (`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`, not downloaded automatically; omit only if already placed at `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`); and either select a signed/unsigned release manifest override (with its referenced local assets) or pre-stage the 4 source files in `cache/source-inputs/`.
-  - Set the VM name (`1–64` characters, default `macos-goldengate`, distinct from the donor VM), optional target directory and staging working directory, target disk size (`>= 80 GiB`), CPU count, memory, resolution, GPU (`auto` or physical GPU), Reims GPU kext injection (enabled by default when prebuilt kexts are ready), and whether to start the VM immediately after registration (off by default).
-  - Progress advances across `download -> prepare -> assemble -> upload -> complete`, supports cooperative cancellation, and automatically restores active operation progress if you leave and reopen the view.
+  - Select a stopped Tahoe donor VM and optional SSH username override.
+  - Enable **Download IPSW** or pick (`pick-path`) and inspect (`inspect-ipsw`) a local `27.2.1` (`26B131`) Restore IPSW; select the local Tahoe `25G342` donor KDK (`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`, not downloaded automatically; omit only if already placed at `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`); and either select a signed/unsigned release manifest override (with its referenced local assets) or pre-stage the 4 source files in `cache/source-inputs/`.
+  - Set the VM name (`1–64` characters, default `macos-goldengate`, distinct from the donor VM), optional target directory (`targetDir`) and staging working directory (`workDir`), target disk size (`>= 80 GiB`), CPU count, memory, resolution, GPU (`auto` or physical GPU), Reims GPU kext injection (enabled by default when prebuilt kexts are ready), and whether to start the VM immediately after registration (off by default).
+  - `build` returns an `operationId` immediately (`< 100ms`); progress advances across `download -> prepare -> assemble -> upload -> complete` via `operation-status` and supports cooperative cancellation (`cancel`).
 - **Import Existing Disk**:
   - Pick an existing Golden Gate system disk (`qcow2`, `img`, `vmdk`, or `raw`).
-  - Provide either a custom OpenCore image (`qcow2`, `img`, or `raw`, paired with companion OVMF files) or an `EFI` directory tree, plus an optional Restore IPSW for version verification.
+  - Provide either a custom OpenCore image (`qcow2`, `img`, or `raw`, paired with a companion OVMF directory `ovmfDir`) or an `EFI` directory tree (`efiDir`), plus an optional Restore IPSW (`ipswPath`) for version verification.
   - Reims GPU kext injection defaults to off in import mode and requires an `EFI` directory tree plus prebuilt runtime kexts when enabled.
-  - If optional first boot fails after registration (`startError`), the registered VM is preserved and can be started again from the result screen.
+  - If optional first boot fails after registration (`startError`), the registered VM is preserved and can be started safely via `launch-vm`.
+- **Locked VMs**:
+  - Registered Golden Gate VMs appear in the panel's locked VM list and result view, where **Start** invokes `launch-vm` directly without overwriting the custom OpenCore image.
 
-### Headless CLI
+### CLI Reference
 
-Invoke plugin commands without opening the desktop UI via:
+Invoke plugin commands via:
 
 ```powershell
-reims-go plugin run reims.goldengate <command> [key=value | key@file=path | key@efi=path | key@work=path | key@target=path]...
+reims-go plugin run reims.goldengate <command> [key=value...]
 ```
 
-Path handle suffixes mint scoped read/directory grants for the single CLI invocation (requiring `fs:pick`) and pass the resulting grant ID to the command under `<key>`:
+All file paths, directory paths, and VM names are passed directly as plain `key=value` arguments (`ipswPath=...`, `kdkPath=...`, `diskPath=...`, `openCorePath=...`, `ovmfDir=...`, `efiDir=...`, `workDir=...`, `targetDir=...`, `releaseManifestPath=...`, `releaseSigPath=...`, `donorName=...`, `dataRoot=...`)—no `@file`, `@efi`, `@work`, or `@target` grant suffixes are used. The sidecar coerces `bool` and `int` fields automatically.
 
-| Suffix | Grant Type | Typical Parameters |
+`build` and `import` start asynchronously and immediately return `{ "operationId": "op-...", "status": "running", "operation": { ... } }` (`< 100ms`). Use `operation-status` to inspect progress, `cancel` to stop an active operation, and `launch-vm name=<vm>` to safely boot a locked Golden Gate VM.
+
+#### Sidecar Commands
+
+| Command | Mode | Purpose and Key Arguments |
 | :--- | :--- | :--- |
-| `<key>@file=<path>` | Input file grant | `ipswId`, `kdkId`, `diskId`, `openCoreId`, `releaseManifestId`, `releaseSigId` |
-| `<key>@efi=<path>` | Directory grant (`purpose: "efi"`) | `efiDirId`, `ovmfDirId` |
-| `<key>@work=<path>` | Directory grant (`purpose: "work"`) | `workDirId` |
-| `<key>@target=<path>` | Directory grant (`purpose: "target"`) | `targetDirId` |
-
-Plain `key=value` arguments pass strings; `build` and `import` coerce `bool` and `int` fields automatically, and `donorName=<vm>` resolves to `donorRef` (`{"driver_id": "macos", "name": "<vm>"}`).
-
-#### Declared Commands
-
-| Command | Long-Running | Purpose and Key Arguments |
-| :--- | :--- | :--- |
-| `status` | No | Returns runtime compatibility, `27.2.1` / `26B131` / `25G342` build targets, space thresholds, host hardware summary, authorized stopped donors, and `activeOperation`. |
-| `inspect-ipsw` | No | Validates a local Restore IPSW (`ipswId@file=<path>`) and reports version, build, size, and compatibility. |
-| `build` | Yes | Assembles and registers a Golden Gate VM from an authorized donor (`name`, `donorName`, `sshUser`, `downloadIPSW`, `ipswId@file`, `kdkId@file`, `releaseManifestId@file`, `releaseSigId@file`, `allowUnsignedRelease`, `diskSizeGiB`, `workDirId@work`, `targetDirId@target`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `operationId`). |
-| `import` | Yes | Imports and registers an existing Golden Gate disk (`name`, `diskId@file`, `openCoreId@file`, `efiDirId@efi`, `ovmfDirId@efi`, `ipswId@file`, `targetDirId@target`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `operationId`). |
-| `operation-status` | No | Queries progress, step (`download`, `prepare`, `assemble`, `upload`, `complete`), and result for `operationId` (or the current/latest operation if omitted). |
-| `cancel` | No | Requests cooperative cancellation and donor cleanup for `operationId`. |
-| `retry-start` | No | Starts a registered VM by canonical `ref` (`{"driver_id": "macos", "name": "<vm>"}`; used by the panel result view—on the CLI, run `reims-go vm start <name>`). |
+| `status` | Sync | Returns runtime compatibility (`supported`, `runtimeCommit`), `prebuiltKextsReady`, `27.2.1` / `26B131` / `25G342` build targets, space thresholds, host hardware summary, stopped `donors`, `lockedVMs`, and `activeOperation` (optional `dataRoot`). |
+| `pick-path` | Sync | Opens a native Windows file or directory dialog (`kind` = `file` or `dir`, optional `title`, `filter`, `initialPath`) and returns `path`, `name`, and `canceled`. |
+| `inspect-ipsw` | Sync | Validates a local Restore IPSW (`ipswPath`) and reports `name`, `sizeBytes`, `version`, `build`, `supported`, and `reason`. |
+| `build` | Async (`operationId`) | Starts assembling and registering a Golden Gate VM from a stopped Tahoe donor (`name`, `donorName`, `sshUser`, `downloadIPSW`, `ipswPath`, `kdkPath`, `releaseManifestPath`, `releaseSigPath`, `allowUnsignedRelease`, `diskSizeGiB`, `workDir`, `targetDir`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `dataRoot`, optional `operationId`). |
+| `import` | Async (`operationId`) | Starts importing and registering an existing Golden Gate disk (`name`, `diskPath`, `openCorePath`, `efiDir`, `ovmfDir`, `ipswPath`, `targetDir`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `dataRoot`, optional `operationId`). |
+| `operation-status` | Sync | Queries step (`download`, `prepare`, `assemble`, `upload`, `complete`), progress percentage, and `result` for `operationId` (or the current/latest operation if omitted); also resets the host's 5-minute sidecar idle timer. |
+| `cancel` | Sync | Requests cooperative cancellation (`operationId`) and cleans up donor sessions and temporary staging files. |
+| `launch-vm` | Sync | Safely starts a locked custom-OpenCore VM (`name`, optional `dataRoot`) via built-in `startLockedOpenCore` without calling `reims-ctl start` or overwriting OpenCore. |
 
 #### CLI Examples
 
-Check host runtime readiness and authorized donor VMs:
+Check host runtime readiness, stopped donor VMs, and registered locked VMs:
 
 ```powershell
 reims-go plugin run reims.goldengate status
@@ -103,20 +103,20 @@ Inspect a local macOS `27.2.1` (`26B131`) Restore IPSW:
 
 ```powershell
 reims-go plugin run reims.goldengate inspect-ipsw `
-  ipswId@file=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
+  ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
 ```
 
-Build a new Golden Gate VM from an authorized stopped Tahoe donor VM (after pre-staging `cache/source-inputs/` in the plugin data directory, or pass `releaseManifestId@file=...` and `releaseSigId@file=...`):
+Start building a new Golden Gate VM from a stopped Tahoe donor VM (returns `operationId`; pre-stage `cache/source-inputs/` in the plugin data directory first, or pass `releaseManifestPath=...` and `releaseSigPath=...`):
 
 ```powershell
 reims-go plugin run reims.goldengate build `
   name=macos-goldengate `
   donorName=tahoe-donor `
   sshUser=admin `
-  ipswId@file=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw `
-  kdkId@file=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg `
-  workDirId@work=D:\Scratch\goldengate-work `
-  targetDirId@target=D:\VMs\macos-goldengate `
+  ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw `
+  kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg `
+  workDir=D:\Scratch\goldengate-work `
+  targetDir=D:\VMs\macos-goldengate `
   diskSizeGiB=128 `
   cpus=4 `
   memory=8G `
@@ -126,14 +126,14 @@ reims-go plugin run reims.goldengate build `
   start=false
 ```
 
-Import an existing Golden Gate system disk with an `EFI` directory tree:
+Start importing an existing Golden Gate system disk with an `EFI` directory tree (returns `operationId`):
 
 ```powershell
 reims-go plugin run reims.goldengate import `
   name=macos-goldengate `
-  diskId@file=D:\Images\goldengate-system.qcow2 `
-  efiDirId@efi=D:\Images\EFI `
-  targetDirId@target=D:\VMs\macos-goldengate `
+  diskPath=D:\Images\goldengate-system.qcow2 `
+  efiDir=D:\Images\EFI `
+  targetDir=D:\VMs\macos-goldengate `
   cpus=4 `
   memory=8G `
   resolution=1920x1080 `
@@ -142,58 +142,56 @@ reims-go plugin run reims.goldengate import `
   start=false
 ```
 
-Import an existing Golden Gate system disk with a prebuilt OpenCore image and companion OVMF directory:
+Start importing an existing Golden Gate system disk with a prebuilt OpenCore image and companion OVMF directory (returns `operationId`):
 
 ```powershell
 reims-go plugin run reims.goldengate import `
   name=macos-goldengate `
-  diskId@file=D:\Images\goldengate-system.qcow2 `
-  openCoreId@file=D:\Images\OpenCore.qcow2 `
-  ovmfDirId@efi=D:\Images\ovmf `
-  ipswId@file=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
+  diskPath=D:\Images\goldengate-system.qcow2 `
+  openCorePath=D:\Images\OpenCore.qcow2 `
+  ovmfDir=D:\Images\ovmf `
+  ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
 ```
 
-Query or cancel an active operation from another terminal:
+Query progress or cancel an active operation:
 
 ```powershell
-reims-go plugin run reims.goldengate operation-status
+reims-go plugin run reims.goldengate operation-status operationId=op-123456
 reims-go plugin run reims.goldengate cancel operationId=op-123456
 ```
 
-## Permissions and Per-VM Settings
+Safely start a registered locked Golden Gate VM without overwriting OpenCore:
+
+```powershell
+reims-go plugin run reims.goldengate launch-vm name=macos-goldengate
+```
+
+## Permissions and Settings
 
 ### Manifest Permissions
 
 | Permission | Risk Tier | Purpose |
 | :--- | :--- | :--- |
-| `ui:slot` | Medium | Mount the **Golden Gate (macOS 27)** sidebar view and invoke plugin commands from the sandboxed panel. |
-| `fs:pick` | Medium | Open native file/directory pickers (`file.pick` and `file.pickDirectory` for `efi`, `work`, `target`) and resolve user-selected input files for the active operation. |
-| `vm:read` | Low | Read host macOS runtime capabilities, hardware summary, donor session status, and authorized donor VM candidates. |
-| `vm:control` | High | Start/stop isolated donor VM sessions, build OpenCore images, import and register Golden Gate VMs, and start newly created VMs. Requires explicit user approval. |
-| `task:progress` | Low | Report multi-stage build/import progress to the host task bar and bind cooperative cancellation. |
+| `ui:slot` | Medium | Mount the **Golden Gate (macOS 27)** sidebar view and invoke plugin commands via `bridgeApi ^1.0.0`. |
 
-### Per-VM Settings (`x-scope: "vm"`)
+`reims.goldengate` declares only `ui:slot` and does not depend on host reverse RPCs or host file grants. Because it is a community L3 plugin shipping a native executable (`bin/reims-goldengate.exe`), enabling it requires L3 execution approval in Reims-Go, and the sidecar runs with the current Windows user account's OS privileges.
 
-- `allow_ai_access` (`boolean`, default `false`): Authorizes a stopped macOS 26 Tahoe VM to be used as an isolated donor session by `reims.goldengate`. Can only be toggled by the user in Reims-Go settings.
-- `ssh_user` (`string`, default `""`): Default guest SSH username used when connecting to that donor VM.
+### Plugin Settings
 
-## Locked OpenCore Protection
+- `data_root` (`string`, default `""`, app-level): Optional override for the Reims-Go portable data directory; when empty, resolved upward automatically from the plugin's `dataDir`.
+- `ssh_user` (`string`, default `""`, `x-scope: "vm"`): Default guest SSH username used when connecting to a specific donor VM.
 
-VMs created or imported by `reims.goldengate` are registered with `.reims-go-custom-opencore.json` (`locked_opencore: true`). While locked, Reims-Go skips automatic `startprep` OpenCore regeneration, blocks routine OpenCore image updates, and restricts graphics mode rewrites that would overwrite the patched Golden Gate boot image.
+## Locked OpenCore and Safe Startup
 
-If you intentionally want to remove this lock and return the VM to standard Reims-Go OpenCore management, power off the VM first and run:
+VMs created or imported by `reims.goldengate` are marked with `.reims-go-custom-opencore.json` (`locked_opencore: true`) in the VM directory. `reims.goldengate` uses this marker to list locked VMs under `lockedVMs`, exclude them from donor selection, and start them via `launch-vm` (`startLockedOpenCore`), which parses `reims-ctl command <name>` and launches QEMU directly in a detached process group (rotating logs and waiting for the PID and main QMP greeting) without calling `reims-ctl start`.
 
-```powershell
-reims-go vm unlock-opencore <name> --yes
-```
-
-Unlocking allows Reims-Go to replace or modify the OpenCore image on future updates or startup preparation, which can prevent macOS 27 Golden Gate from booting.
+Until generic locked-OpenCore protection is merged into the upstream `Reims-Go` main repository, stock `Reims-Go` does not skip `startprep` OpenCore regeneration during normal VM startup. Do not start Golden Gate VMs from the main Reims-Go VM list or `reims-go vm start <name>`; always start them from the plugin panel or `reims-go plugin run reims.goldengate launch-vm name=<name>`.
 
 ## Local Build and Packaging
 
-Building from source requires Go 1.26 or later on Windows x64 and a `reims-go` CLI supporting `pluginApi 1.3.0` and `bridgeApi 1.1.0`.
+Building from source requires Go 1.26 or later on Windows x64 and a stock `reims-go` CLI (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`).
 
-Run tests, compile the sidecar, validate the manifest/static security rules, and build the `.zip` archive from the repository root:
+Run tests, compile the sidecar, validate manifest and static security rules, and build the `.zip` archive from the repository root:
 
 ```powershell
 $env:CGO_ENABLED = "0"
@@ -203,14 +201,14 @@ reims-go plugin doctor .
 reims-go plugin pack .
 ```
 
-For local development against an unpacked checkout, link and enable the directory in Reims-Go:
+Install the packaged `.zip` archive (or link a local checkout with `reims-go plugin link .`) and enable the plugin in stock Reims-Go:
 
 ```powershell
-reims-go plugin link .
+reims-go plugin install .\reims.goldengate-0.1.0-alpha.1.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack .` produces `reims.goldengate-0.1.0-alpha.1.zip` and prints its SHA-256 digest. Release packaging (`plugin doctor` / `plugin pack` / GitHub Actions release workflow) and [`reims-go/plugins`](https://github.com/reims-go/plugins) marketplace listing require the upstream `Reims-Go` host used by release and registry checks to include `pluginApi 1.3.0` and `bridgeApi 1.1.0`. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`) for `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); replace the `sha256` placeholder after the GitHub Release archive is published.
+`reims-go plugin pack .` produces `reims.goldengate-0.1.0-alpha.1.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`, `"version": "0.1.0-alpha.1"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); replace the `sha256` placeholder after publishing the GitHub Release archive.
 
 ## License
 

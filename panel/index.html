@@ -90,6 +90,20 @@
       </div>
     </section>
 
+    <!-- Installed Locked OpenCore VMs -->
+    <section class="gg-card is-hidden" id="locked-vms-card" aria-label="Installed locked OpenCore VMs">
+      <div class="gg-card-head" data-i18n="lockedVMsTitle">已安装的锁定自定义 OpenCore 虚拟机</div>
+      <div class="gg-card-sub-note" data-i18n="lockedVMsHint">在主仓支持锁定保护前，请通过此处安全启动，可防止自定义 OpenCore 引导镜像被覆盖。</div>
+      <div class="gg-rows" id="locked-vms-list"></div>
+      <div class="gg-row-notice is-hidden" id="locked-vm-feedback-wrap">
+        <div class="gg-notice" id="locked-vm-feedback" role="status">
+          <div class="gg-notice-body">
+            <div class="gg-notice-title" id="locked-vm-feedback-text"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <nav class="gg-segmented" id="mode-tabs" role="tablist" aria-label="Mode">
       <button type="button" role="tab" class="gg-seg-btn is-active" id="tab-build" data-mode="build" aria-selected="true" data-i18n="tabBuild">从供体构建</button>
       <button type="button" role="tab" class="gg-seg-btn" id="tab-import" data-mode="import" aria-selected="false" data-i18n="tabImport">导入已有磁盘</button>
@@ -120,6 +134,7 @@
         <li class="gg-step" data-step="upload"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepUpload">导入</span></li>
         <li class="gg-step" data-step="complete"><span class="gg-step-dot"></span><span class="gg-step-label" data-i18n="stepComplete">完成</span></li>
       </ol>
+      <div class="gg-op-keepalive" id="op-keepalive-hint" data-i18n="keepOpenHint">构建期间请保持本页面打开，避免宿主回收后台进程。</div>
     </section>
 
     <!-- Canceled Notice -->
@@ -168,7 +183,10 @@
           </div>
           <div class="gg-notice-sub is-hidden" id="result-started-msg"></div>
         </div>
-        <button type="button" class="gg-btn gg-btn-ghost" id="btn-result-new" data-i18n="newOperation">新建</button>
+        <div class="gg-hstack">
+          <button type="button" class="gg-btn gg-btn-primary is-hidden" id="btn-result-launch" data-i18n="launchSafely">锁定启动</button>
+          <button type="button" class="gg-btn gg-btn-ghost" id="btn-result-new" data-i18n="newOperation">新建</button>
+        </div>
       </div>
 
       <div class="gg-notice gg-notice-warn is-hidden" id="panel-start-error" role="alert">
@@ -201,14 +219,19 @@
             </div>
           </div>
 
-          <div class="gg-row">
+          <div class="gg-row gg-row-block">
             <div class="gg-row-info">
-              <div class="gg-row-title" data-i18n="fieldTargetDir">目标目录</div>
+              <label class="gg-row-title" for="input-target-dir" data-i18n="fieldTargetDir">目标目录</label>
               <div class="gg-row-desc" id="desc-target-dir" data-i18n="fieldTargetDirDefault">默认保存在 Reims 虚拟机目录中</div>
             </div>
-            <div class="gg-row-ctrl gg-hstack">
-              <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-target-dir" data-i18n="useDefault">恢复默认</button>
-              <button type="button" class="gg-btn" id="btn-pick-target-dir" data-i18n="chooseFolder">选择目录</button>
+            <div class="gg-row-block-ctrl">
+              <div class="gg-path-bar">
+                <input id="input-target-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                <div class="gg-hstack">
+                  <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-target-dir" data-i18n="useDefault">恢复默认</button>
+                  <button type="button" class="gg-btn" id="btn-pick-target-dir" data-i18n="browse">浏览</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -272,15 +295,15 @@
 
             <div class="gg-row gg-row-block" id="row-ipsw">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldIPSW">本地 IPSW 固件</div>
+                <label class="gg-row-title" for="input-ipsw" data-i18n="fieldIPSW">本地 IPSW 固件</label>
                 <div class="gg-row-desc" id="desc-ipsw" data-i18n="fieldIPSWDesc">选择本地 macOS 27 Restore IPSW，或留空以使用已缓存文件。</div>
               </div>
               <div class="gg-row-block-ctrl">
-                <div class="gg-file-bar">
-                  <span class="gg-file-pill gg-mono" id="label-ipsw" data-i18n="notSelected">未选择</span>
+                <div class="gg-path-bar">
+                  <input id="input-ipsw" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
                   <div class="gg-hstack">
                     <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ipsw" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-ipsw" data-i18n="chooseFile">选择文件</button>
+                    <button type="button" class="gg-btn" id="btn-pick-ipsw" data-i18n="browse">浏览</button>
                     <button type="button" class="gg-btn" id="btn-inspect-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
                   </div>
                 </div>
@@ -293,14 +316,19 @@
               </div>
             </div>
 
-            <div class="gg-row">
+            <div class="gg-row gg-row-block">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldKDK">本地 Tahoe KDK</div>
+                <label class="gg-row-title" for="input-kdk" data-i18n="fieldKDK">本地 Tahoe KDK</label>
                 <div class="gg-row-desc" id="desc-kdk"></div>
               </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-kdk" data-i18n="useDefault">恢复默认</button>
-                <button type="button" class="gg-btn" id="btn-pick-kdk" data-i18n="chooseFile">选择文件</button>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-kdk" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-kdk" data-i18n="useDefault">恢复默认</button>
+                    <button type="button" class="gg-btn" id="btn-pick-kdk" data-i18n="browse">浏览</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -315,26 +343,36 @@
           </summary>
           <div class="gg-card gg-advanced-card">
             <div class="gg-rows">
-              <div class="gg-row">
+              <div class="gg-row gg-row-block">
                 <div class="gg-row-info">
-                  <div class="gg-row-title" data-i18n="fieldReleaseManifest">Release Manifest JSON</div>
+                  <label class="gg-row-title" for="input-manifest" data-i18n="fieldReleaseManifest">Release Manifest JSON</label>
                   <div class="gg-row-desc" id="desc-manifest" data-i18n="fieldReleaseManifestDesc">可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。</div>
                 </div>
-                <div class="gg-row-ctrl gg-hstack">
-                  <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-manifest" data-i18n="clear">清除</button>
-                  <button type="button" class="gg-btn" id="btn-pick-manifest" data-i18n="chooseFile">选择文件</button>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-manifest" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-manifest" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-manifest" data-i18n="browse">浏览</button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div class="gg-row" id="row-release-sig">
+              <div class="gg-row gg-row-block" id="row-release-sig">
                 <div class="gg-row-info">
-                  <div class="gg-row-title" data-i18n="fieldReleaseSig">Manifest 签名文件（.sig）</div>
+                  <label class="gg-row-title" for="input-sig" data-i18n="fieldReleaseSig">Manifest 签名文件（.sig）</label>
                   <div class="gg-row-desc" id="desc-sig" data-i18n="fieldReleaseSigDesc">使用自定义 Manifest 时默认需要配套签名文件。</div>
                   <div class="gg-field-error is-hidden" id="err-release-sig" role="alert"></div>
                 </div>
-                <div class="gg-row-ctrl gg-hstack">
-                  <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-sig" data-i18n="clear">清除</button>
-                  <button type="button" class="gg-btn" id="btn-pick-sig" data-i18n="chooseFile">选择文件</button>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-sig" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-sig" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-sig" data-i18n="browse">浏览</button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -376,14 +414,19 @@
               </div>
             </div>
 
-            <div class="gg-row">
+            <div class="gg-row gg-row-block">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldWorkDir">临时工作目录</div>
+                <label class="gg-row-title" for="input-work-dir" data-i18n="fieldWorkDir">临时工作目录</label>
                 <div class="gg-row-desc" id="desc-work-dir"></div>
               </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-work-dir" data-i18n="useDefault">恢复默认</button>
-                <button type="button" class="gg-btn" id="btn-pick-work-dir" data-i18n="chooseFolder">选择目录</button>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-work-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-work-dir" data-i18n="useDefault">恢复默认</button>
+                    <button type="button" class="gg-btn" id="btn-pick-work-dir" data-i18n="browse">浏览</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -395,64 +438,84 @@
         <section class="gg-card">
           <div class="gg-card-head" data-i18n="sectionImportFiles">已有磁盘与引导文件</div>
           <div class="gg-rows">
-            <div class="gg-row">
+            <div class="gg-row gg-row-block">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldImportDisk">系统磁盘镜像（必选）</div>
+                <label class="gg-row-title" for="input-import-disk" data-i18n="fieldImportDisk">系统磁盘镜像（必选）</label>
                 <div class="gg-row-desc" id="desc-import-disk" data-i18n="fieldImportDiskDesc">选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。</div>
                 <div class="gg-field-error is-hidden" id="err-import-disk" role="alert"></div>
               </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-disk" data-i18n="clear">清除</button>
-                <button type="button" class="gg-btn" id="btn-pick-import-disk" data-i18n="chooseFile">选择文件</button>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-import-disk" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-disk" data-i18n="clear">清除</button>
+                    <button type="button" class="gg-btn" id="btn-pick-import-disk" data-i18n="browse">浏览</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="gg-row">
+            <div class="gg-row gg-row-block">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldOpenCore">OpenCore 引导镜像</div>
+                <label class="gg-row-title" for="input-opencore" data-i18n="fieldOpenCore">OpenCore 引导镜像</label>
                 <div class="gg-row-desc" id="desc-opencore" data-i18n="fieldOpenCoreDesc">选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。</div>
                 <div class="gg-field-error is-hidden" id="err-import-boot" role="alert"></div>
               </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-opencore" data-i18n="clear">清除</button>
-                <button type="button" class="gg-btn" id="btn-pick-opencore" data-i18n="chooseFile">选择文件</button>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-opencore" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-opencore" data-i18n="clear">清除</button>
+                    <button type="button" class="gg-btn" id="btn-pick-opencore" data-i18n="browse">浏览</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="gg-row">
+            <div class="gg-row gg-row-block">
               <div class="gg-row-info">
-                <div class="gg-row-title" id="title-ovmf-dir" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</div>
+                <label class="gg-row-title" for="input-ovmf-dir" id="title-ovmf-dir" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</label>
                 <div class="gg-row-desc" id="desc-ovmf-dir" data-i18n="fieldOVMFDirDesc">可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。</div>
                 <div class="gg-field-error is-hidden" id="err-ovmf-dir" role="alert"></div>
               </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ovmf-dir" data-i18n="clear">清除</button>
-                <button type="button" class="gg-btn" id="btn-pick-ovmf-dir" data-i18n="chooseFolder">选择目录</button>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-ovmf-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ovmf-dir" data-i18n="clear">清除</button>
+                    <button type="button" class="gg-btn" id="btn-pick-ovmf-dir" data-i18n="browse">浏览</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="gg-row">
+            <div class="gg-row gg-row-block">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldEFIDir">EFI 目录</div>
+                <label class="gg-row-title" for="input-efi-dir" data-i18n="fieldEFIDir">EFI 目录</label>
                 <div class="gg-row-desc" id="desc-efi-dir" data-i18n="fieldEFIDirDesc">选择包含 OpenCore 引导文件的 EFI 目录（选择后支持在导入时注入 Reims GPU 驱动）。</div>
               </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-efi-dir" data-i18n="clear">清除</button>
-                <button type="button" class="gg-btn" id="btn-pick-efi-dir" data-i18n="chooseFolder">选择目录</button>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-efi-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-efi-dir" data-i18n="clear">清除</button>
+                    <button type="button" class="gg-btn" id="btn-pick-efi-dir" data-i18n="browse">浏览</button>
+                  </div>
+                </div>
               </div>
             </div>
 
             <div class="gg-row gg-row-block" id="row-import-ipsw">
               <div class="gg-row-info">
-                <div class="gg-row-title" data-i18n="fieldImportIPSW">源 IPSW 固件（可选）</div>
+                <label class="gg-row-title" for="input-import-ipsw" data-i18n="fieldImportIPSW">源 IPSW 固件（可选）</label>
                 <div class="gg-row-desc" id="desc-import-ipsw" data-i18n="fieldImportIPSWDesc">可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。</div>
               </div>
               <div class="gg-row-block-ctrl">
-                <div class="gg-file-bar">
-                  <span class="gg-file-pill gg-mono" id="label-import-ipsw" data-i18n="notSelected">未选择</span>
+                <div class="gg-path-bar">
+                  <input id="input-import-ipsw" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
                   <div class="gg-hstack">
                     <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-ipsw" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-import-ipsw" data-i18n="chooseFile">选择文件</button>
+                    <button type="button" class="gg-btn" id="btn-pick-import-ipsw" data-i18n="browse">浏览</button>
                     <button type="button" class="gg-btn" id="btn-inspect-import-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
                   </div>
                 </div>

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/reims-go/reims-goldengate/internal/sidecar"
+	"github.com/reims-go/reims-goldengate/internal/reimsenv"
 )
 
-func assembleOverSSH(ctx context.Context, ssh sidecar.DonorSSH, workspace, script string) error {
+func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, script string) error {
 	exe, err := exec.LookPath("ssh")
 	if err != nil {
 		return fmt.Errorf("OpenSSH client not found in PATH: %w", err)
@@ -38,7 +38,7 @@ func assembleOverSSH(ctx context.Context, ssh sidecar.DonorSSH, workspace, scrip
 	return nil
 }
 
-func waitSSH(ctx context.Context, ssh sidecar.DonorSSH) error {
+func waitSSH(ctx context.Context, ssh reimsenv.DonorSSH) error {
 	addr := net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port))
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()

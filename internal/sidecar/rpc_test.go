@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func TestServerInterleavesCommandsAndHostReplies(t *testing.T) {
+func TestServerInterleavesCommandsAndWaitsForShutdown(t *testing.T) {
 	plugin, host := net.Pipe()
 	defer plugin.Close()
 	defer host.Close()
@@ -21,19 +21,21 @@ func TestServerInterleavesCommandsAndHostReplies(t *testing.T) {
 	}
 	srv := New(plugin, plugin)
 	done := make(chan error, 1)
+	entered := make(chan struct{})
+	closed := make(chan struct{})
 	go func() {
 		done <- srv.Serve(func(ctx context.Context, command string, _ json.RawMessage) (interface{}, error) {
 			switch command {
 			case "build":
-				var out HostOK
-				err := srv.CallHost(ctx, "host/operation.start", struct{}{}, &out)
-				return out, err
+				close(entered)
+				<-ctx.Done()
+				return "canceled", nil
 			case "status":
 				return srv.DataDir(), nil
 			default:
 				return nil, errors.New("unexpected command")
 			}
-		})
+		}, func() { close(closed) })
 	}()
 	send := func(body string) {
 		t.Helper()
@@ -55,30 +57,31 @@ func TestServerInterleavesCommandsAndHostReplies(t *testing.T) {
 		return m
 	}
 	send(`{"jsonrpc":"2.0","id":"initialize","method":"plugin/initialize","params":{"dataDir":"plugin-data"}}`)
-	if reply := receive(); string(reply.ID) != `"initialize"` || !strings.Contains(string(reply.Result), `"pluginApi":"1.3.0"`) {
+	if reply := receive(); string(reply.ID) != `"initialize"` || !strings.Contains(string(reply.Result), `"pluginApi":"1.2.0"`) {
 		t.Fatalf("initialize: %+v", reply)
 	}
 	send(`{"jsonrpc":"2.0","id":101,"method":"command/invoke","params":{"command":"build","args":{}}}`)
-	reverse := receive()
-	if reverse.Method != "host/operation.start" || string(reverse.ID) == "" {
-		t.Fatalf("reverse call: %+v", reverse)
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("handler was not called")
 	}
 	send(`{"jsonrpc":"2.0","id":102,"method":"command/invoke","params":{"command":"status","args":{}}}`)
 	if reply := receive(); string(reply.ID) != "102" || string(reply.Result) != `"plugin-data"` {
 		t.Fatalf("status: %+v", reply)
-	}
-	send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"ok":true}}`, reverse.ID))
-	if reply := receive(); string(reply.ID) != "101" || string(reply.Result) != `{"ok":true}` {
-		t.Fatalf("build: %+v", reply)
 	}
 	send(`{"jsonrpc":"2.0","id":103,"method":"unknown"}`)
 	if reply := receive(); reply.Error == nil || reply.Error.Code != MethodNotFound {
 		t.Fatalf("unknown method: %+v", reply)
 	}
 	send(`{"jsonrpc":"2.0","id":104,"method":"plugin/shutdown"}`)
+	if reply := receive(); string(reply.ID) != "101" || string(reply.Result) != `"canceled"` {
+		t.Fatalf("build: %+v", reply)
+	}
 	if reply := receive(); string(reply.ID) != "104" || string(reply.Result) != "null" {
 		t.Fatalf("shutdown: %+v", reply)
 	}
+	<-closed
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

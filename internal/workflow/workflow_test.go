@@ -11,103 +11,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
+	"runtime"
+	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
-	"github.com/reims-go/reims-goldengate/internal/sidecar"
+	"github.com/reims-go/reims-goldengate/internal/reimsenv"
 )
-
-type mockHost struct {
-	data   string
-	files  map[string]sidecar.PickedFile
-	onCall func(string, interface{}, interface{}) (bool, error)
-	mu     sync.Mutex
-	calls  []string
-}
-
-func (h *mockHost) DataDir() string { return h.data }
-
-func (h *mockHost) CallHost(_ context.Context, method string, in, out interface{}) error {
-	logged := method
-	if stop, ok := in.(sidecar.DonorSessionStopRequest); ok {
-		logged += "/" + stop.Outcome
-	}
-	h.mu.Lock()
-	h.calls = append(h.calls, logged)
-	h.mu.Unlock()
-	if h.onCall != nil {
-		if handled, err := h.onCall(method, in, out); handled {
-			return err
-		}
-	}
-	switch method {
-	case "host/operation.start":
-		id := in.(sidecar.OperationStartRequest).OperationID
-		if id == "" {
-			id = "op-inspect"
-		}
-		*out.(*sidecar.OperationStartResult) = sidecar.OperationStartResult{OperationID: id, TaskID: "task-1"}
-	case "host/operation.status":
-		*out.(*sidecar.OperationStatus) = sidecar.OperationStatus{Status: "running"}
-	case "host/operation.update", "host/operation.finish", "host/operation.cancel", "host/vm.start":
-		*out.(*sidecar.HostOK) = sidecar.HostOK{OK: true}
-	case "host/macos.runtimeCapabilities":
-		*out.(*sidecar.RuntimeCapabilities) = sidecar.RuntimeCapabilities{Supported: true, PrebuiltKextsReady: true}
-	case "host/fs.resolvePickedFile":
-		req := in.(sidecar.ResolvePickedFileRequest)
-		if req.OperationID == "" {
-			return errors.New("file handle was resolved without an operation")
-		}
-		file, ok := h.files[req.ID]
-		if !ok {
-			return fmt.Errorf("unknown grant %q", req.ID)
-		}
-		*out.(*sidecar.PickedFile) = file
-	case "host/vm.donorSession.start":
-		*out.(*sidecar.DonorSessionStartResult) = sidecar.DonorSessionStartResult{SessionID: "donor-session", State: "starting"}
-	case "host/vm.donorSession.status":
-		*out.(*sidecar.DonorSessionStatus) = sidecar.DonorSessionStatus{
-			SessionID: "donor-session", State: "ready", SSH: &sidecar.DonorSSH{Host: "127.0.0.1", Port: 2200, User: "admin"},
-		}
-	case "host/vm.donorSession.stop":
-		*out.(*sidecar.DonorSessionStopResult) = sidecar.DonorSessionStopResult{SessionID: "donor-session", State: "stopped", DiskID: "disk-artifact"}
-	case "host/macos.buildOpenCore":
-		*out.(*sidecar.BuildOpenCoreResult) = sidecar.BuildOpenCoreResult{ArtifactID: "oc-artifact", ReimsKextsInjected: true}
-	case "host/vm.import":
-		*out.(*sidecar.VMImportResult) = sidecar.VMImportResult{
-			Ref: sidecar.VMRef{DriverID: macOSDriver, Name: in.(sidecar.VMImportRequest).Name},
-			Dir: "vm-directory", DiskPath: "disk.qcow2", OpenCorePath: "opencore.qcow2", EFIPath: "efi-tree",
-		}
-	default:
-		return fmt.Errorf("unexpected host call %q", method)
-	}
-	return nil
-}
-
-func (h *mockHost) assertCallOrder(t *testing.T, methods ...string) {
-	t.Helper()
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	i := 0
-	for _, called := range h.calls {
-		if i < len(methods) && called == methods[i] {
-			i++
-		}
-	}
-	if i != len(methods) {
-		t.Fatalf("expected %v in order, got %v", methods, h.calls)
-	}
-}
 
 const goldenIPSWPlist = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>ProductVersion</key><string>27.2.1</string><key>ProductBuildVersion</key><string>26B131</string></dict></plist>`
 
@@ -130,57 +48,6 @@ func ipswFixture(t *testing.T, dir string) string {
 	return file
 }
 
-func buildFixture(t *testing.T) (*Workflow, *mockHost) {
-	t.Helper()
-	data := t.TempDir()
-	inputs := filepath.Join(data, "inputs")
-	if err := os.Mkdir(inputs, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	kdk := []byte("donor kernel fixture")
-	for name, body := range map[string][]byte{
-		"kdk.dmg": kdk, "release.json": []byte("{}"), "release.json.sig": []byte("test signature"),
-	} {
-		if err := os.WriteFile(filepath.Join(inputs, name), body, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ipsw := ipswFixture(t, inputs)
-	raw, err := os.ReadFile(ipsw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/goldengate.ipsw" {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write(raw)
-	}))
-	t.Cleanup(server.Close)
-	h := &mockHost{
-		data: data,
-		files: map[string]sidecar.PickedFile{
-			"local-ipsw": {Path: ipsw}, "kdk": {Path: filepath.Join(inputs, "kdk.dmg")},
-			"release": {Path: filepath.Join(inputs, "release.json")}, "signature": {Path: filepath.Join(inputs, "release.json.sig")},
-			"work": {Path: data, IsDir: true, Purpose: "work"}, "target": {Path: data, IsDir: true, Purpose: "target"},
-		},
-	}
-	w := New(h)
-	w.manifest = goldengate.Manifest{SystemAssets: []goldengate.UpstreamAsset{
-		{ID: "kdk", Name: "kdk.dmg", SHA256: fmt.Sprintf("%x", sha256.Sum256(kdk))},
-		{ID: "restore-ipsw", Name: "goldengate.ipsw", URL: server.URL + "/goldengate.ipsw", SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))},
-	}}
-	w.validateBuild = func(opts goldengate.BuildOptions) error {
-		err := goldengate.ValidateBuildOptions(opts)
-		if err != nil && strings.Contains(err.Error(), "insufficient disk space") {
-			return nil
-		}
-		return err
-	}
-	return w, h
-}
-
 func donorBridge(t *testing.T, script string) (url, auth string) {
 	t.Helper()
 	endpoints := regexp.MustCompile("bridge='http://10\\.0\\.2\\.2:([0-9]+)'\\nauth='Authorization: (Bearer [0-9a-f]+)'").FindStringSubmatch(script)
@@ -198,10 +65,14 @@ func uploadEFI(ctx context.Context, url, auth string) error {
 	for _, file := range []string{
 		"EFI/BOOT/BOOTx64.efi", "EFI/OC/OpenCore.efi", "EFI/OC/config.plist", "EFI/OC/Kexts/HaoExec.kext/Contents/Info.plist",
 	} {
-		if err := archive.WriteHeader(&tar.Header{Name: file, Typeflag: tar.TypeReg, Mode: 0o644, Size: 3}); err != nil {
+		data := "EFI"
+		if strings.HasSuffix(file, "/config.plist") {
+			data = efiConfig
+		}
+		if err := archive.WriteHeader(&tar.Header{Name: file, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(data))}); err != nil {
 			return err
 		}
-		if _, err := archive.Write([]byte("EFI")); err != nil {
+		if _, err := archive.Write([]byte(data)); err != nil {
 			return err
 		}
 	}
@@ -224,435 +95,554 @@ func uploadEFI(ctx context.Context, url, auth string) error {
 	return nil
 }
 
-func TestBuildWithCLIArguments(t *testing.T) {
-	w, h := buildFixture(t)
-	var donor sidecar.DonorSessionStartRequest
-	var imported sidecar.VMImportRequest
-	var finished sidecar.OperationFinishRequest
-	h.onCall = func(method string, in, _ interface{}) (bool, error) {
-		switch method {
-		case "host/vm.donorSession.start":
-			donor = in.(sidecar.DonorSessionStartRequest)
-		case "host/macos.buildOpenCore":
-			req := in.(sidecar.BuildOpenCoreRequest)
-			if !req.InjectReimsGPU || !strings.HasPrefix(req.EFIPath, h.data) {
-				return true, fmt.Errorf("unexpected OpenCore request: %+v", req)
-			}
-			if err := goldengate.ValidateEFITree(req.EFIPath); err != nil {
-				return true, err
-			}
-		case "host/vm.import":
-			imported = in.(sidecar.VMImportRequest)
-		case "host/operation.finish":
-			finished = in.(sidecar.OperationFinishRequest)
+const efiConfig = `<plist><dict><key>Kernel</key><dict><key>Add</key><array/></dict><key>UEFI</key><dict><key>APFS</key><dict/></dict></dict></plist>`
+
+func TestMain(m *testing.M) {
+	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
+	case "reims-ctl", "reims-util", "qemu-img", "qemu-system-x86_64":
+		if err := fakeRuntime(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
-		return false, nil
+		os.Exit(0)
 	}
-	w.assemble = func(ctx context.Context, ssh sidecar.DonorSSH, _ string, script string) error {
-		if ssh != (sidecar.DonorSSH{Host: "127.0.0.1", Port: 2200, User: "admin"}) || !strings.Contains(script, "target=$(find_target 128)") {
-			return errors.New("the donor SSH settings or target size were lost")
-		}
-		url, auth := donorBridge(t, script)
-		return uploadEFI(ctx, url, auth)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	result, err := w.Invoke(ctx, "build", json.RawMessage(`{
-  "operationId":"op-build","name":"gold","donorName":"tahoe-donor","sshUser":"admin",
-  "targetDirId":"target","workDirId":"work","downloadIPSW":"true","kdkId":"kdk",
-  "releaseManifestId":"release","releaseSigId":"signature","diskSizeGiB":"128",
-  "cpus":"4","memory":"8G","resolution":"1920x1080","gpu":"auto","injectReimsGPU":"true","start":"false"
- }`))
-	if err != nil {
+	os.Exit(m.Run())
+}
+
+func put(t *testing.T, path, contents string) {
+	t.Helper()
+	if err := fakeWrite(path, []byte(contents)); err != nil {
 		t.Fatal(err)
-	}
-	build := result.(buildResult)
-	if build.OperationID != "op-build" || build.TaskID != "task-1" || build.Name != "gold" || build.Ref.Name != "gold" {
-		t.Fatalf("result: %+v", build)
-	}
-	if donor.Ref != (sidecar.VMRef{DriverID: macOSDriver, Name: "tahoe-donor"}) || donor.WorkDirID != "work" || donor.SizeGiB != 128 || donor.SSHUser != "admin" {
-		t.Fatalf("donor request: %+v", donor)
-	}
-	if imported.DiskID != "disk-artifact" || imported.OpenCoreID != "oc-artifact" || imported.EFIPath != "" || imported.TargetDirID != "target" ||
-		imported.MacOSVersion != "27.2.1" || imported.Build != "26B131" || imported.CustomOpenCoreKind != "goldengate-26B131" ||
-		imported.CPUs != 4 || imported.Start || !imported.InjectReimsGPU || imported.SourceIPSWName != "goldengate.ipsw" {
-		t.Fatalf("import request: %+v", imported)
-	}
-	if finished.Status != "done" || finished.OperationID != "op-build" {
-		t.Fatalf("finish request: %+v", finished)
-	}
-	h.assertCallOrder(t, "host/operation.start", "host/fs.resolvePickedFile", "host/vm.donorSession.start", "host/vm.donorSession.status",
-		"host/vm.donorSession.stop/complete", "host/macos.buildOpenCore", "host/vm.import", "host/operation.finish")
-	if state := w.snapshot("op-build"); state.Status != "done" || state.Step != goldengate.StepComplete || state.Progress != 100 || state.Result == nil {
-		t.Fatalf("operation status: %+v", state)
 	}
 }
 
-func TestBuildBridgesOnlyDeclaredReleaseAssets(t *testing.T) {
-	w, h := buildFixture(t)
-	release := h.files["release"].Path
-	for name, body := range map[string]string{
-		filepath.Base(release): `{"downloads":[{"name":"declared [1].tar"},{"name":"remote-only.tar"}]}`,
-		"declared [1].tar":     "local asset", "secret.txt": "unrelated file",
-	} {
-		if err := os.WriteFile(filepath.Join(filepath.Dir(release), name), []byte(body), 0o644); err != nil {
+func fixture(t *testing.T) (*Workflow, string, string) {
+	t.Helper()
+	root, err := os.MkdirTemp("", "gg-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("REIMS_GO_DATA_ROOT", "")
+	t.Setenv("REIMS_CTL_CONFIG_DIR", "")
+	t.Setenv("REIMS_CTL_DATA_DIR", "")
+	data := filepath.Join(root, "plugins", "data", "reims.goldengate")
+	t.Setenv("GOLDENGATE_FAKE_ROOT", root)
+	put(t, filepath.Join(data, ".fixture"), "")
+	put(t, filepath.Join(root, "reims-go.json"), `{"active_runtime":"fixture"}`)
+	put(t, filepath.Join(root, "plugins", "state.json"), `{"plugins":{"reims.goldengate":{"vm_settings":{"builtin.driver.reims-macos:tahoe":{"ssh_user":"saved-admin"}}}}}`)
+	bundle := filepath.Join(root, "runtimes", "fixture")
+	put(t, filepath.Join(bundle, "manifest.json"), `{"commit":"fixture"}`)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, exePath := range []string{"bin/reims-ctl", "bin/reims-util", "qemu/bin/qemu-img", "qemu/bin/qemu-system-x86_64", "qemu/bin/reims-vgpu-compile"} {
+		dest := filepath.Join(bundle, filepath.FromSlash(exePath))
+		if runtime.GOOS == "windows" {
+			dest += ".exe"
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-	w.assemble = func(ctx context.Context, _ sidecar.DonorSSH, _ string, script string) error {
-		if !strings.Contains(script, `fetch 'release-asset-declared%20%5B1%5D.tar' "$assets_dir/"'declared [1].tar'`) ||
-			strings.Contains(script, "secret.txt") || strings.Contains(script, "remote-only.tar") {
-			t.Error("unexpected release asset downloads in the donor script")
-		}
-		bridge, auth := donorBridge(t, script)
-		for key, want := range map[string]int{
-			"hao-release": http.StatusOK, "hao-release-signature": http.StatusOK,
-			"release-asset-declared [1].tar": http.StatusOK, "release-asset-secret.txt": http.StatusNotFound,
-			"release-asset-kdk.dmg": http.StatusNotFound, "release-asset-remote-only.tar": http.StatusNotFound,
-		} {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, bridge+"/files/"+url.PathEscape(key), nil)
+		if err := os.Link(exe, dest); err != nil {
+			raw, err := os.ReadFile(exe)
 			if err != nil {
-				return err
+				t.Fatal(err)
 			}
-			req.Header.Set("Authorization", auth)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(io.Discard, resp.Body)
-			if err := errors.Join(err, resp.Body.Close()); err != nil {
-				return err
-			}
-			if resp.StatusCode != want {
-				t.Errorf("bridge GET %s returned %d, want %d", key, resp.StatusCode, want)
+			if err := os.WriteFile(dest, raw, 0o755); err != nil {
+				t.Fatal(err)
 			}
 		}
-		return uploadEFI(ctx, bridge, auth)
 	}
-	if _, err := w.Invoke(t.Context(), "build", json.RawMessage(`{
-  "name":"gold","donorName":"donor","ipswId":"local-ipsw",
-  "kdkId":"kdk","releaseManifestId":"release","releaseSigId":"signature"
- }`)); err != nil {
-		t.Fatal(err)
+	prebuilt := filepath.Join(bundle, "prebuilt")
+	put(t, filepath.Join(prebuilt, "set.toml"), `MinKernel = "27.0.0"
+[[kext]]
+BundlePath = "Second.kext"
+ExecutablePath = "Contents/MacOS/Second"
+PlistPath = "Contents/Info.plist"
+Arch = "x86_64"
+[[kext]]
+BundlePath = "First.kext"
+ExecutablePath = "Contents/MacOS/First"
+PlistPath = "Contents/Info.plist"
+Arch = "x86_64"
+MinKernel = "26.0.0"
+`)
+	for _, name := range []string{"First", "Second"} {
+		put(t, filepath.Join(prebuilt, name+".kext", "Contents", "MacOS", name), "kext")
+		put(t, filepath.Join(prebuilt, name+".kext", "Contents", "Info.plist"), "plist")
 	}
+	var registration strings.Builder
+	for _, name := range []string{"tahoe", "suspended", "network-off"} {
+		dir := filepath.Join(root, "existing", name)
+		for _, file := range []string{"OVMF_VARS.fd", "OVMF_CODE.fd", ".reims-go-macos", ".reims-go-ssh-user"} {
+			put(t, filepath.Join(dir, file), "fixture")
+		}
+		if name == "suspended" {
+			put(t, filepath.Join(dir, "suspend.vmstate"), "suspended")
+		}
+		fmt.Fprintf(&registration, "\n[[vm]]\nname = %q\ndir = %q\n", name, dir)
+	}
+	put(t, filepath.Join(root, "config", "reims-ctl", "vms.toml"), registration.String())
+	w := New(func() string { return data })
+	t.Cleanup(w.Close)
+	return w, root, data
 }
 
-func TestImportAndInspect(t *testing.T) {
-	w, h := buildFixture(t)
-	var imported sidecar.VMImportRequest
-	h.onCall = func(method string, in, out interface{}) (bool, error) {
-		switch method {
-		case "host/vm.import":
-			imported = in.(sidecar.VMImportRequest)
-			*out.(*sidecar.VMImportResult) = sidecar.VMImportResult{
-				Ref: sidecar.VMRef{DriverID: macOSDriver, Name: imported.Name}, StartError: "start failed",
+func invoke(t *testing.T, w *Workflow, cmd string, args map[string]interface{}) interface{} {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := w.Invoke(t.Context(), cmd, raw)
+	if err != nil {
+		t.Fatalf("%s: %v", cmd, err)
+	}
+	return result
+}
+
+func startOperation(t *testing.T, w *Workflow, cmd string, args map[string]interface{}) startResult {
+	t.Helper()
+	started := time.Now()
+	result := invoke(t, w, cmd, args).(startResult)
+	if elapsed := time.Since(started); elapsed >= 100*time.Millisecond || result.OperationID == "" ||
+		result.Status != "running" || result.Operation.OperationID != result.OperationID || !result.Operation.Cancelable {
+		t.Fatalf("%s returned %+v after %s", cmd, result, elapsed)
+	}
+	return result
+}
+
+func waitOperation(t *testing.T, w *Workflow, id, status string) *operationState {
+	t.Helper()
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		reply := invoke(t, w, "operation-status", map[string]interface{}{"operationId": id})
+		state := reply.(struct {
+			Operation *operationState `json:"operation"`
+		}).Operation
+		if state != nil && state.Status != "running" && state.Status != "canceling" {
+			if state.Status != status {
+				t.Fatalf("expected %q, got %+v", status, state)
 			}
-			return true, nil
-		case "host/vm.list":
-			return true, json.Unmarshal([]byte(`{"vms":[
- {"driver_id":"builtin.driver.reims-macos","name":"authorized","state":"stopped","authorized":true,"ssh_username":"admin","macOSVersion":"26.7.3"},
- {"driver_id":"builtin.driver.reims-macos","name":"running","state":"running","authorized":true},
- {"driver_id":"builtin.driver.reims-macos","name":"unauthorized","state":"stopped"}
-]}`), out)
+			return state
 		}
-		return false, nil
+		time.Sleep(20 * time.Millisecond)
 	}
-	result, err := w.Invoke(t.Context(), "inspect-ipsw", json.RawMessage(`{"ipswId":"local-ipsw"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info := result.(ipswResult); !info.Supported || info.Name != "test.ipsw" || info.Version != "27.2.1" || info.Build != "26B131" || info.SizeBytes <= 0 {
-		t.Fatalf("inspect: %+v", info)
-	}
-	result, err = w.Invoke(t.Context(), "import", json.RawMessage(`{
-  "name":"gold","operationId":"op-import","diskId":"disk","efiDirId":"efi","ovmfDirId":"ovmf",
-  "ipswId":"local-ipsw","cpus":4,"start":"true","injectReimsGPU":false
- }`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	build := result.(buildResult)
-	if imported.DiskID != "disk" || imported.EFIDirID != "efi" || imported.OVMFDirID != "ovmf" || imported.SourceIPSWName != "test.ipsw" ||
-		!imported.Start || build.StartError != "start failed" {
-		t.Fatalf("request=%+v result=%+v", imported, build)
-	}
-	result, err = w.Invoke(t.Context(), "status", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	status := result.(statusResult)
-	if len(status.Donors) != 1 || status.Donors[0].Name != "authorized" || status.Donors[0].SSHUser != "admin" ||
-		status.Donors[0].MacOSVersion != "26.7.3" || status.ActiveOperation.Result.StartError != "start failed" {
+	t.Fatalf("operation %s did not reach %s: %+v", id, status, w.snapshot(id))
+	return nil
+}
+
+func TestStandaloneImportStatusAndLaunch(t *testing.T) {
+	w, root, _ := fixture(t)
+	status := invoke(t, w, "status", nil).(statusResult)
+	if !status.Supported || status.DataRoot != root || status.RuntimeCommit != "fixture" ||
+		!status.PrebuiltKextsReady || len(status.Donors) != 1 || status.Donors[0].SSHUser != "saved-admin" ||
+		status.Host.LogicalCPUs < 1 {
 		t.Fatalf("status: %+v", status)
 	}
-	if _, err := w.Invoke(t.Context(), "import", json.RawMessage(`{"start":"maybe"}`)); err == nil {
-		t.Fatal("invalid CLI boolean was accepted")
+	inputs := filepath.Join(root, "inputs")
+	disk := filepath.Join(inputs, "disk.qcow2")
+	put(t, disk, string(qcowFixture()))
+	ipsw := ipswFixture(t, inputs)
+	if result := invoke(t, w, "inspect-ipsw", map[string]interface{}{"ipswPath": ipsw}); !strings.Contains(fmt.Sprintf("%+v", result), goldengate.DefaultBuild) {
+		t.Fatalf("inspect: %+v", result)
 	}
-}
-
-func TestRetryStartImported(t *testing.T) {
-	for _, tc := range []struct {
-		name, inputID, wantID string
-		rpcErr                *sidecar.RPCError
-	}{
-		{name: "explicit ID", inputID: "selected-import", wantID: "selected-import"},
-		{name: "last completed import", wantID: "last-import"},
-		{name: "legacy host", wantID: "last-import", rpcErr: &sidecar.RPCError{Code: sidecar.MethodNotFound, Message: "method not found"}},
-		{name: "host rejects retry", wantID: "last-import", rpcErr: &sidecar.RPCError{Code: -32000, Message: "VM did not belong to this operation"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := &mockHost{onCall: func(method string, in, out interface{}) (bool, error) {
-				switch method {
-				case "host/vm.startImported":
-					raw, err := json.Marshal(in)
-					if want := fmt.Sprintf(`{"operationId":%q,"ref":{"driver_id":"builtin.driver.reims-macos","name":"gold"}}`, tc.wantID); err != nil || string(raw) != want {
-						t.Errorf("startImported request = %s, want %s", raw, want)
-					}
-					if tc.rpcErr != nil {
-						return true, tc.rpcErr
-					}
-					return true, json.Unmarshal([]byte(`{"started":true}`), out)
-				case "host/vm.start":
-					raw, err := json.Marshal(in)
-					if err != nil || string(raw) != `{"vm":"builtin.driver.reims-macos:gold"}` {
-						t.Errorf("legacy start request = %s", raw)
-					}
-				}
-				return false, nil
-			}}
-			w := New(h)
-			if _, err := w.Invoke(t.Context(), "import", json.RawMessage(`{"operationId":"last-import","name":"gold","diskId":"disk"}`)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := w.Invoke(t.Context(), "import", json.RawMessage(`{"operationId":"failed-import","name":"other"}`)); err == nil {
-				t.Fatal("expected the next import to fail")
-			}
-			args := `{"ref":{"driver_id":"macos","name":"gold"}}`
-			if tc.inputID != "" {
-				args = fmt.Sprintf(`{"ref":{"driver_id":"macos","name":"gold"},"operationId":%q}`, tc.inputID)
-			}
-			result, err := w.Invoke(t.Context(), "retry-start", json.RawMessage(args))
-			want := retryResult{OK: true, Started: true}
-			legacy := tc.rpcErr != nil && tc.rpcErr.Code == sidecar.MethodNotFound
-			if tc.rpcErr != nil && !legacy {
-				want = retryResult{Error: tc.rpcErr.Error()}
-			}
-			if err != nil || result != want {
-				t.Fatalf("retry start = %+v, %v, want %+v", result, err, want)
-			}
-			h.assertCallOrder(t, "host/vm.startImported")
-			if legacy {
-				h.assertCallOrder(t, "host/vm.startImported", "host/vm.start")
-			} else if slices.Contains(h.calls, "host/vm.start") {
-				t.Error("retry used legacy start without a method-not-found response")
-			}
-		})
+	efi := filepath.Join(inputs, "efi")
+	for name, data := range map[string]string{"EFI/BOOT/BOOTx64.efi": "boot", "EFI/OC/OpenCore.efi": "opencore", "EFI/OC/config.plist": efiConfig, "EFI/OC/Kexts/HaoExec.kext/Contents/Info.plist": "hao"} {
+		put(t, filepath.Join(efi, filepath.FromSlash(name)), data)
 	}
-}
-
-func TestOperationCancellation(t *testing.T) {
-	for _, source := range []string{"command", "host task"} {
-		t.Run(source, func(t *testing.T) {
-			w, h := buildFixture(t)
-			assembling := make(chan string, 1)
-			cancelHostTask := make(chan struct{})
-			var finish sidecar.OperationFinishRequest
-			h.onCall = func(method string, in, out interface{}) (bool, error) {
-				switch method {
-				case "host/operation.status":
-					select {
-					case <-cancelHostTask:
-						*out.(*sidecar.OperationStatus) = sidecar.OperationStatus{Canceled: true}
-						return true, nil
-					default:
-					}
-				case "host/operation.finish":
-					finish = in.(sidecar.OperationFinishRequest)
-				}
-				return false, nil
-			}
-			w.assemble = func(ctx context.Context, _ sidecar.DonorSSH, _ string, script string) error {
-				url, _ := donorBridge(t, script)
-				assembling <- url
-				<-ctx.Done()
-				return ctx.Err()
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			done := make(chan error, 1)
-			go func() {
-				_, err := w.Invoke(ctx, "build", json.RawMessage(`{
-     "operationId":"op-cancel","name":"gold","donorRef":{"driver_id":"macos","name":"donor"},
-     "ipswId":"local-ipsw","kdkId":"kdk","releaseManifestId":"release","releaseSigId":"signature","diskSizeGiB":80
-    }`))
-				done <- err
-			}()
-			var url string
-			select {
-			case url = <-assembling:
-			case err := <-done:
-				t.Fatalf("build exited before assembly: %v", err)
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			result, err := w.Invoke(ctx, "operation-status", json.RawMessage(`{"operationId":"op-cancel"}`))
-			raw, marshalErr := json.Marshal(result)
-			if err != nil || marshalErr != nil || !bytes.Contains(raw, []byte(`"cancelable":true`)) {
-				t.Fatalf("running operation: %s %v %v", raw, err, marshalErr)
-			}
-			if source == "command" {
-				reply, err := w.Invoke(ctx, "cancel", json.RawMessage(`{"operationId":"op-cancel"}`))
-				if err != nil || reply != (cancelResult{OK: true, OperationID: "op-cancel", Status: "canceling"}) {
-					t.Fatalf("cancel: %+v %v", reply, err)
-				}
-			} else {
-				close(cancelHostTask)
-			}
-			if err := <-done; !errors.Is(err, context.Canceled) {
-				t.Fatalf("build returned %v", err)
-			}
-			if state := w.snapshot(""); state.Status != "canceled" || state.Cancelable || state.Result != nil || finish.Status != "canceled" {
-				t.Fatalf("state=%+v finish=%+v", state, finish)
-			}
-			if reply, err := (&http.Client{Timeout: time.Second}).Get(url); err == nil {
-				reply.Body.Close()
-				t.Fatal("bridge still running")
-			}
-			h.assertCallOrder(t, "host/vm.donorSession.stop/cancel", "host/operation.finish")
-			if slices.Contains(h.calls, "host/vm.import") {
-				t.Fatal("a canceled build imported a VM")
-			}
-		})
-	}
-}
-
-func TestCancelHostImport(t *testing.T) {
-	host := &mockHost{}
-	w := New(host)
-	importing := make(chan struct{})
-	cancelRequested := make(chan struct{})
-	var finished sidecar.OperationFinishRequest
-	host.onCall = func(method string, in, out interface{}) (bool, error) {
-		switch method {
-		case "host/vm.import":
-			close(importing)
-			<-cancelRequested
-			return true, context.Canceled
-		case "host/operation.cancel":
-			if id := in.(sidecar.OperationIDRequest).OperationID; id != "op-import" {
-				t.Errorf("canceling unexpected operation %q", id)
-			}
-			close(cancelRequested)
-		case "host/operation.finish":
-			finished = in.(sidecar.OperationFinishRequest)
+	target := filepath.Join(root, "installed")
+	t.Setenv("GOLDENGATE_FAKE_SLOW_CREATE", "block")
+	canceling := startOperation(t, w, "import", map[string]interface{}{
+		"name": "golden", "diskPath": disk, "efiDir": efi, "targetDir": target,
+	})
+	stageDisk := filepath.Join(root, ".goldengate-import-*", "vm", "disk.qcow2")
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		staged, err := filepath.Glob(stageDisk)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return false, nil
+		if len(staged) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("did not reach staging create: %+v", w.snapshot(canceling.OperationID))
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := w.Invoke(ctx, "import", json.RawMessage(`{"operationId":"op-import","name":"gold","diskId":"disk","openCoreId":"oc","ovmfDirId":"ovmf"}`))
-		done <- err
-	}()
-	select {
-	case <-importing:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	invoke(t, w, "cancel", map[string]interface{}{"operationId": canceling.OperationID})
+	waitOperation(t, w, canceling.OperationID, "canceled")
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the canceled import reached the target: %v", err)
 	}
-	if _, err := w.Invoke(ctx, "cancel", json.RawMessage(`{"operationId":"op-import"}`)); err != nil {
+	t.Setenv("GOLDENGATE_FAKE_SLOW_CREATE", "1")
+	op := startOperation(t, w, "import", map[string]interface{}{
+		"name": "golden", "diskPath": disk, "efiDir": efi, "ipswPath": ipsw, "targetDir": target, "injectReimsGPU": "true",
+		"cpus": "4", "memory": "8G", "resolution": "1920x1080",
+	})
+	imported := waitOperation(t, w, op.OperationID, "done").Result
+	if imported.Dir != target || imported.StartError != "" || imported.Name != "golden" {
+		t.Fatalf("import result %+v", imported)
+	}
+	config, err := os.ReadFile(filepath.Join(imported.EFIPath, "EFI", "OC", "config.plist"))
+	if err != nil || !bytes.Contains(config, []byte("<string>27.0.0</string>")) || !bytes.Contains(config, []byte("<string>26.0.0</string>")) ||
+		bytes.Index(config, []byte("Second.kext")) >= bytes.Index(config, []byte("First.kext")) {
+		t.Fatalf("manifest kext order and kernel versions: %s, %v", config, err)
+	}
+	status = invoke(t, w, "status", nil).(statusResult)
+	if len(status.LockedVMs) != 1 || status.LockedVMs[0].Name != imported.Name || status.LockedVMs[0].Build != goldengate.DefaultBuild {
+		t.Fatalf("locked VMs: %+v", status.LockedVMs)
+	}
+	if _, err := w.Invoke(t.Context(), "launch-vm", json.RawMessage(`{"name":"tahoe"}`)); err == nil {
+		t.Fatal("launched an unlocked VM")
+	}
+	log := filepath.Join(target, "logs", "qemu.log")
+	for _, name := range []string{"qemu.log", "qemu.1.log", "qemu.2.log", "qemu.3.log", "qemu.4.log"} {
+		put(t, filepath.Join(filepath.Dir(log), name), name)
+	}
+	invoke(t, w, "launch-vm", map[string]interface{}{"name": "golden"})
+	pid, err := os.ReadFile(filepath.Join(target, "qemu.pid"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) || finished.Status != "canceled" {
-			t.Fatalf("finish=%+v error=%v", finished, err)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	n, err := strconv.Atoi(strings.TrimSpace(string(pid)))
+	if err != nil {
+		t.Fatal(err)
 	}
-	host.assertCallOrder(t, "host/vm.import", "host/operation.cancel", "host/operation.finish")
+	process, err := os.FindProcess(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = process.Kill()
+		_, _ = process.Wait()
+	})
+	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(log), "qemu.4.log")); string(raw) != "qemu.3.log" || err != nil {
+		t.Fatalf("fourth log generation = %q, %v", raw, err)
+	}
 }
 
-func TestRegisteredImportSurvivesCancellationAndCleanupFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		vm     sidecar.VMImportResult
-		cancel bool
-		err    error
-	}{
-		{name: "registered directory", vm: sidecar.VMImportResult{Dir: "vm-directory"}},
-		{name: "canceled during startup", cancel: true, vm: sidecar.VMImportResult{
-			Ref: sidecar.VMRef{DriverID: macOSDriver, Name: "gold"}, StartError: "startup canceled",
-		}},
-		{name: "cancellation error with a registered result", cancel: true, err: context.Canceled,
-			vm: sidecar.VMImportResult{Dir: "vm-directory"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := &mockHost{}
-			w := New(h)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			cancelRequested := make(chan struct{})
-			var finished sidecar.OperationFinishRequest
-			h.onCall = func(method string, in, out interface{}) (bool, error) {
-				switch method {
-				case "host/vm.import":
-					if tc.cancel {
-						if _, err := w.cancel("op-registered"); err != nil {
-							return true, err
-						}
-						select {
-						case <-cancelRequested:
-						case <-ctx.Done():
-							return true, ctx.Err()
-						}
-					}
-					*out.(*sidecar.VMImportResult) = tc.vm
-					return true, tc.err
-				case "host/operation.cancel":
-					close(cancelRequested)
-				case "host/operation.finish":
-					finished = in.(sidecar.OperationFinishRequest)
-					return true, errors.New("cleanup failed")
-				}
-				return false, nil
-			}
-			result, err := w.Invoke(ctx, "import", json.RawMessage(`{"operationId":"op-registered","name":"gold","diskId":"disk","start":true}`))
+func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
+	for _, scenario := range []string{"done", "cancel", "shutdown", "ssh-error"} {
+		t.Run(scenario, func(t *testing.T) {
+			w, root, data := fixture(t)
+			inputs := filepath.Join(root, "inputs")
+			kdk := filepath.Join(inputs, "donor.dmg")
+			put(t, kdk, "donor")
+			ipsw := ipswFixture(t, inputs)
+			restore, err := os.ReadFile(ipsw)
 			if err != nil {
 				t.Fatal(err)
 			}
-			build := result.(buildResult)
-			if build.VMImportResult != tc.vm || finished.Status != "done" {
-				t.Fatalf("result = %+v, finish = %+v", build, finished)
+			server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+				_, _ = out.Write(restore)
+			}))
+			t.Cleanup(server.Close)
+			w.manifest = goldengate.Manifest{SystemAssets: []goldengate.UpstreamAsset{
+				{ID: "kdk", Name: "donor.dmg", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("donor")))},
+				{ID: "restore-ipsw", Name: "fixture.ipsw", URL: server.URL + "/fixture.ipsw", SHA256: fmt.Sprintf("%x", sha256.Sum256(restore))},
+			}}
+			w.validateBuild = func(opts goldengate.BuildOptions) error {
+				if err := goldengate.ValidateBuildOptions(opts); err != nil && !strings.Contains(err.Error(), "insufficient disk space") {
+					return err
+				}
+				return nil
 			}
-			if state := w.snapshot("op-registered"); state.Status != "done" || state.Cancelable || state.Result == nil || *state.Result != build {
-				t.Fatalf("operation state = %+v", state)
+			release := filepath.Join(inputs, "release.json")
+			put(t, release, `{"downloads":[{"name":"listed.tar"}]}`)
+			put(t, filepath.Join(inputs, "listed.tar"), "listed")
+			put(t, filepath.Join(inputs, "unrelated.txt"), "unrelated")
+			assembled := make(chan int, 1)
+			w.assemble = func(ctx context.Context, ssh reimsenv.DonorSSH, _ string, script string) error {
+				assembled <- ssh.Port
+				if ssh.Host != "127.0.0.1" || ssh.User != "saved-admin" {
+					return fmt.Errorf("incorrect SSH details: %+v", ssh)
+				}
+				switch scenario {
+				case "cancel", "shutdown":
+					<-ctx.Done()
+					return ctx.Err()
+				case "ssh-error":
+					return errors.New("injected SSH failure")
+				}
+				url, auth := donorBridge(t, script)
+				for name, want := range map[string]int{"listed.tar": 200, "unrelated.txt": 404} {
+					req, err := http.NewRequestWithContext(ctx, "GET", url+"/files/"+goldengate.ReleaseAssetKeyPrefix+name, nil)
+					if err != nil {
+						return err
+					}
+					req.Header.Set("Authorization", auth)
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						return err
+					}
+					resp.Body.Close()
+					if resp.StatusCode != want {
+						return fmt.Errorf("release asset %s returned %d, wanted %d", name, resp.StatusCode, want)
+					}
+				}
+				return uploadEFI(ctx, url, auth)
 			}
-			if tc.cancel {
-				h.assertCallOrder(t, "host/vm.import", "host/operation.cancel", "host/operation.finish")
+			op := startOperation(t, w, "build", map[string]interface{}{
+				"name": "golden", "donorName": "tahoe", "downloadIPSW": true, "kdkPath": kdk,
+				"releaseManifestPath": release, "allowUnsignedRelease": true, "wait": true,
+			})
+			var port int
+			select {
+			case port = <-assembled:
+			case <-time.After(90 * time.Second):
+				t.Fatalf("did not reach donor SSH: %+v", w.snapshot(op.OperationID))
+			}
+			want := "done"
+			switch scenario {
+			case "cancel":
+				cancel := invoke(t, w, "cancel", map[string]interface{}{"operationId": op.OperationID}).(cancelResult)
+				if !cancel.OK || cancel.Status != "canceling" {
+					t.Fatalf("cancel: %+v", cancel)
+				}
+				want = "canceled"
+			case "shutdown":
+				w.Close()
+				want = "canceled"
+			case "ssh-error":
+				want = "error"
+			}
+			finished := waitOperation(t, w, op.OperationID, want)
+			if (finished.Result != nil) != (want == "done") {
+				t.Fatalf("operation result: %+v", finished)
+			}
+			if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); err == nil {
+				conn.Close()
+				t.Fatal("donor SSH forward survived the operation")
+			}
+			if dirs, err := filepath.Glob(filepath.Join(data, "goldengate-*")); err != nil || len(dirs) != 0 {
+				t.Fatalf("build scratch dirs: %v, %v", dirs, err)
+			}
+			registry, err := os.ReadFile(filepath.Join(root, "config", "reims-ctl", "vms.toml"))
+			if err != nil || bytes.Contains(registry, []byte(`name = "golden"`)) != (want == "done") {
+				t.Fatalf("live registry: %s, %v", registry, err)
 			}
 		})
 	}
 }
 
-func TestBuildRollsBackOnSSHFailure(t *testing.T) {
-	w, host := buildFixture(t)
-	var finished sidecar.OperationFinishRequest
-	host.onCall = func(method string, in, _ interface{}) (bool, error) {
-		if method == "host/operation.finish" {
-			finished = in.(sidecar.OperationFinishRequest)
+func TestStandalonePickPath(t *testing.T) {
+	w := New(func() string { return "" })
+	w.pick = func(_ context.Context, req reimsenv.PickRequest) (reimsenv.PickResult, error) {
+		if req.Kind == "dir" {
+			return reimsenv.PickResult{Canceled: true}, nil
 		}
-		return false, nil
+		if req.Title != "Restore" || req.InitialPath != "input" || req.Filter != "IPSW (*.ipsw)|*.ipsw" {
+			t.Fatalf("picker args: %+v", req)
+		}
+		return reimsenv.PickResult{Path: "input/test.ipsw", Name: "test.ipsw"}, nil
 	}
-	assemblyErr := errors.New("donor rejected assembly")
-	w.assemble = func(context.Context, sidecar.DonorSSH, string, string) error { return assemblyErr }
-	_, err := w.Invoke(t.Context(), "build", json.RawMessage(`{
-  "name":"gold","donorName":"donor","ipswId":"local-ipsw",
-  "kdkId":"kdk","releaseManifestId":"release","releaseSigId":"signature"
- }`))
-	if !errors.Is(err, assemblyErr) || finished.Status != "error" || finished.Error != assemblyErr.Error() {
-		t.Fatalf("finish=%+v error=%v", finished, err)
+	selected := invoke(t, w, "pick-path", map[string]interface{}{"kind": "file", "title": "Restore", "initialPath": "input", "filter": "IPSW (*.ipsw)|*.ipsw"}).(reimsenv.PickResult)
+	if selected.Canceled || selected.Name != "test.ipsw" {
+		t.Fatalf("picker result: %+v", selected)
 	}
-	host.assertCallOrder(t, "host/vm.donorSession.start", "host/vm.donorSession.stop/cancel", "host/operation.finish")
+	canceled := invoke(t, w, "pick-path", map[string]interface{}{"kind": "dir"}).(reimsenv.PickResult)
+	if !canceled.Canceled {
+		t.Fatalf("picker result: %+v", canceled)
+	}
+}
+
+func fakeWrite(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+func qcowFixture() []byte {
+	data := make([]byte, 512)
+	copy(data, "QFI\xfb\x00\x00\x00\x03")
+	return data
+}
+
+func argAfter(args []string, flag string) string {
+	for i, arg := range args[:len(args)-1] {
+		if arg == flag {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func fakeRuntime(args []string) error {
+	exe := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	switch exe {
+	case "reims-ctl":
+		return fakeControl(args)
+	case "qemu-img":
+		switch args[0] {
+		case "create":
+			return fakeWrite(args[len(args)-2], qcowFixture())
+		case "info":
+			return json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
+				"format": argAfter(args, "-f"), "virtual-size": 1 << 30,
+			})
+		case "convert":
+			data := qcowFixture()
+			if argAfter(args, "-O") == "raw" {
+				data = make([]byte, 512)
+			}
+			return fakeWrite(args[len(args)-1], data)
+		}
+	case "reims-util":
+		for _, path := range []string{argAfter(args, "-o"), "OVMF_CODE.fd", "OVMF_VARS.fd"} {
+			if err := fakeWrite(path, []byte("firmware")); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "qemu-system-x86_64":
+		if args[0] == "-device" && args[1] == "help" {
+			fmt.Println(`name "reims-graphics-pci"`)
+			return nil
+		}
+		return fakeQEMU(args)
+	}
+	return fmt.Errorf("unexpected %s arguments %v", exe, args)
+}
+
+var fakeEntry = regexp.MustCompile(`(?m)^name = ("(?:[^"\\]|\\.)*")\r?\ndir = ("(?:[^"\\]|\\.)*")`)
+
+func fakeControl(args []string) error {
+	registry := filepath.Join(os.Getenv("REIMS_CTL_CONFIG_DIR"), "vms.toml")
+	raw, err := os.ReadFile(registry)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var list []reimsenv.VM
+	for _, row := range fakeEntry.FindAllSubmatch(raw, -1) {
+		name, _ := strconv.Unquote(string(row[1]))
+		dir, _ := strconv.Unquote(string(row[2]))
+		list = append(list, reimsenv.VM{Name: name, Dir: dir, State: "stopped"})
+	}
+	switch args[0] {
+	case "list":
+		return json.NewEncoder(os.Stdout).Encode(list)
+	case "create":
+		if args[1] == "--help" {
+			fmt.Println("--disk --opencore")
+			return nil
+		}
+		dir := argAfter(args, "--dir")
+		for _, file := range []string{"disk.qcow2", "opencore.qcow2", "OVMF_CODE.fd", "OVMF_VARS.fd"} {
+			if err := fakeWrite(filepath.Join(dir, file), qcowFixture()); err != nil {
+				return err
+			}
+		}
+		if ms := os.Getenv("GOLDENGATE_FAKE_SLOW_CREATE"); ms != "" {
+			if ms == "block" {
+				time.Sleep(15 * time.Second)
+			} else {
+				time.Sleep(300 * time.Millisecond)
+			}
+		}
+		return fakeWrite(registry, []byte(fmt.Sprintf("[[vm]]\nname = %q\ndir = %q\n", args[1], dir)))
+	case "show", "command":
+		for _, vm := range list {
+			if vm.Name != args[1] {
+				continue
+			}
+			if args[0] == "show" {
+				network := "user, mac 52:54:00:00:00:00"
+				if vm.Name == "network-off" {
+					network = "off"
+				}
+				fmt.Printf("%s\n  directory  %s\n  state  stopped\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (qcow2, SATA)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n", vm.Name, vm.Dir, network)
+				return nil
+			}
+			port, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				return err
+			}
+			address := port.Addr().String()
+			port.Close()
+			fmt.Printf(
+				"#!/bin/sh\nexec '%s' -pidfile qemu.pid -qmp 'tcp:%s,server=on,wait=off' -serial file:logs/serial.log "+
+					"-drive 'if=pflash,file=OVMF_VARS.fd' -drive 'id=disk,file=disk.qcow2,format=qcow2' "+
+					"-drive 'id=opencore,file=opencore.qcow2,format=qcow2' -netdev 'user,id=net0,hostfwd=tcp::9999-:22' -display gtk\n",
+				os.Getenv("REIMS_CTL_QEMU"), address,
+			)
+			return nil
+		}
+	}
+	return fmt.Errorf("unexpected reims-ctl arguments %v", args)
+}
+
+func fakeQEMU(args []string) error {
+	qmp := argAfter(args, "-qmp")
+	address, _, _ := strings.Cut(qmp, ",")
+	network, address, _ := strings.Cut(address, ":")
+	qmpListener, err := net.Listen(network, address)
+	if err != nil {
+		return err
+	}
+	defer qmpListener.Close()
+	pid := argAfter(args, "-pidfile")
+	if err := fakeWrite(pid, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
+		return err
+	}
+	var port string
+	if network == "unix" {
+		if argAfter(args, "-display") != "none" || !strings.Contains(strings.Join(args, " "), "snapshot=on") ||
+			!strings.Contains(strings.Join(args, " "), "id=reimsdonortarget") {
+			return errors.New("donor session was not isolated")
+		}
+		netdev := argAfter(args, "-netdev")
+		_, forward, found := strings.Cut(netdev, "hostfwd=tcp:127.0.0.1:")
+		if !found || strings.Contains(netdev, ":9999") {
+			return fmt.Errorf("expected an isolated SSH forward: %s", netdev)
+		}
+		port, _, _ = strings.Cut(forward, "-")
+		ssh, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
+		if err != nil {
+			return err
+		}
+		defer ssh.Close()
+	}
+	for {
+		conn, err := qmpListener.Accept()
+		if err != nil {
+			return err
+		}
+		quit := fakeQMP(conn, port)
+		conn.Close()
+		if quit {
+			return nil
+		}
+	}
+}
+
+func fakeQMP(conn net.Conn, port string) bool {
+	if _, err := io.WriteString(conn, "{\"QMP\":{}}\n"); err != nil {
+		return false
+	}
+	read, write := json.NewDecoder(conn), json.NewEncoder(conn)
+	for {
+		var cmd struct{ Execute string }
+		if err := read.Decode(&cmd); err != nil {
+			return false
+		}
+		var response interface{} = struct{}{}
+		if cmd.Execute == "human-monitor-command" {
+			response = "TCP[HOST_FORWARD] 10 127.0.0.1 " + port + " 10.0.2.15 22"
+		}
+		if err := write.Encode(map[string]interface{}{"return": response}); err != nil {
+			return false
+		}
+		if cmd.Execute == "quit" {
+			return true
+		}
+	}
 }

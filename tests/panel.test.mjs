@@ -69,7 +69,8 @@ function sampleStatus(overrides = {}) {
   return Object.assign({
     supported: true,
     reason: '',
-    runtimeCommit: '3731afd',
+    dataRoot: 'D:\\Reims\\data',
+    runtimeCommit: '3731afd-p4',
     prebuiltKextsReady: true,
     prebuiltKextsReason: '',
     targetVersion: '27.2.1',
@@ -89,18 +90,18 @@ function sampleStatus(overrides = {}) {
     },
     donors: [
       {
-        ref: { driver_id: 'macos', name: 'tahoe-donor' },
         name: 'tahoe-donor',
         state: 'stopped',
         sshUser: 'admin',
         macOSVersion: '26.1',
       },
     ],
+    lockedVMs: [],
     activeOperation: null,
   }, overrides);
 }
 
-test('static assets obey Reims-Go CSP and CSS safety rules', () => {
+test('static assets obey Reims-Go CSP, CSS safety, and bridgeApi 1.0.0 rules', () => {
   const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(repoRoot, 'panel', 'styles.css'), 'utf8');
   const js = fs.readFileSync(path.join(repoRoot, 'panel', 'app.js'), 'utf8');
@@ -112,15 +113,21 @@ test('static assets obey Reims-Go CSP and CSS safety rules', () => {
   assert.equal(dynamicExecRe.test(js), false, 'app.js must not use dynamic code execution');
   const dynamicFnRe = new RegExp('\\bnew\\s+' + 'Func' + 'tion\\b');
   assert.equal(dynamicFnRe.test(js), false, 'app.js must not construct functions dynamically');
+
+  // Strict bridgeApi 1.0.0: no 1.1.0 file pickers or host task.updated
+  assert.equal(/file\.pickDirectory/.test(js), false, 'app.js must not call file.pickDirectory');
+  assert.equal(/file\.pick\b/.test(js), false, 'app.js must not call file.pick');
+  assert.equal(/task\.updated/.test(js), false, 'app.js must not depend on task.updated');
+
   assert.equal(/@import\b/i.test(css), false, 'styles.css must not use @import');
   assert.equal(/\burl\s*\(/i.test(css), false, 'styles.css must not use url()');
   assert.equal(/<\/style/i.test(css), false, 'styles.css must not contain </style');
   assert.equal(/\bexpression\s*\(/i.test(css), false, 'styles.css must not use expression()');
 });
 
-test('bridge handshake follows hello -> events.subscribe -> status and handles theme/locale events', async () => {
+test('bridge handshake strictly uses bridgeApi 1.0.0 methods and handles theme/locale events', async () => {
   const host = createMockHost({
-    hello: () => ({ bridgeApi: '1.1.0', locale: 'en-US', dir: 'ltr' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US', dir: 'ltr' }),
     'events.subscribe': () => ({ ok: true }),
     'command.invoke': ({ command }) => {
       assert.equal(command, 'status');
@@ -131,12 +138,12 @@ test('bridge handshake follows hello -> events.subscribe -> status and handles t
   const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
   await ctrl.init();
 
-  assert.deepEqual(
-    host.rpcCalls.map((c) => c.method),
-    ['hello', 'events.subscribe', 'command.invoke'],
-  );
+  const methods = host.rpcCalls.map((c) => c.method);
+  assert.deepEqual(methods, ['hello', 'events.subscribe', 'command.invoke']);
+  assert.equal(methods.includes('file.pickDirectory'), false);
+  assert.equal(methods.includes('file.pick'), false);
   assert.deepEqual(host.rpcCalls[1].params, {
-    events: ['task.updated', 'view.visibilityChanged'],
+    events: ['view.visibilityChanged'],
   });
   assert.deepEqual(host.rpcCalls[2].params, { command: 'status', args: {} });
   assert.equal(ctrl.getState().locale, 'en-US');
@@ -144,7 +151,6 @@ test('bridge handshake follows hello -> events.subscribe -> status and handles t
   assert.equal(ctrl.getState().cpus, 8);
   assert.equal(ctrl.getState().memGB, 16);
 
-  // Live theme and locale updates via reims:event
   host.dispatchFromHost({
     type: 'reims:event',
     event: 'theme.changed',
@@ -186,15 +192,17 @@ test('form validation enforces VM name, Windows reserved names, donor conflict, 
     donorName: 'tahoe-donor',
     sshUser: '',
     downloadIPSW: false,
+    ipswPath: '',
     ipswInfo: null,
-    releaseManifestFile: { id: 'grant-manifest', name: 'release.json' },
-    releaseSigFile: null,
+    releaseManifestPath: 'D:\\inputs\\release.json',
+    releaseSigPath: '',
     allowUnsignedRelease: false,
     diskSizeGiB: 64,
     buildInjectGPU: true,
-    importDiskFile: null,
-    openCoreFile: null,
-    efiDir: null,
+    diskPath: '',
+    openCorePath: '',
+    ovmfDir: '',
+    efiDir: '',
     importInjectGPU: false,
     importTouched: true,
     operation: null,
@@ -222,32 +230,101 @@ test('form validation enforces VM name, Windows reserved names, donor conflict, 
   // Import mode: GPU inject requires efiDir
   v = panel.validateForm({
     ...importBase,
-    importDiskFile: { id: 'g-disk', name: 'disk.qcow2' },
-    openCoreFile: { id: 'g-oc', name: 'OpenCore.img' },
+    diskPath: 'D:\\images\\disk.qcow2',
+    openCorePath: 'D:\\images\\OpenCore.img',
+    ovmfDir: 'D:\\images\\OVMF',
     importInjectGPU: true,
   });
   assert.equal(v.canSubmit, false);
 
   v = panel.validateForm({
     ...importBase,
-    importDiskFile: { id: 'g-disk', name: 'disk.qcow2' },
-    efiDir: { id: 'g-efi', name: 'EFI' },
+    diskPath: 'D:\\images\\disk.qcow2',
+    efiDir: 'D:\\images\\EFI',
     importInjectGPU: true,
   });
   assert.equal(v.canSubmit, true);
 });
 
-test('inspect-ipsw updates state and invalidates when IPSW changes or download toggles', async () => {
+test('pick-path populates file/dir paths via command.invoke and preserves value when canceled', async () => {
+  const pickCalls = [];
+  let cancelNext = false;
+
   const host = createMockHost({
-    hello: () => ({ locale: 'zh-CN' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
     'events.subscribe': () => ({ ok: true }),
-    'file.pick': () => ({ id: 'grant-ipsw-1', name: 'UniversalMac_27.2.1_26B131_Restore.ipsw', size: 15000000000 }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') return sampleStatus();
-      if (command === 'inspect-ipsw') {
-        assert.deepEqual(args, { ipswId: 'grant-ipsw-1' });
+      if (command === 'pick-path') {
+        pickCalls.push(args);
+        if (cancelNext) return { canceled: true };
+        if (args.kind === 'dir') {
+          return { path: 'D:\\VMs\\custom-target', name: 'custom-target', canceled: false };
+        }
+        return { path: 'D:\\Firmwares\\Restore.ipsw', name: 'Restore.ipsw', canceled: false };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const pickedDir = await ctrl.pickPath('targetDir', 'dir', 'pickTargetDirTitle');
+  assert.equal(pickedDir.path, 'D:\\VMs\\custom-target');
+  assert.equal(ctrl.getState().targetDir, 'D:\\VMs\\custom-target');
+  assert.deepEqual(pickCalls[0], {
+    kind: 'dir',
+    title: 'Choose VM Target Directory',
+    initialPath: '',
+  });
+
+  const pickedFile = await ctrl.pickPath('ipswPath', 'file', 'pickIPSWTitle', panel.FILE_FILTERS.ipsw);
+  assert.equal(pickedFile.path, 'D:\\Firmwares\\Restore.ipsw');
+  assert.equal(ctrl.getState().ipswPath, 'D:\\Firmwares\\Restore.ipsw');
+  assert.deepEqual(pickCalls[1], {
+    kind: 'file',
+    title: 'Choose macOS 27 IPSW File',
+    filter: panel.FILE_FILTERS.ipsw,
+    initialPath: '',
+  });
+
+  // Cancel preserves previous path and forwards initialPath
+  cancelNext = true;
+  const canceled = await ctrl.pickPath('targetDir', 'dir', 'pickTargetDirTitle');
+  assert.equal(canceled, null);
+  assert.equal(ctrl.getState().targetDir, 'D:\\VMs\\custom-target');
+  assert.equal(pickCalls[2].initialPath, 'D:\\VMs\\custom-target');
+
+  // Assert zero 1.1.0 picker RPC calls
+  for (const call of host.rpcCalls) {
+    assert.notEqual(call.method, 'file.pick');
+    assert.notEqual(call.method, 'file.pickDirectory');
+  }
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('inspect-ipsw sends ipswPath, blocks unsupported IPSW, and invalidates on re-pick or manual edit', async () => {
+  let pickSeq = 0;
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'pick-path') {
+        pickSeq += 1;
         return {
-          name: 'UniversalMac_27.2.1_26B131_Restore.ipsw',
+          path: `D:\\IPSW\\Restore-${pickSeq}.ipsw`,
+          name: `Restore-${pickSeq}.ipsw`,
+          canceled: false,
+        };
+      }
+      if (command === 'inspect-ipsw') {
+        assert.deepEqual(args, { ipswPath: 'D:\\IPSW\\Restore-1.ipsw' });
+        return {
+          name: 'Restore-1.ipsw',
           sizeBytes: 15000000000,
           version: '27.2.1',
           build: '26B131',
@@ -261,56 +338,108 @@ test('inspect-ipsw updates state and invalidates when IPSW changes or download t
 
   const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
   await ctrl.init();
-  await ctrl.pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw');
+  await ctrl.pickPath('ipswPath', 'file', 'pickIPSWTitle', panel.FILE_FILTERS.ipsw);
   await ctrl.inspectIPSW();
 
   assert.equal(ctrl.getState().ipswInfo.supported, false);
   assert.equal(panel.validateForm(ctrl.getState()).canSubmit, false);
 
-  // Picking a new IPSW clears stale inspection result
-  await ctrl.pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw');
+  // Re-picking clears stale inspection result
+  await ctrl.pickPath('ipswPath', 'file', 'pickIPSWTitle', panel.FILE_FILTERS.ipsw);
   assert.equal(ctrl.getState().ipswInfo, null);
   assert.equal(panel.validateForm(ctrl.getState()).canSubmit, true);
+
+  // Manual edit also clears inspection result
+  ctrl.getState().ipswInfo = { supported: false, reason: 'stale' };
+  ctrl.setPath('ipswPath', 'D:\\IPSW\\Manual.ipsw');
+  assert.equal(ctrl.getState().ipswInfo, null);
 
   ctrl.destroy();
   host.bridge.destroy();
 });
 
-test('build submission assembles exact RPC args, tracks task.updated, handles startError and retry-start', async () => {
-  let resolveBuild;
+test('async build returns immediately, polls operation-status to completion, and launches via launch-vm on startError', async () => {
   let buildArgs = null;
-  let retryArgs = null;
+  let launchArgs = null;
+  let pollStep = 0;
 
   const host = createMockHost({
-    hello: () => ({ locale: 'zh-CN' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
     'events.subscribe': () => ({ ok: true }),
-    'file.pickDirectory': ({ purpose }) => ({ id: `grant-${purpose}`, name: `${purpose}-dir`, isDir: true, purpose }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') return sampleStatus();
+      if (command === 'pick-path') {
+        if (args.title.includes('目标')) {
+          return { path: 'D:\\VMs\\target', name: 'target', canceled: false };
+        }
+        return { path: 'E:\\Work\\gg', name: 'gg', canceled: false };
+      }
       if (command === 'build') {
         buildArgs = args;
-        return new Promise((resolve) => {
-          resolveBuild = resolve;
-        });
-      }
-      if (command === 'operation-status') {
         return {
+          operationId: args.operationId,
+          status: 'running',
           operation: {
-            operationId: 'op-test-build-1',
-            taskId: 'task-99',
+            operationId: args.operationId,
             mode: 'build',
-            vmName: 'macos-goldengate',
+            vmName: args.name,
             status: 'running',
-            step: 'assemble',
-            progress: 50,
-            message: 'Starting assembly',
+            step: 'download',
+            progress: 5,
+            message: 'Queued build',
             cancelable: true,
+            error: '',
+            errorDetail: '',
+            result: null,
           },
         };
       }
-      if (command === 'retry-start') {
-        retryArgs = args;
-        return { ok: true, started: true, error: '' };
+      if (command === 'operation-status') {
+        assert.deepEqual(args, { operationId: 'op-test-build-1' });
+        pollStep += 1;
+        if (pollStep === 1) {
+          return {
+            operation: {
+              operationId: 'op-test-build-1',
+              mode: 'build',
+              vmName: 'macos-goldengate',
+              status: 'running',
+              step: 'assemble',
+              progress: 55,
+              message: 'Assembling disk image',
+              cancelable: true,
+              error: '',
+              errorDetail: '',
+              result: null,
+            },
+          };
+        }
+        return {
+          operation: {
+            operationId: 'op-test-build-1',
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            message: 'Completed',
+            cancelable: false,
+            error: '',
+            errorDetail: '',
+            result: {
+              name: 'macos-goldengate',
+              dir: 'D:\\VMs\\target\\macos-goldengate',
+              diskPath: 'D:\\VMs\\target\\macos-goldengate\\disk.qcow2',
+              openCorePath: 'D:\\VMs\\target\\macos-goldengate\\OpenCore.img',
+              efiPath: 'D:\\VMs\\target\\macos-goldengate\\EFI',
+              startError: 'WHPX busy',
+            },
+          },
+        };
+      }
+      if (command === 'launch-vm') {
+        launchArgs = args;
+        return { ok: true, started: true, name: args.name, error: '' };
       }
       throw new Error(`Unexpected command ${command}`);
     },
@@ -322,29 +451,28 @@ test('build submission assembles exact RPC args, tracks task.updated, handles st
     generateOperationId: () => 'op-test-build-1',
   });
   await ctrl.init();
-  await ctrl.pickDirectory('targetDir', 'pickTargetDirTitle', 'target');
-  await ctrl.pickDirectory('workDir', 'pickWorkDirTitle', 'work');
+  await ctrl.pickPath('targetDir', 'dir', 'pickTargetDirTitle');
+  await ctrl.pickPath('workDir', 'dir', 'pickWorkDirTitle');
   ctrl.getState().sshUser = 'builder';
   ctrl.getState().startAfter = true;
 
-  const submitPromise = ctrl.submit();
-  await new Promise((r) => setTimeout(r, 10));
-
+  // submit() resolves immediately with running operation
+  await ctrl.submit();
   assert.deepEqual(buildArgs, {
     operationId: 'op-test-build-1',
+    dataRoot: '',
     name: 'macos-goldengate',
-    targetDirId: 'grant-target',
-    donorRef: { driver_id: 'macos', name: 'tahoe-donor' },
+    targetDir: 'D:\\VMs\\target',
     donorName: 'tahoe-donor',
     sshUser: 'builder',
     downloadIPSW: false,
-    ipswId: '',
-    kdkId: '',
-    releaseManifestId: '',
-    releaseSigId: '',
+    ipswPath: '',
+    kdkPath: '',
+    releaseManifestPath: '',
+    releaseSigPath: '',
     allowUnsignedRelease: false,
     diskSizeGiB: 128,
-    workDirId: 'grant-work',
+    workDir: 'E:\\Work\\gg',
     cpus: 8,
     memory: '16G',
     resolution: '1920x1080',
@@ -352,92 +480,126 @@ test('build submission assembles exact RPC args, tracks task.updated, handles st
     injectReimsGPU: true,
     start: true,
   });
+  assert.equal(ctrl.getState().operation.status, 'running');
+  assert.equal(ctrl.getState().operation.step, 'download');
+  assert.equal(ctrl.getState().operation.progress, 5);
 
-  // Sync operation-status to obtain authoritative taskId and 5-step phase
+  // First poll advances progress
   await ctrl.pollOperationStatus();
-  assert.equal(ctrl.getState().operation.taskId, 'task-99');
+  assert.equal(ctrl.getState().operation.status, 'running');
   assert.equal(ctrl.getState().operation.step, 'assemble');
+  assert.equal(ctrl.getState().operation.progress, 55);
 
-  // Live task.updated progress event (host sends description text in step)
-  host.dispatchFromHost({
-    type: 'reims:event',
-    event: 'task.updated',
-    data: {
-      id: 'task-99',
-      kind: 'plugin:reims.goldengate',
-      status: 'running',
-      step: 'Assembling disk image',
-      percent: 64,
-      cancelable: true,
-    },
-  });
-
-  assert.equal(ctrl.getState().operation.step, 'assemble');
-  assert.equal(ctrl.getState().operation.message, 'Assembling disk image');
-  assert.equal(ctrl.getState().operation.progress, 64);
-  assert.equal(ctrl.getState().operation.taskId, 'task-99');
-
-  // Complete with startError preserved
-  resolveBuild({
-    operationId: 'op-test-build-1',
-    taskId: 'task-99',
-    ref: { driver_id: 'macos', name: 'macos-goldengate' },
-    name: 'macos-goldengate',
-    dir: 'D:\\VMs\\macos-goldengate',
-    diskPath: 'D:\\VMs\\macos-goldengate\\disk.qcow2',
-    openCorePath: 'D:\\VMs\\macos-goldengate\\OpenCore.img',
-    efiPath: 'D:\\VMs\\macos-goldengate\\EFI',
-    startError: 'WHPX busy',
-  });
-  await submitPromise;
-
+  // Second poll completes with startError preserved
+  await ctrl.pollOperationStatus();
   assert.equal(ctrl.getState().operation.status, 'done');
   assert.equal(ctrl.getState().operation.result.startError, 'WHPX busy');
   assert.equal(ctrl.getState().startedVM, false);
 
-  // Retry start passes ref and operationId
+  // Retry start invokes launch-vm directly
   await ctrl.retryStart();
-  assert.deepEqual(retryArgs, {
-    ref: { driver_id: 'macos', name: 'macos-goldengate' },
-    operationId: 'op-test-build-1',
-  });
+  assert.deepEqual(launchArgs, { name: 'macos-goldengate' });
   assert.equal(ctrl.getState().startedVM, true);
-  assert.equal(ctrl.getState().operation.result.dir, 'D:\\VMs\\macos-goldengate');
+  assert.equal(ctrl.getState().operation.result.dir, 'D:\\VMs\\target\\macos-goldengate');
 
   ctrl.destroy();
   host.bridge.destroy();
 });
 
-test('import submission assembles exact RPC args including OVMF and EFI dirs', async () => {
+test('async import supports optional IPSW, submits exact path args, polls to done, and launches via launch-vm', async () => {
   let importArgs = null;
+  let launchArgs = null;
+  let ipswPickCount = 0;
+
   const host = createMockHost({
-    hello: () => ({ locale: 'en-US' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
     'events.subscribe': () => ({ ok: true }),
-    'file.pick': ({ pattern }) => {
-      if (pattern.includes('vmdk')) return { id: 'grant-disk', name: 'macos27.qcow2' };
-      return { id: 'grant-oc', name: 'OpenCore.img' };
-    },
-    'file.pickDirectory': ({ title, purpose }) => ({
-      id: title.includes('OVMF') ? 'grant-ovmf' : 'grant-efi',
-      name: title.includes('OVMF') ? 'OVMF' : 'EFI',
-      isDir: true,
-      purpose,
-    }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') return sampleStatus();
+      if (command === 'pick-path') {
+        if (args.kind === 'dir') {
+          return args.title.includes('OVMF')
+            ? { path: 'D:\\Boot\\OVMF', name: 'OVMF', canceled: false }
+            : { path: 'D:\\Boot\\EFI', name: 'EFI', canceled: false };
+        }
+        if (args.filter && args.filter.includes('vmdk')) {
+          return { path: 'D:\\Disks\\macos27.qcow2', name: 'macos27.qcow2', canceled: false };
+        }
+        if (args.filter && args.filter.includes('ipsw')) {
+          ipswPickCount += 1;
+          return ipswPickCount === 1
+            ? { path: 'D:\\IPSW\\Wrong_Restore.ipsw', name: 'Wrong_Restore.ipsw', canceled: false }
+            : { path: 'D:\\IPSW\\UniversalMac_27.2.1_26B131_Restore.ipsw', name: 'UniversalMac_27.2.1_26B131_Restore.ipsw', canceled: false };
+        }
+        return { path: 'D:\\Boot\\OpenCore.img', name: 'OpenCore.img', canceled: false };
+      }
+      if (command === 'inspect-ipsw') {
+        if (args.ipswPath.includes('Wrong')) {
+          return {
+            name: 'Wrong_Restore.ipsw',
+            sizeBytes: 1000,
+            version: '26.1',
+            build: '25B100',
+            supported: false,
+            reason: 'build mismatch',
+          };
+        }
+        return {
+          name: 'UniversalMac_27.2.1_26B131_Restore.ipsw',
+          sizeBytes: 15000000000,
+          version: '27.2.1',
+          build: '26B131',
+          supported: true,
+          reason: '',
+        };
+      }
       if (command === 'import') {
         importArgs = args;
         return {
           operationId: args.operationId,
-          taskId: 'task-imp-1',
-          ref: { driver_id: 'macos', name: args.name },
-          name: args.name,
-          dir: 'D:\\VMs\\imported-27',
-          diskPath: 'D:\\VMs\\imported-27\\disk.qcow2',
-          openCorePath: 'D:\\VMs\\imported-27\\OpenCore.img',
-          efiPath: 'D:\\VMs\\imported-27\\EFI',
-          startError: '',
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            message: 'Importing disk',
+            cancelable: true,
+            error: '',
+            errorDetail: '',
+            result: null,
+          },
         };
+      }
+      if (command === 'operation-status') {
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: 'imported-ipsw',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            message: 'Done',
+            cancelable: false,
+            error: '',
+            errorDetail: '',
+            result: {
+              name: 'imported-ipsw',
+              dir: 'D:\\VMs\\imported-ipsw',
+              diskPath: 'D:\\VMs\\imported-ipsw\\disk.qcow2',
+              openCorePath: 'D:\\VMs\\imported-ipsw\\OpenCore.img',
+              efiPath: 'D:\\VMs\\imported-ipsw\\EFI',
+              startError: '',
+            },
+          },
+        };
+      }
+      if (command === 'launch-vm') {
+        launchArgs = args;
+        return { ok: true, started: true, name: args.name, error: '' };
       }
       throw new Error(`Unexpected command ${command}`);
     },
@@ -446,27 +608,41 @@ test('import submission assembles exact RPC args including OVMF and EFI dirs', a
   const ctrl = panel.createPanelController({
     bridge: host.bridge,
     pollIntervalMs: 0,
-    generateOperationId: () => 'op-imp-1',
+    generateOperationId: () => 'op-imp-ipsw-1',
   });
   await ctrl.init();
   ctrl.setMode('import');
-  ctrl.getState().name = 'imported-27';
-  await ctrl.pickFile('importDiskFile', 'pickDiskTitle', '*.qcow2;*.img;*.vmdk;*.raw');
-  await ctrl.pickFile('openCoreFile', 'pickOpenCoreTitle', '*.qcow2;*.img;*.raw');
-  await ctrl.pickDirectory('ovmfDir', 'pickOVMFTitle', 'efi');
-  await ctrl.pickDirectory('efiDir', 'pickEFITitle', 'efi');
+  ctrl.getState().name = 'imported-ipsw';
+  await ctrl.pickPath('diskPath', 'file', 'pickDiskTitle', panel.FILE_FILTERS.disk);
+  await ctrl.pickPath('openCorePath', 'file', 'pickOpenCoreTitle', panel.FILE_FILTERS.openCore);
+  await ctrl.pickPath('ovmfDir', 'dir', 'pickOVMFTitle');
+  await ctrl.pickPath('efiDir', 'dir', 'pickEFITitle');
   ctrl.getState().importInjectGPU = true;
+
+  // Optional IPSW inspection blocks submit when unsupported
+  await ctrl.pickPath('ipswPath', 'file', 'pickIPSWTitle', panel.FILE_FILTERS.ipsw);
+  await ctrl.inspectIPSW();
+  assert.equal(ctrl.getState().ipswInfo.supported, false);
+  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, false);
+
+  // Re-picking a supported IPSW invalidates stale result and enables submit
+  await ctrl.pickPath('ipswPath', 'file', 'pickIPSWTitle', panel.FILE_FILTERS.ipsw);
+  assert.equal(ctrl.getState().ipswInfo, null);
+  await ctrl.inspectIPSW();
+  assert.equal(ctrl.getState().ipswInfo.supported, true);
+  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, true);
 
   await ctrl.submit();
   assert.deepEqual(importArgs, {
-    operationId: 'op-imp-1',
-    name: 'imported-27',
-    targetDirId: '',
-    diskId: 'grant-disk',
-    openCoreId: 'grant-oc',
-    efiDirId: 'grant-efi',
-    ovmfDirId: 'grant-ovmf',
-    ipswId: '',
+    operationId: 'op-imp-ipsw-1',
+    dataRoot: '',
+    name: 'imported-ipsw',
+    targetDir: '',
+    diskPath: 'D:\\Disks\\macos27.qcow2',
+    openCorePath: 'D:\\Boot\\OpenCore.img',
+    efiDir: 'D:\\Boot\\EFI',
+    ovmfDir: 'D:\\Boot\\OVMF',
+    ipswPath: 'D:\\IPSW\\UniversalMac_27.2.1_26B131_Restore.ipsw',
     cpus: 8,
     memory: '16G',
     resolution: '1920x1080',
@@ -474,30 +650,63 @@ test('import submission assembles exact RPC args including OVMF and EFI dirs', a
     injectReimsGPU: true,
     start: false,
   });
+  assert.equal(ctrl.getState().operation.status, 'running');
+
+  await ctrl.pollOperationStatus();
   assert.equal(ctrl.getState().operation.status, 'done');
+  assert.equal(ctrl.getState().startedVM, false);
+
+  // Even when startAfter was false and startError is empty, result panel can launch via launch-vm
+  await ctrl.retryStart();
+  assert.deepEqual(launchArgs, { name: 'imported-ipsw' });
+  assert.equal(ctrl.getState().startedVM, true);
 
   ctrl.destroy();
   host.bridge.destroy();
 });
 
-test('cancel invokes cancel command once and transitions to canceled state', async () => {
-  let rejectBuild;
+test('cancel invokes cancel command once and transitions to canceled via poll', async () => {
   let cancelCalls = 0;
 
   const host = createMockHost({
-    hello: () => ({ locale: 'zh-CN' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
     'events.subscribe': () => ({ ok: true }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') return sampleStatus();
       if (command === 'build') {
-        return new Promise((_, reject) => {
-          rejectBuild = reject;
-        });
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 20,
+            message: 'Preparing',
+            cancelable: true,
+          },
+        };
       }
       if (command === 'cancel') {
         cancelCalls += 1;
         assert.deepEqual(args, { operationId: 'op-cancel-1' });
         return { ok: true, operationId: 'op-cancel-1', status: 'canceling' };
+      }
+      if (command === 'operation-status') {
+        return {
+          operation: {
+            operationId: 'op-cancel-1',
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'canceled',
+            step: 'prepare',
+            progress: 20,
+            message: 'Canceled by user',
+            cancelable: false,
+          },
+        };
       }
       throw new Error(`Unexpected command ${command}`);
     },
@@ -509,18 +718,14 @@ test('cancel invokes cancel command once and transitions to canceled state', asy
     generateOperationId: () => 'op-cancel-1',
   });
   await ctrl.init();
-
-  const submitPromise = ctrl.submit();
-  await new Promise((r) => setTimeout(r, 10));
+  await ctrl.submit();
 
   // Trigger cancel twice concurrently — second call must be ignored while canceling
   await Promise.all([ctrl.cancel(), ctrl.cancel()]);
   assert.equal(cancelCalls, 1);
   assert.equal(ctrl.getState().canceling, true);
 
-  rejectBuild(new Error('context canceled'));
-  await submitPromise;
-
+  await ctrl.pollOperationStatus();
   assert.equal(ctrl.getState().operation.status, 'canceled');
   assert.equal(ctrl.getState().canceling, false);
 
@@ -531,14 +736,13 @@ test('cancel invokes cancel command once and transitions to canceled state', asy
 test('reopening panel restores status.activeOperation automatically and syncs operation-status', async () => {
   let pollCount = 0;
   const host = createMockHost({
-    hello: () => ({ locale: 'zh-CN' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
     'events.subscribe': () => ({ ok: true }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') {
         return sampleStatus({
           activeOperation: {
             operationId: 'op-resumed-1',
-            taskId: 'task-resumed-1',
             mode: 'build',
             vmName: 'macos-resumed',
             status: 'running',
@@ -558,7 +762,6 @@ test('reopening panel restores status.activeOperation automatically and syncs op
         return {
           operation: {
             operationId: 'op-resumed-1',
-            taskId: 'task-resumed-1',
             mode: 'build',
             vmName: 'macos-resumed',
             status: 'running',
@@ -603,17 +806,17 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
     donorName: '',
     sshUser: '',
     downloadIPSW: false,
-    ipswFile: null,
+    ipswPath: '',
     ipswInfo: null,
-    releaseManifestFile: null,
-    releaseSigFile: null,
+    releaseManifestPath: '',
+    releaseSigPath: '',
     allowUnsignedRelease: false,
     diskSizeGiB: 128,
     buildInjectGPU: false,
-    importDiskFile: { id: 'g-disk', name: 'disk.qcow2' },
-    openCoreFile: null,
-    ovmfDir: null,
-    efiDir: null,
+    diskPath: 'D:\\Disks\\disk.qcow2',
+    openCorePath: '',
+    ovmfDir: '',
+    efiDir: '',
     importInjectGPU: false,
     importTouched: true,
     operation: null,
@@ -622,7 +825,7 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
   // Existing OpenCore image without OVMF and without EFI rebuild must be blocked
   let v = panel.validateForm({
     ...importBase,
-    openCoreFile: { id: 'g-oc', name: 'OpenCore.img' },
+    openCorePath: 'D:\\Boot\\OpenCore.img',
   });
   assert.equal(v.ovmfRequired, true);
   assert.equal(v.importOvmfError, 'required');
@@ -631,8 +834,8 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
   // OpenCore + EFI dir without GPU injection still does not rebuild OpenCore, so OVMF is required
   v = panel.validateForm({
     ...importBase,
-    openCoreFile: { id: 'g-oc', name: 'OpenCore.img' },
-    efiDir: { id: 'g-efi', name: 'EFI' },
+    openCorePath: 'D:\\Boot\\OpenCore.img',
+    efiDir: 'D:\\Boot\\EFI',
     importInjectGPU: false,
   });
   assert.equal(v.ovmfRequired, true);
@@ -642,8 +845,8 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
   // Providing companion OVMF unblocks OpenCore image import
   v = panel.validateForm({
     ...importBase,
-    openCoreFile: { id: 'g-oc', name: 'OpenCore.img' },
-    ovmfDir: { id: 'g-ovmf', name: 'OVMF' },
+    openCorePath: 'D:\\Boot\\OpenCore.img',
+    ovmfDir: 'D:\\Boot\\OVMF',
   });
   assert.equal(v.ovmfRequired, true);
   assert.equal(v.importOvmfError, '');
@@ -652,8 +855,8 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
   // OpenCore + EFI dir + GPU injection rebuilds via EFI, so OVMF is not required
   v = panel.validateForm({
     ...importBase,
-    openCoreFile: { id: 'g-oc', name: 'OpenCore.img' },
-    efiDir: { id: 'g-efi', name: 'EFI' },
+    openCorePath: 'D:\\Boot\\OpenCore.img',
+    efiDir: 'D:\\Boot\\EFI',
     importInjectGPU: true,
   });
   assert.equal(v.ovmfRequired, false);
@@ -663,7 +866,7 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
   // EFI-only import without OVMF remains allowed
   v = panel.validateForm({
     ...importBase,
-    efiDir: { id: 'g-efi', name: 'EFI' },
+    efiDir: 'D:\\Boot\\EFI',
     importInjectGPU: false,
   });
   assert.equal(v.ovmfRequired, false);
@@ -671,185 +874,34 @@ test('import validation requires OVMF for existing OpenCore without EFI rebuild 
   assert.equal(v.canSubmit, true);
 });
 
-test('task.updated filters strictly by taskId, maps host step to message, and handles failed terminal state (review #7)', async () => {
-  let resolveBuild;
-  let opStatusCalls = 0;
-  let nextStatusPayload = {
-    operation: {
-      operationId: 'op-task-7',
-      taskId: 'task-build-7',
-      mode: 'build',
-      vmName: 'macos-goldengate',
-      status: 'running',
-      step: 'assemble',
-      progress: 40,
-      message: 'Starting donor assembly',
-      cancelable: true,
-    },
-  };
-
-  const host = createMockHost({
-    hello: () => ({ locale: 'en-US' }),
-    'events.subscribe': () => ({ ok: true }),
-    'command.invoke': ({ command }) => {
-      if (command === 'status') return sampleStatus();
-      if (command === 'build') {
-        return new Promise((resolve) => {
-          resolveBuild = resolve;
-        });
-      }
-      if (command === 'operation-status') {
-        opStatusCalls += 1;
-        return nextStatusPayload;
-      }
-      throw new Error(`Unexpected command ${command}`);
-    },
-  });
-
-  const ctrl = panel.createPanelController({
-    bridge: host.bridge,
-    pollIntervalMs: 0,
-    generateOperationId: () => 'op-task-7',
-  });
-  await ctrl.init();
-
-  const submitPromise = ctrl.submit();
-  await new Promise((r) => setTimeout(r, 10));
-
-  // Before operation-status supplies taskId, unrelated plugin tasks (e.g. inspect-ipsw) must be ignored
-  host.dispatchFromHost({
-    type: 'reims:event',
-    event: 'task.updated',
-    data: {
-      id: 'task-inspect-999',
-      kind: 'plugin:reims.goldengate',
-      status: 'running',
-      step: 'Inspecting IPSW',
-      percent: 90,
-      cancelable: false,
-    },
-  });
-  assert.equal(ctrl.getState().operation.taskId, '');
-  assert.equal(ctrl.getState().operation.step, 'download');
-  assert.equal(ctrl.getState().operation.message, '');
-  assert.equal(ctrl.getState().operation.progress, 0);
-
-  // Sync operation-status to acquire taskId and authoritative 5-stage step
-  await ctrl.pollOperationStatus();
-  assert.equal(ctrl.getState().operation.taskId, 'task-build-7');
-  assert.equal(ctrl.getState().operation.step, 'assemble');
-
-  // Unrelated taskId is still ignored
-  host.dispatchFromHost({
-    type: 'reims:event',
-    event: 'task.updated',
-    data: {
-      id: 'task-other-1',
-      kind: 'plugin:reims.goldengate',
-      status: 'running',
-      step: 'Other task description',
-      percent: 12,
-    },
-  });
-  assert.equal(ctrl.getState().operation.message, 'Starting donor assembly');
-  assert.equal(ctrl.getState().operation.progress, 40);
-
-  // Matching taskId maps host step description into op.message without clobbering 5-stage op.step
-  host.dispatchFromHost({
-    type: 'reims:event',
-    event: 'task.updated',
-    data: {
-      id: 'task-build-7',
-      kind: 'plugin:reims.goldengate',
-      status: 'running',
-      step: 'Assembling the attached target disk',
-      percent: 68,
-      cancelable: true,
-    },
-  });
-  assert.equal(ctrl.getState().operation.step, 'assemble');
-  assert.equal(ctrl.getState().operation.message, 'Assembling the attached target disk');
-  assert.equal(ctrl.getState().operation.progress, 68);
-
-  // Host terminal "failed" triggers operation-status sync and maps "failed" -> "error"
-  nextStatusPayload = {
-    operation: {
-      operationId: 'op-task-7',
-      taskId: 'task-build-7',
-      mode: 'build',
-      vmName: 'macos-goldengate',
-      status: 'failed',
-      step: 'assemble',
-      progress: 68,
-      message: 'Assembly failed',
-      cancelable: false,
-      error: 'Donor failed',
-      errorDetail: 'ssh exit 1',
-    },
-  };
-  host.dispatchFromHost({
-    type: 'reims:event',
-    event: 'task.updated',
-    data: {
-      id: 'task-build-7',
-      kind: 'plugin:reims.goldengate',
-      status: 'failed',
-      step: 'Assembly failed',
-      percent: 68,
-      cancelable: false,
-    },
-  });
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(opStatusCalls, 2);
-  assert.equal(ctrl.getState().operation.status, 'error');
-  assert.equal(ctrl.getState().operation.error, 'Donor failed');
-  assert.equal(ctrl.getState().operation.errorDetail, 'ssh exit 1');
-
-  resolveBuild({
-    operationId: 'op-task-7',
-    taskId: 'task-build-7',
-    ref: { driver_id: 'macos', name: 'macos-goldengate' },
-    name: 'macos-goldengate',
-    dir: 'D:\\VMs\\macos-goldengate',
-  });
-  await submitPromise;
-
-  ctrl.destroy();
-  host.bridge.destroy();
-});
-
 test('delayed operation-status poll responses cannot overwrite terminal state or a newer operation (review #8)', async () => {
-  let buildCount = 0;
-  let resolveBuild;
-  let resolveStalePoll;
+  const pollResolvers = [];
   let opSeq = 0;
 
   const host = createMockHost({
-    hello: () => ({ locale: 'zh-CN' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
     'events.subscribe': () => ({ ok: true }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') return sampleStatus();
       if (command === 'build') {
-        buildCount += 1;
-        return new Promise((resolve) => {
-          resolveBuild = resolve;
-        });
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'download',
+            progress: 0,
+            message: 'Started',
+            cancelable: true,
+          },
+        };
       }
       if (command === 'operation-status') {
         return new Promise((resolve) => {
-          resolveStalePoll = () => resolve({
-            operation: {
-              operationId: args.operationId,
-              taskId: `task-${args.operationId}`,
-              mode: 'build',
-              vmName: 'macos-goldengate',
-              status: 'running',
-              step: 'assemble',
-              progress: 55,
-              message: 'Stale running snapshot',
-              cancelable: true,
-            },
-          });
+          pollResolvers.push({ operationId: args.operationId, resolve });
         });
       }
       throw new Error(`Unexpected command ${command}`);
@@ -863,72 +915,92 @@ test('delayed operation-status poll responses cannot overwrite terminal state or
   });
   await ctrl.init();
 
-  // Case 1: operation completes before in-flight poll resolves
-  const firstSubmit = ctrl.submit();
+  // Case 1: earlier in-flight poll resolves after a forced poll already reached done
+  await ctrl.submit();
+  const stalePoll1 = ctrl.pollOperationStatus();
   await new Promise((r) => setTimeout(r, 10));
-  const stalePollPromise = ctrl.pollOperationStatus();
+  const freshPoll1 = ctrl.pollOperationStatus({ force: true });
   await new Promise((r) => setTimeout(r, 10));
 
-  resolveBuild({
-    operationId: 'op-race-1',
-    taskId: 'task-op-race-1',
-    ref: { driver_id: 'macos', name: 'macos-goldengate' },
-    name: 'macos-goldengate',
-    dir: 'D:\\VMs\\macos-goldengate',
+  assert.equal(pollResolvers.length, 2);
+  pollResolvers[1].resolve({
+    operation: {
+      operationId: 'op-race-1',
+      mode: 'build',
+      vmName: 'macos-goldengate',
+      status: 'done',
+      step: 'complete',
+      progress: 100,
+      message: 'Done',
+      cancelable: false,
+      result: { name: 'macos-goldengate', dir: 'D:\\VMs\\macos-goldengate', startError: '' },
+    },
   });
-  await firstSubmit;
+  await freshPoll1;
   assert.equal(ctrl.getState().operation.status, 'done');
 
-  // Release delayed poll response from op-race-1
-  resolveStalePoll();
-  await stalePollPromise;
+  // Release delayed running snapshot for op-race-1 — must not regress done -> running
+  pollResolvers[0].resolve({
+    operation: {
+      operationId: 'op-race-1',
+      mode: 'build',
+      vmName: 'macos-goldengate',
+      status: 'running',
+      step: 'assemble',
+      progress: 55,
+      message: 'Stale running snapshot',
+      cancelable: true,
+    },
+  });
+  await stalePoll1;
   assert.equal(ctrl.getState().operation.status, 'done');
   assert.equal(ctrl.getState().operation.progress, 100);
   assert.equal(panel.validateForm(ctrl.getState()).isRunning, false);
 
   // Case 2: delayed poll from op-race-2 resolves after user starts op-race-3
   ctrl.clearOperation();
-  const secondSubmit = ctrl.submit();
+  await ctrl.submit();
+  assert.equal(ctrl.getState().operation.operationId, 'op-race-2');
+  const stalePoll2 = ctrl.pollOperationStatus();
   await new Promise((r) => setTimeout(r, 10));
-  const secondStalePoll = ctrl.pollOperationStatus();
-  await new Promise((r) => setTimeout(r, 10));
-  const releaseSecondPoll = resolveStalePoll;
+  const staleResolver2 = pollResolvers[2];
 
-  resolveBuild({
+  // Finish op-race-2 and start op-race-3
+  ctrl.applyActiveOperation({
     operationId: 'op-race-2',
-    taskId: 'task-op-race-2',
-    ref: { driver_id: 'macos', name: 'macos-goldengate' },
-    name: 'macos-goldengate',
-    dir: 'D:\\VMs\\macos-goldengate',
+    mode: 'build',
+    vmName: 'macos-goldengate',
+    status: 'done',
+    step: 'complete',
+    progress: 100,
+    result: { name: 'macos-goldengate', dir: 'D:\\VMs\\macos-goldengate', startError: '' },
   });
-  await secondSubmit;
   ctrl.clearOperation();
-
-  const thirdSubmit = ctrl.submit();
-  await new Promise((r) => setTimeout(r, 10));
+  await ctrl.submit();
   assert.equal(ctrl.getState().operation.operationId, 'op-race-3');
 
-  releaseSecondPoll();
-  await secondStalePoll;
+  staleResolver2.resolve({
+    operation: {
+      operationId: 'op-race-2',
+      mode: 'build',
+      vmName: 'macos-goldengate',
+      status: 'running',
+      step: 'assemble',
+      progress: 70,
+      message: 'Stale from op-race-2',
+      cancelable: true,
+    },
+  });
+  await stalePoll2;
   assert.equal(ctrl.getState().operation.operationId, 'op-race-3');
   assert.equal(ctrl.getState().operation.status, 'running');
   assert.equal(ctrl.getState().operation.progress, 0);
-
-  resolveBuild({
-    operationId: 'op-race-3',
-    taskId: 'task-op-race-3',
-    ref: { driver_id: 'macos', name: 'macos-goldengate' },
-    name: 'macos-goldengate',
-    dir: 'D:\\VMs\\macos-goldengate',
-  });
-  await thirdSubmit;
-  assert.equal(buildCount, 3);
 
   ctrl.destroy();
   host.bridge.destroy();
 });
 
-test('KDK and release manifest UI hints specify local Tahoe 25G342 KDK and cache/source-inputs (review #10)', () => {
+test('KDK, release manifest, and keep-open hints exist in zh-CN and en-US (review #10)', () => {
   for (const locale of ['zh-CN', 'en-US']) {
     const kdkDesc = panel.translate(locale, 'fieldKDKDesc', { donorBuild: '25G342' });
     assert.ok(kdkDesc.includes('25G342'), `${locale} fieldKDKDesc must mention donorBuild 25G342`);
@@ -941,6 +1013,8 @@ test('KDK and release manifest UI hints specify local Tahoe 25G342 KDK and cache
       manifestDesc.includes('cache/source-inputs/'),
       `${locale} fieldReleaseManifestDesc must mention cache/source-inputs/`,
     );
+    const keepOpen = panel.translate(locale, 'keepOpenHint');
+    assert.ok(keepOpen.length > 10, `${locale} keepOpenHint must be non-empty`);
   }
 });
 
@@ -948,7 +1022,6 @@ test('foreground command failure fetches operation-status for errorDetail and fa
   let snapshotResponse = {
     operation: {
       operationId: 'op-fail-1',
-      taskId: 'task-fail-1',
       mode: 'build',
       vmName: 'macos-goldengate',
       status: 'error',
@@ -963,12 +1036,11 @@ test('foreground command failure fetches operation-status for errorDetail and fa
   let opSeq = 0;
 
   const host = createMockHost({
-    hello: () => ({ locale: 'zh-CN' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
     'events.subscribe': () => ({ ok: true }),
     'command.invoke': ({ command, args }) => {
       if (command === 'status') return sampleStatus();
       if (command === 'build') {
-        // Real host bridge rejects with only an error summary (no errorDetail)
         throw new Error('command failed: exit status 1');
       }
       if (command === 'operation-status') {
@@ -986,13 +1058,11 @@ test('foreground command failure fetches operation-status for errorDetail and fa
   });
   await ctrl.init();
 
-  // With saved operation snapshot: pulls structured error and errorDetail
   await ctrl.submit();
   assert.equal(ctrl.getState().operation.status, 'error');
   assert.equal(ctrl.getState().operation.error, 'Tahoe 25G342 KDK missing');
   assert.equal(ctrl.getState().operation.errorDetail, 'expected Kernel_Debug_Kit_26.7.3_build_25G342.dmg in cache');
 
-  // Without saved operation snapshot: falls back to RPC error
   ctrl.clearOperation();
   snapshotResponse = { operation: null };
   await ctrl.submit();
@@ -1004,102 +1074,63 @@ test('foreground command failure fetches operation-status for errorDetail and fa
   host.bridge.destroy();
 });
 
-test('import mode supports optional IPSW pick/inspect, submits ipswId, and retry-start sends operationId (review #13 & #4)', async () => {
-  let importArgs = null;
-  let retryArgs = null;
-  let ipswPickCount = 0;
+test('launch-vm safely starts installed lockedVMs and reports errors without overwriting state', async () => {
+  const launchCalls = [];
+  let failNext = false;
 
   const host = createMockHost({
-    hello: () => ({ locale: 'en-US' }),
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
     'events.subscribe': () => ({ ok: true }),
-    'file.pick': ({ pattern }) => {
-      if (pattern.includes('vmdk')) return { id: 'grant-disk', name: 'macos27.qcow2' };
-      if (pattern.includes('ipsw')) {
-        ipswPickCount += 1;
-        return ipswPickCount === 1
-          ? { id: 'grant-ipsw-bad', name: 'Wrong_Restore.ipsw' }
-          : { id: 'grant-ipsw-good', name: 'UniversalMac_27.2.1_26B131_Restore.ipsw' };
-      }
-      return { id: 'grant-oc', name: 'OpenCore.img' };
-    },
-    'file.pickDirectory': ({ purpose }) => ({ id: 'grant-efi', name: 'EFI', isDir: true, purpose }),
     'command.invoke': ({ command, args }) => {
-      if (command === 'status') return sampleStatus();
-      if (command === 'inspect-ipsw') {
-        if (args.ipswId === 'grant-ipsw-bad') {
-          return {
-            name: 'Wrong_Restore.ipsw',
-            sizeBytes: 1000,
-            version: '26.1',
-            build: '25B100',
-            supported: false,
-            reason: 'build mismatch',
-          };
+      if (command === 'status') {
+        return sampleStatus({
+          lockedVMs: [
+            {
+              name: 'macos-goldengate',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-goldengate',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+            },
+            {
+              name: 'macos-goldengate-2',
+              state: 'stopped',
+              dir: 'D:\\Reims\\data\\vms\\macos-goldengate-2',
+              build: '26B131',
+              kind: 'goldengate-26B131',
+            },
+          ],
+        });
+      }
+      if (command === 'launch-vm') {
+        launchCalls.push(args);
+        if (failNext) {
+          return { ok: false, started: false, name: args.name, error: 'QMP greeting timeout' };
         }
-        return {
-          name: 'UniversalMac_27.2.1_26B131_Restore.ipsw',
-          sizeBytes: 15000000000,
-          version: '27.2.1',
-          build: '26B131',
-          supported: true,
-          reason: '',
-        };
-      }
-      if (command === 'import') {
-        importArgs = args;
-        return {
-          operationId: args.operationId,
-          taskId: 'task-imp-ipsw-1',
-          ref: { driver_id: 'macos', name: args.name },
-          name: args.name,
-          dir: 'D:\\VMs\\imported-ipsw',
-          diskPath: 'D:\\VMs\\imported-ipsw\\disk.qcow2',
-          efiPath: 'D:\\VMs\\imported-ipsw\\EFI',
-          startError: 'VM failed first start',
-        };
-      }
-      if (command === 'retry-start') {
-        retryArgs = args;
-        return { ok: true, started: true, error: '' };
+        return { ok: true, started: true, name: args.name, error: '' };
       }
       throw new Error(`Unexpected command ${command}`);
     },
   });
 
-  const ctrl = panel.createPanelController({
-    bridge: host.bridge,
-    pollIntervalMs: 0,
-    generateOperationId: () => 'op-imp-ipsw-1',
-  });
+  const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
   await ctrl.init();
-  ctrl.setMode('import');
-  ctrl.getState().name = 'imported-ipsw';
-  await ctrl.pickFile('importDiskFile', 'pickDiskTitle', '*.qcow2;*.img;*.vmdk;*.raw');
-  await ctrl.pickDirectory('efiDir', 'pickEFITitle', 'efi');
+  assert.equal(ctrl.getState().status.lockedVMs.length, 2);
 
-  // Optional IPSW inspection blocks submit when unsupported
-  await ctrl.pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw');
-  await ctrl.inspectIPSW();
-  assert.equal(ctrl.getState().ipswInfo.supported, false);
-  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, false);
+  // Success path updates lockedVM state to running
+  await ctrl.launchVM('macos-goldengate');
+  assert.deepEqual(launchCalls[0], { name: 'macos-goldengate' });
+  assert.equal(ctrl.getState().launchedVMName, 'macos-goldengate');
+  assert.equal(ctrl.getState().launchError, '');
+  assert.equal(ctrl.getState().status.lockedVMs[0].state, 'running');
 
-  // Re-picking a supported IPSW invalidates stale result and enables submit
-  await ctrl.pickFile('ipswFile', 'pickIPSWTitle', '*.ipsw');
-  assert.equal(ctrl.getState().ipswInfo, null);
-  await ctrl.inspectIPSW();
-  assert.equal(ctrl.getState().ipswInfo.supported, true);
-  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, true);
-
-  await ctrl.submit();
-  assert.equal(importArgs.ipswId, 'grant-ipsw-good');
-  assert.equal(ctrl.getState().operation.status, 'done');
-
-  await ctrl.retryStart();
-  assert.deepEqual(retryArgs, {
-    ref: { driver_id: 'macos', name: 'imported-ipsw' },
-    operationId: 'op-imp-ipsw-1',
-  });
-  assert.equal(ctrl.getState().startedVM, true);
+  // Failure path records launchError and keeps second VM stopped
+  failNext = true;
+  await ctrl.launchVM('macos-goldengate-2');
+  assert.deepEqual(launchCalls[1], { name: 'macos-goldengate-2' });
+  assert.equal(ctrl.getState().launchError, 'QMP greeting timeout');
+  assert.equal(ctrl.getState().launchErrorVMName, 'macos-goldengate-2');
+  assert.equal(ctrl.getState().status.lockedVMs[1].state, 'stopped');
 
   ctrl.destroy();
   host.bridge.destroy();

@@ -361,3 +361,75 @@ func ValidateEFITree(efiRoot string) error {
 	_, err := requirePath(filepath.Join(efiRoot, "EFI", "OC", "Kexts", "HaoExec.kext"), true)
 	return err
 }
+
+type RuntimeKext struct {
+	BundlePath, ExecutablePath, PlistPath, Arch, MinKernel, MaxKernel, Comment string
+}
+
+func InjectRuntimeKexts(plistBytes []byte, kexts []RuntimeKext) ([]byte, error) {
+	config, err := readPlist(bytes.NewReader(plistBytes))
+	if err != nil {
+		return nil, err
+	}
+	kernel, err := config["Kernel"].dict()
+	if err != nil {
+		return nil, fmt.Errorf("OpenCore Kernel: %w", err)
+	}
+	add := kernel["Add"]
+	if add == nil || add.name != "array" {
+		return nil, errors.New("OpenCore Kernel.Add must be an array")
+	}
+	var existing []*plistElement
+	for _, element := range add.children {
+		entry, err := element.dict()
+		if err != nil {
+			return nil, fmt.Errorf("OpenCore Kernel.Add: %w", err)
+		}
+		path := entry["BundlePath"]
+		if path == nil || path.name != "string" || len(path.children) != 0 {
+			return nil, errors.New("OpenCore Kernel.Add entry must have a BundlePath string")
+		}
+		if slices.ContainsFunc(kexts, func(kext RuntimeKext) bool { return strings.EqualFold(kext.BundlePath, path.text) }) {
+			existing = append(existing, element)
+		}
+	}
+
+	var result bytes.Buffer
+	insertAt := add.endTag
+	selfClosing := bytes.HasSuffix(plistBytes[add.start:add.endTag], []byte("/>"))
+	if selfClosing {
+		insertAt -= 2
+	} else if len(existing) > 0 {
+		insertAt = existing[0].start
+	}
+	result.Write(plistBytes[:insertAt])
+	if selfClosing {
+		result.WriteString(">\n")
+	}
+	for _, kext := range kexts {
+		result.WriteString("<dict>\n")
+		for _, field := range [][2]string{
+			{"Arch", kext.Arch}, {"BundlePath", kext.BundlePath}, {"Comment", kext.Comment},
+			{"ExecutablePath", kext.ExecutablePath},
+			{"MaxKernel", kext.MaxKernel}, {"MinKernel", kext.MinKernel}, {"PlistPath", kext.PlistPath},
+		} {
+			fmt.Fprintf(&result, "\t<key>%s</key><string>", field[0])
+			if err := xml.EscapeText(&result, []byte(field[1])); err != nil {
+				return nil, err
+			}
+			result.WriteString("</string>\n")
+		}
+		result.WriteString("\t<key>Enabled</key><true/>\n</dict>\n")
+	}
+	last := insertAt
+	for _, element := range existing {
+		result.Write(plistBytes[last:element.start])
+		last = element.end
+	}
+	if selfClosing {
+		result.WriteString("</array>")
+		last = add.endTag
+	}
+	result.Write(plistBytes[last:])
+	return result.Bytes(), nil
+}

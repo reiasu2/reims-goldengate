@@ -65,7 +65,7 @@ type ProgressEvent struct {
 }
 
 type BuildResult struct {
-	StartError   string `json:"startError,omitempty"`
+	StartError   string `json:"startError"`
 	Name         string `json:"name"`
 	Dir          string `json:"dir"`
 	DiskPath     string `json:"diskPath"`
@@ -133,7 +133,7 @@ var (
 )
 
 func ValidateImportOptions(opts ImportOptions) error {
-	if !validVMName(opts.Name) {
+	if !ValidVMName(opts.Name) {
 		return fmt.Errorf("invalid VM name %q", opts.Name)
 	}
 	disk, err := requirePath(opts.DiskPath, false)
@@ -161,10 +161,10 @@ func ValidateImportOptions(opts ImportOptions) error {
 }
 
 func ValidateBuildOptions(opts BuildOptions) error {
-	if !validVMName(opts.Name) {
+	if !ValidVMName(opts.Name) {
 		return fmt.Errorf("invalid VM name %q", opts.Name)
 	}
-	if !validVMName(opts.DonorVM) || strings.EqualFold(opts.Name, opts.DonorVM) {
+	if !ValidVMName(opts.DonorVM) || strings.EqualFold(opts.Name, opts.DonorVM) {
 		return fmt.Errorf("invalid donor VM name %q", opts.DonorVM)
 	}
 	if size := DiskSizeGiB(opts.DiskSize); size < MinTargetDiskGiB {
@@ -193,7 +193,7 @@ func ValidateBuildOptions(opts BuildOptions) error {
 	return nil
 }
 
-func validVMName(name string) bool {
+func ValidVMName(name string) bool {
 	return vmNamePattern.MatchString(name) && filepath.IsLocal(name) && !strings.HasSuffix(name, ".")
 }
 

@@ -281,6 +281,21 @@ html, body {
   border-bottom: 1px solid var(--border);
 }
 
+.gg-card-sub-note {
+  padding: 7px 14px;
+  font-size: 11.5px;
+  color: var(--warn-text);
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.gg-locked-vm-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .gg-kv-list {
   display: flex;
   flex-direction: column;
@@ -389,7 +404,7 @@ html, body {
   color: var(--warn-text);
 }
 
-.gg-file-bar {
+.gg-path-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -397,18 +412,10 @@ html, body {
   flex-wrap: wrap;
 }
 
-.gg-file-pill {
+.gg-input-path {
   flex: 1;
-  min-width: 140px;
-  padding: 5px 9px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-input);
-  color: var(--text-2);
+  min-width: 180px;
   font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Segmented Tabs */
@@ -824,6 +831,15 @@ html, body {
 
 .gg-step.is-active .gg-step-dot {
   background: var(--accent);
+}
+
+.gg-op-keepalive {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--accent-soft-text);
+  font-size: 11.5px;
 }
 
 /* Result & Details */

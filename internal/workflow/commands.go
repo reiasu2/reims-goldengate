@@ -4,21 +4,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
+	"github.com/reims-go/reims-goldengate/internal/reimsenv"
 	"github.com/reims-go/reims-goldengate/internal/sidecar"
 )
-
-const macOSDriver = "builtin.driver.reims-macos"
 
 type hardwareArgs struct {
 	Name           string     `json:"name"`
 	OperationID    string     `json:"operationId"`
-	TargetDirID    string     `json:"targetDirId"`
-	IPSWID         string     `json:"ipswId"`
+	DataRoot       string     `json:"dataRoot"`
+	TargetDir      string     `json:"targetDir"`
+	IPSWPath       string     `json:"ipswPath"`
 	CPUs           integerArg `json:"cpus"`
 	Memory         string     `json:"memory"`
 	Resolution     string     `json:"resolution"`
@@ -27,36 +31,326 @@ type hardwareArgs struct {
 	Start          boolArg    `json:"start"`
 }
 
-func (args hardwareArgs) importRequest(id string) sidecar.VMImportRequest {
-	return sidecar.VMImportRequest{
-		OperationID: id, Name: args.Name, TargetDirID: args.TargetDirID, CPUs: int(args.CPUs),
-		Memory: args.Memory, Resolution: args.Resolution, GPU: args.GPU,
+func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
+	return reimsenv.ImportRequest{
+		Name: args.Name, TargetDir: args.TargetDir, IPSWPath: args.IPSWPath,
+		CPUs: int(args.CPUs), Memory: args.Memory, Resolution: args.Resolution, GPU: args.GPU,
 		InjectReimsGPU: bool(args.InjectReimsGPU), Start: bool(args.Start),
-		CustomOpenCoreKind: "goldengate-" + goldengate.DefaultBuild,
-		MacOSVersion:       goldengate.DefaultMacOSVersion, Build: goldengate.DefaultBuild,
 	}
 }
 
 type buildArgs struct {
 	hardwareArgs
-	DonorRef             sidecar.VMRef `json:"donorRef"`
-	DonorName            string        `json:"donorName"`
-	SSHUser              string        `json:"sshUser"`
-	DownloadIPSW         boolArg       `json:"downloadIPSW"`
-	KDKID                string        `json:"kdkId"`
-	ReleaseManifestID    string        `json:"releaseManifestId"`
-	ReleaseSigID         string        `json:"releaseSigId"`
-	AllowUnsignedRelease boolArg       `json:"allowUnsignedRelease"`
-	DiskSizeGiB          *integerArg   `json:"diskSizeGiB"`
-	WorkDirID            string        `json:"workDirId"`
+	DonorName            string      `json:"donorName"`
+	SSHUser              string      `json:"sshUser"`
+	DownloadIPSW         boolArg     `json:"downloadIPSW"`
+	KDKPath              string      `json:"kdkPath"`
+	ReleaseManifestPath  string      `json:"releaseManifestPath"`
+	ReleaseSignaturePath string      `json:"releaseSigPath"`
+	AllowUnsignedRelease boolArg     `json:"allowUnsignedRelease"`
+	DiskSizeGiB          *integerArg `json:"diskSizeGiB"`
+	WorkDir              string      `json:"workDir"`
 }
 
 type importArgs struct {
 	hardwareArgs
-	DiskID     string `json:"diskId"`
-	OpenCoreID string `json:"openCoreId"`
-	EFIDirID   string `json:"efiDirId"`
-	OVMFDirID  string `json:"ovmfDirId"`
+	DiskPath     string `json:"diskPath"`
+	OpenCorePath string `json:"openCorePath"`
+	EFIDir       string `json:"efiDir"`
+	OVMFDir      string `json:"ovmfDir"`
+}
+
+type donor struct {
+	Name         string `json:"name"`
+	State        string `json:"state"`
+	SSHUser      string `json:"sshUser"`
+	MacOSVersion string `json:"macOSVersion"`
+}
+
+type lockedVM struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Dir   string `json:"dir"`
+	Build string `json:"build"`
+	Kind  string `json:"kind"`
+}
+
+type statusResult struct {
+	Supported           bool            `json:"supported"`
+	Reason              string          `json:"reason"`
+	DataRoot            string          `json:"dataRoot"`
+	RuntimeCommit       string          `json:"runtimeCommit"`
+	PrebuiltKextsReady  bool            `json:"prebuiltKextsReady"`
+	PrebuiltKextsReason string          `json:"prebuiltKextsReason"`
+	TargetVersion       string          `json:"targetVersion"`
+	TargetBuild         string          `json:"targetBuild"`
+	DonorBuild          string          `json:"donorBuild"`
+	MinDiskSizeGiB      int             `json:"minDiskSizeGiB"`
+	MinFreeSpaceGiB     int             `json:"minFreeSpaceGiB"`
+	Host                reimsenv.Host   `json:"host"`
+	Donors              []donor         `json:"donors"`
+	LockedVMs           []lockedVM      `json:"lockedVMs"`
+	ActiveOperation     *operationState `json:"activeOperation"`
+}
+
+func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessage) (interface{}, error) {
+	switch command {
+	case "status":
+		var args struct {
+			DataRoot string `json:"dataRoot"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		return w.status(ctx, args.DataRoot), nil
+	case "pick-path":
+		var args reimsenv.PickRequest
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if args.Kind != "file" && args.Kind != "dir" {
+			return nil, errors.New("pick-path kind must be file or dir")
+		}
+		return w.pick(ctx, args)
+	case "inspect-ipsw":
+		var args struct {
+			IPSWPath string `json:"ipswPath"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if args.IPSWPath == "" {
+			return nil, errors.New("choose an IPSW path")
+		}
+		info, err := goldengate.InspectIPSW(args.IPSWPath)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			Name      string `json:"name"`
+			SizeBytes int64  `json:"sizeBytes"`
+			Version   string `json:"version"`
+			Build     string `json:"build"`
+			Supported bool   `json:"supported"`
+			Reason    string `json:"reason"`
+		}{filepath.Base(info.Path), info.SizeBytes, info.ProductVersion, info.ProductBuild, info.Supported, info.Reason}, nil
+	case "build":
+		var args buildArgs
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if err := args.validate(); err != nil {
+			return nil, err
+		}
+		return w.run(ctx, "build", args.hardwareArgs, func(ctx context.Context, op *operation) (goldengate.BuildResult, error) {
+			return w.build(ctx, op, args)
+		})
+	case "import":
+		var args importArgs
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if err := args.hardwareArgs.validate(); err != nil {
+			return nil, err
+		}
+		if args.DiskPath == "" || args.EFIDir == "" && (args.OpenCorePath == "" || bool(args.InjectReimsGPU)) {
+			return nil, errors.New("provide a disk and an OpenCore image or the EFI directory")
+		}
+		for _, path := range []*string{&args.DiskPath, &args.OpenCorePath, &args.EFIDir, &args.OVMFDir, &args.TargetDir, &args.IPSWPath} {
+			if err := absolutePath(path); err != nil {
+				return nil, err
+			}
+		}
+		return w.run(ctx, "import", args.hardwareArgs, func(ctx context.Context, op *operation) (goldengate.BuildResult, error) {
+			rt, _, err := w.runtime(args.DataRoot)
+			if err != nil {
+				return goldengate.BuildResult{}, err
+			}
+			if err := rt.Check(ctx); err != nil {
+				return goldengate.BuildResult{}, err
+			}
+			req := args.importRequest()
+			req.DiskPath, req.OpenCorePath, req.EFIDir, req.OVMFDir = args.DiskPath, args.OpenCorePath, args.EFIDir, args.OVMFDir
+			w.progress(op, goldengate.StepPrepare, 10, "Preparing Golden Gate disk and OpenCore")
+			return rt.Import(ctx, req)
+		})
+	case "operation-status", "cancel":
+		var args struct {
+			OperationID string `json:"operationId"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if command == "cancel" {
+			return w.cancel(args.OperationID)
+		}
+		return struct {
+			Operation *operationState `json:"operation"`
+		}{w.snapshot(args.OperationID)}, nil
+	case "launch-vm":
+		var args struct {
+			Name     string `json:"name"`
+			DataRoot string `json:"dataRoot"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if !goldengate.ValidVMName(args.Name) {
+			return nil, fmt.Errorf("invalid VM name %q", args.Name)
+		}
+		rt, _, err := w.runtime(args.DataRoot)
+		if err != nil {
+			return nil, err
+		}
+		if err := rt.StartLockedOpenCore(ctx, args.Name); err != nil {
+			return nil, err
+		}
+		return struct {
+			OK      bool   `json:"ok"`
+			Started bool   `json:"started"`
+			Name    string `json:"name"`
+			Error   string `json:"error"`
+		}{OK: true, Started: true, Name: args.Name}, nil
+	default:
+		return nil, &sidecar.RPCError{Code: sidecar.MethodNotFound, Message: "unknown Golden Gate command: " + command}
+	}
+}
+
+func (w *Workflow) runtime(explicit string) (reimsenv.Runtime, reimsenv.Settings, error) {
+	root, settings, err := reimsenv.Locate(w.dataDir(), explicit)
+	if err != nil {
+		return reimsenv.Runtime{}, settings, err
+	}
+	rt, err := reimsenv.Resolve(root)
+	if err == nil {
+		err = os.MkdirAll(rt.TempDir, 0o755)
+	}
+	return rt, settings, err
+}
+
+func (w *Workflow) status(ctx context.Context, explicit string) statusResult {
+	host := make(chan reimsenv.Host, 1)
+	go func() { host <- reimsenv.InspectHost(ctx) }()
+	result := statusResult{
+		TargetVersion: goldengate.DefaultMacOSVersion, TargetBuild: goldengate.DefaultBuild, DonorBuild: goldengate.DefaultDonorBuild,
+		MinDiskSizeGiB: goldengate.MinTargetDiskGiB, MinFreeSpaceGiB: goldengate.MinBuildFreeGiB,
+		Donors: []donor{}, LockedVMs: []lockedVM{},
+	}
+	result.Host = <-host
+	root, settings, err := reimsenv.Locate(w.dataDir(), explicit)
+	result.DataRoot = root
+	if err != nil {
+		result.Reason, result.PrebuiltKextsReason = err.Error(), "No active macOS runtime"
+	} else {
+		w.runtimeStatus(ctx, root, settings, &result)
+	}
+	result.ActiveOperation = w.snapshot("")
+	return result
+}
+
+func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reimsenv.Settings, result *statusResult) {
+	rt, err := reimsenv.Resolve(root)
+	if err != nil {
+		result.Reason, result.PrebuiltKextsReason = err.Error(), "No active macOS runtime"
+		return
+	}
+	if err := os.MkdirAll(rt.TempDir, 0o755); err != nil {
+		result.Reason = err.Error()
+		return
+	}
+	result.RuntimeCommit = rt.Commit
+	if _, _, err := rt.PrebuiltKexts(); err != nil {
+		result.PrebuiltKextsReason = err.Error()
+	} else {
+		result.PrebuiltKextsReady = true
+	}
+	probe := make(chan error, 1)
+	go func() {
+		probeCtx, stop := context.WithTimeout(ctx, 18*time.Second)
+		defer stop()
+		probe <- rt.Check(probeCtx)
+	}()
+	defer func() {
+		if err := <-probe; err != nil {
+			result.Reason = err.Error()
+		}
+		result.Supported = result.Reason == ""
+	}()
+	inventory, stop := context.WithTimeout(ctx, 12*time.Second)
+	defer stop()
+	list, err := rt.List(inventory)
+	if err != nil {
+		if result.Reason == "" {
+			result.Reason = err.Error()
+		}
+		return
+	}
+	for _, vm := range list {
+		meta, err := vm.LockMeta()
+		if err == nil && meta.Locked {
+			result.LockedVMs = append(result.LockedVMs, lockedVM{vm.Name, vm.State, vm.Dir, meta.Build, meta.Kind})
+			continue
+		}
+		if vm.State != "stopped" || vm.PID != nil {
+			continue
+		}
+		detail, err := rt.Show(inventory, vm)
+		if err != nil || detail.CheckDonor() != nil {
+			continue
+		}
+		user, _ := settings.SSHUser(vm, "")
+		version, _ := vm.MacOSVersion()
+		result.Donors = append(result.Donors, donor{vm.Name, vm.State, user, version})
+	}
+}
+
+var memoryArg = regexp.MustCompile(`(?i)^[1-9][0-9]*[MG]$`)
+var resolutionArg = regexp.MustCompile(`^[1-9][0-9]*x[1-9][0-9]*$`)
+
+func (args hardwareArgs) validate() error {
+	switch {
+	case !goldengate.ValidVMName(args.Name):
+		return fmt.Errorf("invalid VM name %q", args.Name)
+	case args.CPUs < 0 || args.CPUs > 65535:
+		return errors.New("invalid CPU count")
+	case args.Memory != "" && !memoryArg.MatchString(args.Memory):
+		return errors.New("memory must be expressed in MiB or GiB, e.g. 8G")
+	case args.Resolution != "" && !resolutionArg.MatchString(args.Resolution):
+		return errors.New("resolution must be WIDTHxHEIGHT")
+	default:
+		return nil
+	}
+}
+
+func (args buildArgs) validate() error {
+	if err := args.hardwareArgs.validate(); err != nil {
+		return err
+	}
+	if !goldengate.ValidVMName(args.DonorName) || strings.EqualFold(args.Name, args.DonorName) {
+		return fmt.Errorf("invalid donor VM name %q", args.DonorName)
+	}
+	if args.DiskSizeGiB != nil && (*args.DiskSizeGiB < goldengate.MinTargetDiskGiB || *args.DiskSizeGiB > (1<<63-1)>>30) {
+		return fmt.Errorf("target disk size must be at least %d GiB", goldengate.MinTargetDiskGiB)
+	}
+	if args.ReleaseManifestPath != "" && !args.AllowUnsignedRelease && args.ReleaseSignaturePath == "" {
+		return errors.New("provide a release signature or explicitly allow an unsigned release manifest")
+	}
+	if args.DownloadIPSW && args.IPSWPath != "" {
+		return errors.New("choose a local IPSW or a download")
+	}
+	return nil
+}
+
+func absolutePath(path *string) error {
+	if *path == "" {
+		return nil
+	}
+	full, err := filepath.Abs(*path)
+	if err != nil {
+		return err
+	}
+	*path = full
+	return nil
 }
 
 type integerArg int64
@@ -103,208 +397,4 @@ func commandArgs(raw json.RawMessage, args interface{}) error {
 		return &sidecar.RPCError{Code: -32602, Message: err.Error()}
 	}
 	return nil
-}
-
-type buildResult struct {
-	OperationID string `json:"operationId"`
-	TaskID      string `json:"taskId"`
-	Name        string `json:"name"`
-	sidecar.VMImportResult
-}
-
-type donor struct {
-	Ref          sidecar.VMRef `json:"ref"`
-	Name         string        `json:"name"`
-	State        string        `json:"state"`
-	SSHUser      string        `json:"sshUser"`
-	MacOSVersion string        `json:"macOSVersion"`
-}
-
-type statusResult struct {
-	sidecar.RuntimeCapabilities
-	TargetVersion   string          `json:"targetVersion"`
-	TargetBuild     string          `json:"targetBuild"`
-	DonorBuild      string          `json:"donorBuild"`
-	MinDiskSizeGiB  int             `json:"minDiskSizeGiB"`
-	MinFreeSpaceGiB int             `json:"minFreeSpaceGiB"`
-	Donors          []donor         `json:"donors"`
-	ActiveOperation *operationState `json:"activeOperation"`
-}
-
-type ipswResult struct {
-	Name      string `json:"name"`
-	SizeBytes int64  `json:"sizeBytes"`
-	Version   string `json:"version"`
-	Build     string `json:"build"`
-	Supported bool   `json:"supported"`
-	Reason    string `json:"reason"`
-}
-
-type retryResult struct {
-	OK      bool   `json:"ok"`
-	Started bool   `json:"started"`
-	Error   string `json:"error"`
-}
-
-func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessage) (interface{}, error) {
-	switch command {
-	case "status":
-		return w.status(ctx)
-	case "inspect-ipsw":
-		var args struct {
-			IPSWID string `json:"ipswId"`
-		}
-		if err := commandArgs(raw, &args); err != nil {
-			return nil, err
-		}
-		return w.inspect(ctx, args.IPSWID)
-	case "build":
-		var args buildArgs
-		if err := commandArgs(raw, &args); err != nil {
-			return nil, err
-		}
-		if args.DonorRef.Name == "" {
-			args.DonorRef = sidecar.VMRef{DriverID: macOSDriver, Name: args.DonorName}
-		}
-		args.DonorRef = canonicalRef(args.DonorRef)
-		return w.run(ctx, "build", args.hardwareArgs, func(ctx context.Context, op *operation) (sidecar.VMImportResult, error) {
-			return w.build(ctx, op, args)
-		})
-	case "import":
-		var args importArgs
-		if err := commandArgs(raw, &args); err != nil {
-			return nil, err
-		}
-		return w.run(ctx, "import", args.hardwareArgs, func(ctx context.Context, op *operation) (sidecar.VMImportResult, error) {
-			return w.importVM(ctx, op, args)
-		})
-	case "operation-status":
-		var args sidecar.OperationIDRequest
-		if err := commandArgs(raw, &args); err != nil {
-			return nil, err
-		}
-		return struct {
-			Operation *operationState `json:"operation"`
-		}{w.snapshot(args.OperationID)}, nil
-	case "cancel":
-		var args sidecar.OperationIDRequest
-		if err := commandArgs(raw, &args); err != nil {
-			return nil, err
-		}
-		return w.cancel(args.OperationID)
-	case "retry-start":
-		var args struct {
-			Ref         sidecar.VMRef `json:"ref"`
-			OperationID string        `json:"operationId"`
-		}
-		if err := commandArgs(raw, &args); err != nil {
-			return nil, err
-		}
-		if args.Ref.Name == "" || args.Ref.DriverID == "" {
-			return nil, errors.New("a VM ref is required")
-		}
-		ref := canonicalRef(args.Ref)
-		if args.OperationID == "" {
-			w.mu.Lock()
-			args.OperationID = w.lastImportedOperationID
-			w.mu.Unlock()
-		}
-		imported, err := w.host.StartImportedVM(ctx, args.OperationID, ref)
-		if err == nil {
-			return retryResult{OK: imported.Started, Started: imported.Started}, nil
-		}
-		if rpc, ok := errors.AsType[*sidecar.RPCError](err); ok && rpc.Code == sidecar.MethodNotFound {
-			legacy, err := w.host.StartVM(ctx, ref)
-			if err != nil {
-				return retryResult{Error: err.Error()}, nil
-			}
-			return retryResult{OK: legacy.OK, Started: legacy.OK}, nil
-		}
-		return retryResult{Error: err.Error()}, nil
-	default:
-		return nil, &sidecar.RPCError{Code: sidecar.MethodNotFound, Message: "unknown Golden Gate command: " + command}
-	}
-}
-
-func canonicalRef(ref sidecar.VMRef) sidecar.VMRef {
-	if ref.DriverID == "macos" {
-		ref.DriverID = macOSDriver
-	}
-	return ref
-}
-
-func (w *Workflow) status(ctx context.Context) (statusResult, error) {
-	capabilities, err := w.host.RuntimeCapabilities(ctx)
-	if err != nil {
-		return statusResult{}, err
-	}
-	vms, err := w.host.ListVMs(ctx)
-	if err != nil {
-		if rpc, ok := errors.AsType[*sidecar.RPCError](err); !ok || rpc.Code != sidecar.MethodNotFound {
-			return statusResult{}, err
-		}
-	}
-	donors := make([]donor, 0, len(vms.VMs))
-	for _, vm := range vms.VMs {
-		if canonicalRef(vm.VMRef).DriverID == macOSDriver && vm.State == "stopped" && vm.Authorized {
-			donors = append(donors, donor{Ref: vm.VMRef, Name: vm.Name, State: vm.State, SSHUser: vm.SSHUser, MacOSVersion: vm.MacOSVersion})
-		}
-	}
-	return statusResult{
-		RuntimeCapabilities: capabilities, TargetVersion: goldengate.DefaultMacOSVersion, TargetBuild: goldengate.DefaultBuild,
-		DonorBuild: goldengate.DefaultDonorBuild, MinDiskSizeGiB: goldengate.MinTargetDiskGiB, MinFreeSpaceGiB: goldengate.MinBuildFreeGiB,
-		Donors: donors, ActiveOperation: w.snapshot(""),
-	}, nil
-}
-
-func (w *Workflow) inspect(ctx context.Context, id string) (result ipswResult, err error) {
-	if id == "" {
-		return result, errors.New("ipswId is required")
-	}
-	started, err := w.host.StartOperation(ctx, sidecar.OperationStartRequest{Title: "Inspect Golden Gate IPSW"})
-	if err != nil {
-		return result, err
-	}
-	defer func() { err = errors.Join(err, w.finish(ctx, started.OperationID, err)) }()
-	file, err := w.host.ResolvePickedFile(ctx, sidecar.ResolvePickedFileRequest{ID: id, OperationID: started.OperationID})
-	if err != nil {
-		return result, err
-	}
-	if file.IsDir {
-		return result, errors.New("ipswId must reference a file")
-	}
-	info, err := goldengate.InspectIPSW(file.Path)
-	if err != nil {
-		return result, err
-	}
-	return ipswResult{
-		Name: filepath.Base(file.Path), SizeBytes: info.SizeBytes, Version: info.ProductVersion, Build: info.ProductBuild,
-		Supported: info.Supported, Reason: info.Reason,
-	}, nil
-}
-
-func (w *Workflow) importVM(ctx context.Context, op *operation, args importArgs) (sidecar.VMImportResult, error) {
-	req := args.importRequest(op.state.OperationID)
-	req.DiskID, req.OpenCoreID, req.EFIDirID, req.OVMFDirID = args.DiskID, args.OpenCoreID, args.EFIDirID, args.OVMFDirID
-	if args.IPSWID != "" {
-		file, err := w.host.ResolvePickedFile(ctx, sidecar.ResolvePickedFileRequest{ID: args.IPSWID, OperationID: req.OperationID})
-		if err != nil {
-			return sidecar.VMImportResult{}, err
-		}
-		info, err := goldengate.InspectIPSW(file.Path)
-		if err != nil {
-			return sidecar.VMImportResult{}, err
-		}
-		if !info.Supported {
-			return sidecar.VMImportResult{}, errors.New(info.Reason)
-		}
-		req.SourceIPSWName = filepath.Base(file.Path)
-	}
-	if strings.TrimSpace(req.DiskID) == "" {
-		return sidecar.VMImportResult{}, errors.New("diskId is required")
-	}
-	w.progress(ctx, op, goldengate.StepUpload, 90, "Importing Golden Gate disk and OpenCore")
-	return hostWork(ctx, w, op, func(ctx context.Context) (sidecar.VMImportResult, error) {
-		return w.host.ImportVM(ctx, req)
-	})
 }

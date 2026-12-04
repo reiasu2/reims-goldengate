@@ -10,7 +10,8 @@ import (
 
 func main() {
 	server := sidecar.New(os.Stdin, os.Stdout)
-	if err := server.Serve(workflow.New(server).Invoke); err != nil {
+	plugin := workflow.New(server.DataDir)
+	if err := server.Serve(plugin.Invoke, plugin.Close); err != nil {
 		log.Fatal(err)
 	}
 }

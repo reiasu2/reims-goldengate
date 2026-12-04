@@ -10,10 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 )
 
-const PluginAPI = "1.3.0"
+const PluginAPI = "1.2.0"
 const MethodNotFound = -32601
 const maxFrameBytes = 8 << 20
 
@@ -38,16 +37,13 @@ type CommandHandler func(context.Context, string, json.RawMessage) (interface{},
 type Server struct {
 	input   *bufio.Reader
 	output  io.Writer
-	done    chan struct{}
 	mu      sync.Mutex
 	dataDir string
-	pending map[string]chan message
-	nextID  atomic.Uint64
 	writeMu sync.Mutex
 }
 
 func New(input io.Reader, output io.Writer) *Server {
-	return &Server{input: bufio.NewReaderSize(input, 8192), output: output, done: make(chan struct{}), pending: make(map[string]chan message)}
+	return &Server{input: bufio.NewReaderSize(input, 8192), output: output}
 }
 
 func (s *Server) DataDir() string {
@@ -56,14 +52,15 @@ func (s *Server) DataDir() string {
 	return s.dataDir
 }
 
-func (s *Server) Serve(handle CommandHandler) error {
+func (s *Server) Serve(handle CommandHandler, closeWorkflow func()) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	var invoked sync.WaitGroup
-	defer func() {
+	shutdown := sync.OnceFunc(func() {
 		cancel()
-		close(s.done)
+		closeWorkflow()
 		invoked.Wait()
-	}()
+	})
+	defer shutdown()
 	for {
 		data, err := readFrame(s.input)
 		if errors.Is(err, io.EOF) {
@@ -87,13 +84,7 @@ func (s *Server) Serve(handle CommandHandler) error {
 		}
 		switch req.Method {
 		case "":
-			s.mu.Lock()
-			pending := s.pending[string(req.ID)]
-			if pending != nil {
-				delete(s.pending, string(req.ID))
-				pending <- req
-			}
-			s.mu.Unlock()
+			continue
 		case "plugin/initialize":
 			var init struct {
 				DataDir string `json:"dataDir"`
@@ -111,6 +102,7 @@ func (s *Server) Serve(handle CommandHandler) error {
 				return err
 			}
 		case "plugin/shutdown":
+			shutdown()
 			return s.respond(req.ID, nil, nil)
 		case "command/invoke":
 			var cmd struct {
@@ -143,43 +135,6 @@ func (s *Server) Serve(handle CommandHandler) error {
 	}
 }
 
-func (s *Server) CallHost(ctx context.Context, method string, params, out interface{}) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	body, err := json.Marshal(params)
-	if err != nil {
-		return err
-	}
-	id := strconv.FormatUint(s.nextID.Add(1), 10)
-	response := make(chan message, 1)
-	s.mu.Lock()
-	s.pending[id] = response
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.pending, id)
-		s.mu.Unlock()
-	}()
-	if err := s.write(message{Version: "2.0", ID: json.RawMessage(id), Method: method, Params: body}); err != nil {
-		return err
-	}
-	select {
-	case reply := <-response:
-		if reply.Error != nil {
-			return reply.Error
-		}
-		if out != nil {
-			return json.Unmarshal(reply.Result, out)
-		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.done:
-		return io.ErrClosedPipe
-	}
-}
-
 func (s *Server) respond(id json.RawMessage, result interface{}, rpcErr *RPCError) error {
 	if len(id) == 0 {
 		return nil
@@ -203,11 +158,6 @@ func (s *Server) write(msg message) error {
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	select {
-	case <-s.done:
-		return io.ErrClosedPipe
-	default:
-	}
 	if _, err := fmt.Fprintf(s.output, "Content-Length: %d\r\n\r\n", len(body)); err != nil {
 		return err
 	}
