@@ -5,22 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Golden Gate (macOS 27)</title>
   <style id="gg-inline-styles">
-/* Reims Golden Gate Sandbox Panel — macOS Tahoe aesthetic matching Reims-Go */
+/* Reims Golden Gate Sandbox Panel — 1:1 Reims-Go HostView (macOS Tahoe) aesthetic */
 
 :root {
   color-scheme: light;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 
-  --surface-0: #ffffff;
-  --surface-1: #f5f6f8;
+  /* Translucent card/group surfaces that blend seamlessly over host .plugin-panel-wrap */
+  --gg-surface: rgba(15, 23, 42, 0.028);
+  --gg-surface-elevated: #ffffff;
+  --gg-surface-inset: rgba(15, 23, 42, 0.032);
+  --gg-border: rgba(15, 23, 42, 0.075);
+  --gg-border-strong: rgba(15, 23, 42, 0.14);
+  --gg-divider: rgba(15, 23, 42, 0.06);
+
+  --surface-0: transparent;
+  --surface-1: rgba(15, 23, 42, 0.028);
   --surface-input: #ffffff;
   --surface-hover: rgba(15, 23, 42, 0.048);
   --surface-active: rgba(15, 23, 42, 0.085);
-  --border: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.16);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.30);
 
   --text: #1d1d1f;
   --text-2: #424247;
@@ -34,38 +44,50 @@
   --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.28);
 
   --ok-soft: rgba(40, 205, 65, 0.13);
-  --ok-border: rgba(40, 205, 65, 0.28);
+  --ok-border: rgba(40, 205, 65, 0.24);
   --ok-text: #188c2c;
 
   --warn-soft: rgba(255, 159, 10, 0.12);
-  --warn-border: rgba(255, 159, 10, 0.30);
+  --warn-border: rgba(255, 159, 10, 0.26);
   --warn-text: #a86200;
 
   --danger: #ff3b30;
   --danger-soft: rgba(255, 59, 48, 0.10);
-  --danger-border: rgba(255, 59, 48, 0.28);
+  --danger-border: rgba(255, 59, 48, 0.26);
   --danger-text: #d70015;
 
   --info-soft: rgba(0, 122, 255, 0.09);
-  --info-border: rgba(0, 122, 255, 0.24);
+  --info-border: rgba(0, 122, 255, 0.22);
   --seg-thumb: #ffffff;
 
   --r-sm: 6px;
   --r-md: 8px;
-  --r-lg: 12px;
+  --r-lg: 10px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-0: #1b1c20;
-  --surface-1: rgba(255, 255, 255, 0.048);
-  --surface-input: rgba(0, 0, 0, 0.28);
+  --gg-surface: rgba(255, 255, 255, 0.038);
+  --gg-surface-elevated: rgba(255, 255, 255, 0.075);
+  --gg-surface-inset: rgba(0, 0, 0, 0.18);
+  --gg-border: rgba(255, 255, 255, 0.07);
+  --gg-border-strong: rgba(255, 255, 255, 0.15);
+  --gg-divider: rgba(255, 255, 255, 0.055);
+
+  --surface-0: transparent;
+  --surface-1: rgba(255, 255, 255, 0.038);
+  --surface-input: rgba(0, 0, 0, 0.24);
   --surface-hover: rgba(255, 255, 255, 0.075);
-  --surface-active: rgba(255, 255, 255, 0.12);
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.17);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.22);
-  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --surface-active: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.16);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 
   --text: #f5f5f7;
   --text-2: #c2c2ca;
@@ -79,21 +101,21 @@
   --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.42);
 
   --ok-soft: rgba(48, 209, 88, 0.16);
-  --ok-border: rgba(48, 209, 88, 0.32);
+  --ok-border: rgba(48, 209, 88, 0.28);
   --ok-text: #30d158;
 
   --warn-soft: rgba(255, 214, 10, 0.14);
-  --warn-border: rgba(255, 214, 10, 0.30);
+  --warn-border: rgba(255, 214, 10, 0.26);
   --warn-text: #ffd60a;
 
   --danger: #ff453a;
   --danger-soft: rgba(255, 69, 58, 0.15);
-  --danger-border: rgba(255, 69, 58, 0.34);
+  --danger-border: rgba(255, 69, 58, 0.30);
   --danger-text: #ff8b83;
 
   --info-soft: rgba(10, 132, 255, 0.16);
-  --info-border: rgba(10, 132, 255, 0.34);
-  --seg-thumb: #3c3e47;
+  --info-border: rgba(10, 132, 255, 0.30);
+  --seg-thumb: #555760;
 }
 
 *, *::before, *::after {
@@ -103,12 +125,44 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--surface-0);
+  background: transparent;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.48;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+/* Fine macOS-style scrollbars (replaces bulky Windows default grey track/arrows) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 .is-hidden {
@@ -118,16 +172,16 @@ html, body {
 .gg-shell {
   max-width: 780px;
   margin: 0 auto;
-  padding: 10px 14px 16px;
+  padding: 14px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 
 .gg-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 
 .gg-hstack {
@@ -137,123 +191,52 @@ html, body {
   flex-wrap: wrap;
 }
 
-/* Compact Top Status Toolbar */
-.gg-toolbar {
+/* Top Strip: quiet expandable experimental note + HostView-style refresh IconButton */
+.gg-top-strip {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--r-md);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
+  gap: 10px;
 }
 
-.gg-toolbar-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
+.gg-tip-inline {
   flex: 1;
-}
-
-.gg-toolbar-target {
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.gg-toolbar-pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-
-.gg-toolbar-actions {
-  flex-shrink: 0;
-}
-
-/* Badges */
-.gg-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 560;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.gg-badge-ok {
-  background: var(--ok-soft);
-  color: var(--ok-text);
-}
-
-.gg-badge-warn {
-  background: var(--warn-soft);
-  color: var(--warn-text);
-}
-
-.gg-badge-tampered {
-  background: var(--warn-soft);
-  color: var(--warn-text);
-  border: 1px solid var(--warn-border);
-  font-weight: 620;
-}
-
-.gg-badge-muted {
-  background: var(--surface-hover);
-  color: var(--text-3);
-  border: 1px solid var(--border);
-}
-
-.gg-badge-danger {
-  background: var(--danger-soft);
-  color: var(--danger-text);
-}
-
-.gg-badge-accent {
-  background: var(--accent-soft);
-  color: var(--accent-soft-text);
-}
-
-/* Compact 1-line Experimental Tip Bar */
-.gg-tip-bar {
-  border-radius: var(--r-md);
-  border: 1px solid var(--warn-border);
-  background: var(--warn-soft);
-  overflow: hidden;
+  min-width: 0;
 }
 
 .gg-tip-summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 6px 3px 2px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   user-select: none;
   list-style: none;
-  font-size: 11.5px;
-  color: var(--warn-text);
+  font-size: 12px;
+  color: var(--text-3);
+  transition: color 130ms var(--ease-out), background 130ms var(--ease-out);
 }
 
 .gg-tip-summary::-webkit-details-marker {
   display: none;
 }
 
+.gg-tip-summary:hover {
+  color: var(--text-2);
+  background: var(--surface-hover);
+}
+
 .gg-tip-icon {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
-  color: var(--warn-text);
+  color: var(--text-3);
 }
 
 .gg-tip-text {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -262,15 +245,17 @@ html, body {
 
 .gg-tip-chevron {
   flex-shrink: 0;
-  color: var(--warn-text);
+  color: var(--text-3);
 }
 
-.gg-tip-bar[open] .gg-tip-chevron {
+.gg-tip-inline[open] .gg-tip-chevron {
   transform: rotate(90deg);
 }
 
 .gg-tip-body {
-  padding: 0 10px 7px 30px;
+  margin-top: 4px;
+  padding: 6px 10px 6px 21px;
+  border-left: 2px solid var(--gg-border-strong);
   font-size: 11.5px;
   color: var(--text-2);
   display: flex;
@@ -286,16 +271,194 @@ html, body {
   color: var(--warn-text);
 }
 
-/* Notices */
+/* HostView-style Icon Button */
+.gg-icon-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--gg-border);
+  border-radius: var(--r-md);
+  background: var(--gg-surface-elevated);
+  color: var(--text-2);
+  box-shadow: var(--shadow-btn);
+  cursor: pointer;
+  transition: background 130ms var(--ease-out), color 130ms var(--ease-out), transform 100ms var(--ease-out);
+}
+
+.gg-icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.gg-icon-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.gg-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.gg-icon-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.gg-icon-btn .gg-icon.is-spinning {
+  animation: gg-spin 850ms linear infinite;
+}
+
+/* 4-up KPI Tiles (1:1 matching HostView .tiles / .tile) */
+.gg-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gg-kpi-card {
+  background: var(--gg-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: var(--r-lg);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gg-kpi-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 540;
+}
+
+.gg-kpi-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface-active);
+  color: var(--text-2);
+}
+
+.gg-kpi-icon.ok {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.gg-kpi-icon.warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.gg-kpi-icon.danger {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.gg-kpi-icon.accent {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.gg-kpi-value {
+  font-size: 15px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.gg-kpi-value.is-ok {
+  color: var(--ok-text);
+}
+
+.gg-kpi-value.is-warn {
+  color: var(--warn-text);
+}
+
+.gg-kpi-value.is-danger {
+  color: var(--danger-text);
+}
+
+.gg-kpi-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  min-height: 16px;
+}
+
+/* Badges */
+.gg-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 540;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: var(--surface-active);
+  color: var(--text-2);
+}
+
+.gg-badge-ok {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.gg-badge-warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.gg-badge-tampered {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.gg-badge-muted {
+  background: var(--surface-hover);
+  color: var(--text-3);
+}
+
+.gg-badge-danger {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.gg-badge-accent {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+/* Notices (soft HostView-style banners without heavy borders) */
 .gg-notice {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--surface-1);
+  gap: 10px;
+  padding: 9px 13px;
+  border-radius: var(--r-lg);
+  border: 1px solid transparent;
+  background: var(--gg-surface);
 }
 
 .gg-notice-warn {
@@ -318,7 +481,7 @@ html, body {
 
 .gg-notice-ok {
   background: var(--ok-soft);
-  border-color: var(--ok-border);
+  border-color: transparent;
 }
 
 .gg-notice-ok .gg-notice-icon {
@@ -327,7 +490,7 @@ html, body {
 
 .gg-notice-info {
   background: var(--info-soft);
-  border-color: var(--info-border);
+  border-color: transparent;
 }
 
 .gg-notice-info .gg-notice-icon {
@@ -335,9 +498,10 @@ html, body {
 }
 
 .gg-notice-icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
+  align-self: flex-start;
   margin-top: 2px;
 }
 
@@ -348,7 +512,7 @@ html, body {
 
 .gg-notice-title {
   font-size: 13px;
-  font-weight: 580;
+  font-weight: 560;
   color: var(--text);
 }
 
@@ -359,47 +523,62 @@ html, body {
   word-break: break-word;
 }
 
-/* Cards & Setting Rows */
-.gg-card {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
+/* External Section Titles + Borderless-Header Grouped Lists (1:1 HostView .section / .list) */
+.gg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+  min-height: 22px;
+}
+
+.gg-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.01em;
+}
+
+.gg-section-note {
+  margin: 0 4px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.48;
+}
+
+.gg-group {
+  background: var(--gg-surface);
+  border: 1px solid var(--gg-border);
   border-radius: var(--r-lg);
-  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
-.gg-card-head {
-  padding: 6px 12px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-2);
-  border-bottom: 1px solid var(--border);
-}
-
-.gg-card-sub-note {
-  padding: 5px 12px;
-  font-size: 11px;
-  color: var(--warn-text);
-  background: var(--warn-soft);
-  border-bottom: 1px solid var(--border);
-}
-
+/* Locked VM items & inline repair drawer */
 .gg-locked-vm-item {
-  border-bottom: 1px solid var(--border);
+  position: relative;
 }
 
-.gg-locked-vm-item:last-child {
-  border-bottom: none;
-}
-
-.gg-locked-vm-item > .gg-row {
-  border-bottom: none;
+.gg-locked-vm-item + .gg-locked-vm-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--gg-divider);
 }
 
 .gg-locked-vm-meta {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -410,28 +589,29 @@ html, body {
 }
 
 .gg-repair-panel {
-  padding: 8px 12px 10px;
-  background: var(--surface-0);
-  border-top: 1px dashed var(--border-strong);
+  padding: 10px 14px 12px;
+  background: var(--gg-surface-inset);
+  border-top: 1px solid var(--gg-divider);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .gg-repair-hint {
   font-size: 11.5px;
-  color: var(--text-2);
+  color: var(--text-3);
+  line-height: 1.45;
 }
 
 .gg-repair-field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .gg-repair-label {
   font-size: 11.5px;
-  font-weight: 560;
+  font-weight: 540;
   color: var(--text-2);
 }
 
@@ -448,13 +628,13 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
   cursor: pointer;
 }
 
 .gg-repair-check.is-disabled {
-  opacity: 0.52;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -463,72 +643,55 @@ html, body {
   accent-color: var(--accent);
 }
 
-.gg-kv-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.gg-kv-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.gg-kv-row:last-child {
-  border-bottom: none;
-}
-
-.gg-kv-label {
-  font-size: 12.5px;
-  color: var(--text-2);
-  flex-shrink: 0;
-}
-
-.gg-kv-val {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  flex-wrap: wrap;
-  text-align: right;
-  font-size: 12.5px;
-  color: var(--text);
-}
-
+/* Rows inside .gg-group (inset hairline dividers matching HostView .row) */
 .gg-rows {
   display: flex;
   flex-direction: column;
 }
 
 .gg-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--border);
+  gap: 14px;
+  padding: 10px 14px;
 }
 
-.gg-row:last-child {
-  border-bottom: none;
+.gg-row + .gg-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--gg-divider);
 }
 
 .gg-row.is-disabled {
-  opacity: 0.56;
+  opacity: 0.52;
 }
 
 .gg-row-block {
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
+  gap: 6px;
 }
 
 .gg-row-notice {
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--border);
+  position: relative;
+  padding: 10px 14px;
+}
+
+.gg-row-notice + .gg-row::before,
+.gg-row + .gg-row-notice::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: var(--gg-divider);
 }
 
 .gg-row-info {
@@ -539,7 +702,7 @@ html, body {
 .gg-row-title {
   display: block;
   font-size: 13px;
-  font-weight: 540;
+  font-weight: 500;
   color: var(--text);
 }
 
@@ -548,6 +711,7 @@ html, body {
   font-size: 11.5px;
   color: var(--text-3);
   word-break: break-word;
+  line-height: 1.45;
 }
 
 .gg-row-ctrl {
@@ -557,7 +721,7 @@ html, body {
 .gg-row-block-ctrl {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .gg-field-error {
@@ -585,15 +749,14 @@ html, body {
   font-size: 12px;
 }
 
-/* Segmented Tabs */
+/* Segmented Control (matching app.css .seg) */
 .gg-segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  padding: 2px;
-  border-radius: var(--r-md);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface-active);
 }
 
 .gg-seg-btn {
@@ -602,12 +765,13 @@ html, body {
   background: transparent;
   color: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 540;
-  padding: 5px 10px;
-  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
   cursor: pointer;
-  transition: background 130ms ease, color 130ms ease, box-shadow 130ms ease;
+  transition: background 130ms var(--ease-out), color 130ms var(--ease-out), box-shadow 130ms var(--ease-out);
 }
 
 .gg-seg-btn:hover:not(:disabled) {
@@ -617,26 +781,32 @@ html, body {
 .gg-seg-btn.is-active {
   background: var(--seg-thumb);
   color: var(--text);
-  box-shadow: var(--shadow-btn);
+  font-weight: 560;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+.gg-seg-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .gg-seg-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 /* Form Controls */
 .gg-input, .gg-select {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text);
   background: var(--surface-input);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-sm);
-  padding: 4px 8px;
-  height: 28px;
+  border: 1px solid var(--gg-border-strong);
+  border-radius: 7px;
+  padding: 0 9px;
+  height: 29px;
   outline: none;
-  transition: border-color 130ms ease, box-shadow 130ms ease;
+  transition: border-color 130ms var(--ease-out), box-shadow 130ms var(--ease-out);
 }
 
 .gg-input:focus, .gg-select:focus {
@@ -645,7 +815,7 @@ html, body {
 }
 
 .gg-input:disabled, .gg-select:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -680,24 +850,27 @@ html, body {
   accent-color: var(--accent);
 }
 
-/* Pill presets */
+/* Preset Pills (matching app.css .preset) */
 .gg-pill-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .gg-pill {
   appearance: none;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-input);
+  height: 27px;
+  padding: 0 10px;
+  border: 1px solid var(--gg-border-strong);
+  background: var(--gg-surface-elevated);
   color: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 520;
-  padding: 4px 8px;
-  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border-radius: 7px;
   cursor: pointer;
+  transition: background 130ms var(--ease-out), color 130ms var(--ease-out), border-color 130ms var(--ease-out), transform 100ms var(--ease-out);
 }
 
 .gg-pill:hover:not(:disabled) {
@@ -705,46 +878,55 @@ html, body {
   color: var(--text);
 }
 
+.gg-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 .gg-pill.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-soft-text);
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-text);
+  font-weight: 560;
 }
 
 .gg-pill:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* Buttons */
+/* Buttons (matching app.css .btn) */
 .gg-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-input);
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--gg-border-strong);
+  background: var(--gg-surface-elevated);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 540;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: var(--shadow-btn);
-  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  transition: background 130ms var(--ease-out), border-color 130ms var(--ease-out), color 130ms var(--ease-out), transform 100ms var(--ease-out);
 }
 
 .gg-btn-sm {
-  height: 25px;
-  padding: 0 8px;
-  font-size: 11.5px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .gg-btn:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.gg-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .gg-btn:focus-visible {
@@ -753,8 +935,9 @@ html, body {
 }
 
 .gg-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .gg-btn-ghost {
@@ -771,13 +954,14 @@ html, body {
 
 .gg-btn-primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: transparent;
   color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 122, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.20);
 }
 
 .gg-btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
-  border-color: var(--accent-hover);
 }
 
 .gg-btn-danger-ghost {
@@ -792,9 +976,10 @@ html, body {
 }
 
 .gg-btn-lg {
-  height: 34px;
+  height: 33px;
   padding: 0 16px;
   font-size: 13px;
+  border-radius: var(--r-md);
 }
 
 .gg-icon {
@@ -803,7 +988,7 @@ html, body {
   flex-shrink: 0;
 }
 
-/* Switch */
+/* macOS Tahoe Switch (matching app.css .switch) */
 .gg-switch {
   position: relative;
   display: inline-flex;
@@ -825,8 +1010,8 @@ html, body {
   width: 36px;
   height: 20px;
   border-radius: 999px;
-  background: var(--border-strong);
-  transition: background 140ms ease;
+  background: var(--surface-active);
+  transition: background 180ms var(--ease-out);
 }
 
 .gg-switch-track::after {
@@ -838,8 +1023,8 @@ html, body {
   height: 16px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-  transition: transform 140ms ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform 180ms var(--ease-spring);
 }
 
 .gg-switch input:checked + .gg-switch-track {
@@ -863,20 +1048,28 @@ html, body {
 .gg-advanced {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .gg-advanced-summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 560;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-2);
   cursor: pointer;
   user-select: none;
   list-style: none;
   padding: 2px 4px;
+  border-radius: var(--r-sm);
+  align-self: flex-start;
+  transition: color 130ms var(--ease-out), background 130ms var(--ease-out);
+}
+
+.gg-advanced-summary:hover {
+  color: var(--text);
+  background: var(--surface-hover);
 }
 
 .gg-advanced-summary::-webkit-details-marker {
@@ -884,9 +1077,9 @@ html, body {
 }
 
 .gg-chevron {
-  width: 14px;
-  height: 14px;
-  transition: transform 150ms ease;
+  width: 13px;
+  height: 13px;
+  transition: transform 150ms var(--ease-out);
 }
 
 .gg-advanced[open] .gg-chevron {
@@ -895,7 +1088,7 @@ html, body {
 
 /* Progress Card & 5-Step Stepper */
 .gg-op-card {
-  padding: 12px 14px;
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -938,13 +1131,14 @@ html, body {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--accent-soft-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .gg-progress-track {
   width: 100%;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
-  background: var(--border);
+  background: var(--surface-active);
   overflow: hidden;
 }
 
@@ -953,7 +1147,7 @@ html, body {
   width: 0%;
   border-radius: 999px;
   background: var(--accent);
-  transition: width 200ms ease;
+  transition: width 220ms var(--ease-out);
 }
 
 .gg-stepper {
@@ -970,24 +1164,22 @@ html, body {
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: var(--r-sm);
-  background: var(--surface-0);
-  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-hover);
   font-size: 11.5px;
   color: var(--text-3);
 }
 
 .gg-step-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--border-strong);
+  background: var(--gg-border-strong);
   flex-shrink: 0;
 }
 
 .gg-step.is-done {
   color: var(--ok-text);
-  border-color: var(--ok-border);
   background: var(--ok-soft);
 }
 
@@ -997,8 +1189,7 @@ html, body {
 
 .gg-step.is-active {
   color: var(--accent-soft-text);
-  border-color: var(--info-border);
-  background: var(--info-soft);
+  background: var(--accent-soft);
   font-weight: 600;
 }
 
@@ -1008,9 +1199,8 @@ html, body {
 
 .gg-op-keepalive {
   padding: 6px 10px;
-  border-radius: var(--r-sm);
+  border-radius: 7px;
   background: var(--info-soft);
-  border: 1px solid var(--info-border);
   color: var(--accent-soft-text);
   font-size: 11.5px;
 }
@@ -1041,10 +1231,10 @@ html, body {
 
 .gg-pre {
   margin: 6px 0 0;
-  padding: 8px;
-  border-radius: var(--r-sm);
-  background: var(--surface-0);
-  border: 1px solid var(--border);
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--gg-surface-inset);
+  border: 1px solid var(--gg-border);
   white-space: pre-wrap;
   word-break: break-all;
   font-size: 11px;
@@ -1061,19 +1251,19 @@ html, body {
   font-size: 11.5px;
 }
 
-/* Footer */
+/* Form & Footer */
 .gg-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 
 .gg-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-top: 2px;
+  gap: 12px;
+  padding: 4px 2px 0;
 }
 
 .gg-footer-hint {
@@ -1085,7 +1275,7 @@ html, body {
 .gg-spinner {
   width: 15px;
   height: 15px;
-  border: 2px solid var(--border-strong);
+  border: 2px solid var(--gg-border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
   flex-shrink: 0;
@@ -1098,7 +1288,10 @@ html, body {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
+  .gg-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .gg-row {
     flex-direction: column;
     align-items: stretch;
@@ -1120,43 +1313,92 @@ html, body {
 </head>
 <body>
   <div id="app" class="gg-shell">
-    <header class="gg-toolbar" aria-label="Golden Gate status">
-      <div class="gg-toolbar-main">
-        <span class="gg-badge gg-badge-warn" data-i18n="experimentalTag">实验性</span>
-        <span class="gg-toolbar-target gg-mono-sm" id="gg-target-label">macOS 27.2.1 (26B131)</span>
-        <span class="gg-toolbar-pills is-hidden" id="toolbar-status-pills">
-          <span class="gg-badge" id="pill-runtime"></span>
-          <span class="gg-badge" id="pill-kexts"></span>
-          <span class="gg-badge" id="pill-donors"></span>
-        </span>
-      </div>
-      <div class="gg-toolbar-actions">
-        <button type="button" class="gg-btn gg-btn-ghost gg-btn-sm" id="btn-refresh">
-          <svg class="gg-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M13.5 8a5.5 5.5 0 1 1-1.45-3.73" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            <path d="M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <div class="gg-top-strip">
+      <details class="gg-tip-inline" id="banner-experimental">
+        <summary class="gg-tip-summary">
+          <svg class="gg-tip-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M6 2.5h4M7 2.5v3.2L3.6 12a1.2 1.2 0 0 0 1.05 1.8h6.7A1.2 1.2 0 0 0 12.4 12L9 5.7V2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <span data-i18n="refresh">刷新状态</span>
-        </button>
-      </div>
-    </header>
+          <span class="gg-tip-text" id="risk-summary"></span>
+          <svg class="gg-chevron gg-tip-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </summary>
+        <div class="gg-tip-body">
+          <div id="risk-body"></div>
+          <div class="gg-tip-spec gg-mono-sm" id="kv-target-spec"></div>
+          <div class="gg-tip-extra is-hidden" id="tip-kexts-reason"></div>
+        </div>
+      </details>
 
-    <details class="gg-tip-bar" id="banner-experimental">
-      <summary class="gg-tip-summary">
-        <svg class="gg-tip-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M6 2.5h4M7 2.5v3.2L3.6 12a1.2 1.2 0 0 0 1.05 1.8h6.7A1.2 1.2 0 0 0 12.4 12L9 5.7V2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <button type="button" class="gg-icon-btn" id="btn-refresh" aria-label="刷新状态" title="刷新状态">
+        <svg class="gg-icon" id="btn-refresh-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.45-3.73" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="gg-tip-text" id="risk-summary"></span>
-        <svg class="gg-chevron gg-tip-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </summary>
-      <div class="gg-tip-body">
-        <div id="risk-body"></div>
-        <div class="gg-tip-spec gg-mono-sm" id="kv-target-spec"></div>
-        <div class="gg-tip-extra is-hidden" id="tip-kexts-reason"></div>
+      </button>
+    </div>
+
+    <div class="gg-kpi-grid" aria-label="Golden Gate status">
+      <div class="gg-kpi-card">
+        <div class="gg-kpi-head">
+          <span class="gg-kpi-icon" id="kpi-runtime-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <path d="M8 1.8 13.2 4v3.8c0 3.2-2.2 5.4-5.2 6.4-3-1-5.2-3.2-5.2-6.4V4L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="m5.7 8.1 1.6 1.6 3.1-3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span data-i18n="kpiRuntime">运行时</span>
+        </div>
+        <div class="gg-kpi-value" id="kpi-runtime-val">—</div>
+        <div class="gg-kpi-sub" id="kpi-runtime-sub"></div>
       </div>
-    </details>
+
+      <div class="gg-kpi-card">
+        <div class="gg-kpi-head">
+          <span class="gg-kpi-icon" id="kpi-kexts-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <rect x="4" y="4" width="8" height="8" rx="1.6" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M6.2 1.8V4M9.8 1.8V4M6.2 12v2.2M9.8 12v2.2M1.8 6.2H4M1.8 9.8H4M12 6.2h2.2M12 9.8h2.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span data-i18n="kpiKexts">GPU 驱动</span>
+        </div>
+        <div class="gg-kpi-value" id="kpi-kexts-val">—</div>
+        <div class="gg-kpi-sub" id="kpi-kexts-sub"></div>
+      </div>
+
+      <div class="gg-kpi-card">
+        <div class="gg-kpi-head">
+          <span class="gg-kpi-icon accent" id="kpi-donors-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <rect x="2.5" y="3" width="11" height="4" rx="1.2" stroke="currentColor" stroke-width="1.4"/>
+              <rect x="2.5" y="9" width="11" height="4" rx="1.2" stroke="currentColor" stroke-width="1.4"/>
+              <circle cx="5" cy="5" r="0.7" fill="currentColor"/>
+              <circle cx="5" cy="11" r="0.7" fill="currentColor"/>
+            </svg>
+          </span>
+          <span data-i18n="kpiDonors">停机供体</span>
+        </div>
+        <div class="gg-kpi-value" id="kpi-donors-val">—</div>
+        <div class="gg-kpi-sub" id="kpi-donors-sub"></div>
+      </div>
+
+      <div class="gg-kpi-card">
+        <div class="gg-kpi-head">
+          <span class="gg-kpi-icon" id="kpi-target-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="2" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M2.5 9.8h11" stroke="currentColor" stroke-width="1.3"/>
+              <circle cx="11.2" cy="11.3" r="0.65" fill="currentColor"/>
+            </svg>
+          </span>
+          <span data-i18n="kpiTarget">目标版本</span>
+        </div>
+        <div class="gg-kpi-value" id="kpi-target-val">27.2.1</div>
+        <div class="gg-kpi-sub" id="kpi-target-sub">26B131 · ≥80G</div>
+      </div>
+    </div>
 
     <section class="gg-notice gg-notice-info is-hidden" id="status-loading" role="status">
       <span class="gg-spinner" aria-hidden="true"></span>
@@ -1190,17 +1432,21 @@ html, body {
     </section>
 
     <!-- Installed Locked OpenCore VMs -->
-    <section class="gg-card is-hidden" id="locked-vms-card" aria-label="Installed locked OpenCore VMs">
-      <div class="gg-card-head" data-i18n="lockedVMsTitle">已安装的锁定自定义 OpenCore 虚拟机</div>
-      <div class="gg-card-sub-note" data-i18n="lockedVMsHint">在主仓支持锁定保护前，请通过此处安全启动，可防止自定义 OpenCore 引导镜像被覆盖。</div>
-      <div class="gg-rows" id="locked-vms-list"></div>
-      <div class="gg-row-notice is-hidden" id="locked-vm-feedback-wrap">
-        <div class="gg-notice" id="locked-vm-feedback" role="status">
-          <div class="gg-notice-body">
-            <div class="gg-notice-title" id="locked-vm-feedback-text"></div>
+    <section class="gg-section is-hidden" id="locked-vms-card" aria-label="Installed locked OpenCore VMs">
+      <div class="gg-section-head">
+        <span class="gg-section-title" data-i18n="lockedVMsTitle">已安装的锁定自定义 OpenCore 虚拟机</span>
+      </div>
+      <div class="gg-group">
+        <div class="gg-rows" id="locked-vms-list"></div>
+        <div class="gg-row-notice is-hidden" id="locked-vm-feedback-wrap">
+          <div class="gg-notice" id="locked-vm-feedback" role="status">
+            <div class="gg-notice-body">
+              <div class="gg-notice-title" id="locked-vm-feedback-text"></div>
+            </div>
           </div>
         </div>
       </div>
+      <p class="gg-section-note" data-i18n="lockedVMsHint">在主仓支持锁定保护前，请通过此处安全启动，可防止自定义 OpenCore 引导镜像被覆盖。</p>
     </section>
 
     <nav class="gg-segmented" id="mode-tabs" role="tablist" aria-label="Mode">
@@ -1209,7 +1455,7 @@ html, body {
     </nav>
 
     <!-- Active Operation Progress -->
-    <section class="gg-card gg-op-card is-hidden" id="panel-progress" role="status" aria-live="polite">
+    <section class="gg-group gg-op-card is-hidden" id="panel-progress" role="status" aria-live="polite">
       <div class="gg-op-head">
         <div class="gg-op-title-wrap">
           <span class="gg-spinner" aria-hidden="true"></span>
@@ -1220,7 +1466,7 @@ html, body {
         </div>
         <div class="gg-op-actions">
           <span class="gg-op-percent gg-mono" id="op-percent">0%</span>
-          <button type="button" class="gg-btn gg-btn-danger-ghost" id="btn-cancel-op" data-i18n="cancelTask">取消</button>
+          <button type="button" class="gg-btn gg-btn-danger-ghost gg-btn-sm" id="btn-cancel-op" data-i18n="cancelTask">取消</button>
         </div>
       </div>
       <div class="gg-progress-track" aria-hidden="true">
@@ -1304,31 +1550,35 @@ html, body {
     <!-- Main Form -->
     <form id="gg-form" class="gg-form" novalidate>
       <!-- Basics -->
-      <section class="gg-card">
-        <div class="gg-card-head" data-i18n="sectionBasics">基本信息与目标目录</div>
-        <div class="gg-rows">
-          <div class="gg-row" id="row-name">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="input-name" data-i18n="fieldName">虚拟机名称</label>
-              <div class="gg-row-desc" data-i18n="fieldNameHint">1–64 个字母、数字、点、下划线或连字符，不能以句点结尾。</div>
-              <div class="gg-field-error is-hidden" id="err-name" role="alert"></div>
+      <section class="gg-section">
+        <div class="gg-section-head">
+          <span class="gg-section-title" data-i18n="sectionBasics">基本信息与目标目录</span>
+        </div>
+        <div class="gg-group">
+          <div class="gg-rows">
+            <div class="gg-row" id="row-name">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="input-name" data-i18n="fieldName">虚拟机名称</label>
+                <div class="gg-row-desc" data-i18n="fieldNameHint">1–64 个字母、数字、点、下划线或连字符，不能以句点结尾。</div>
+                <div class="gg-field-error is-hidden" id="err-name" role="alert"></div>
+              </div>
+              <div class="gg-row-ctrl">
+                <input id="input-name" class="gg-input gg-input-name" type="text" value="macos-goldengate" spellcheck="false" autocomplete="off">
+              </div>
             </div>
-            <div class="gg-row-ctrl">
-              <input id="input-name" class="gg-input gg-input-name" type="text" value="macos-goldengate" spellcheck="false" autocomplete="off">
-            </div>
-          </div>
 
-          <div class="gg-row gg-row-block">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="input-target-dir" data-i18n="fieldTargetDir">目标目录</label>
-              <div class="gg-row-desc" id="desc-target-dir" data-i18n="fieldTargetDirDefault">默认保存在 Reims 虚拟机目录中</div>
-            </div>
-            <div class="gg-row-block-ctrl">
-              <div class="gg-path-bar">
-                <input id="input-target-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                <div class="gg-hstack">
-                  <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-target-dir" data-i18n="useDefault">恢复默认</button>
-                  <button type="button" class="gg-btn" id="btn-pick-target-dir" data-i18n="browse">浏览</button>
+            <div class="gg-row gg-row-block">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="input-target-dir" data-i18n="fieldTargetDir">目标目录</label>
+                <div class="gg-row-desc" id="desc-target-dir" data-i18n="fieldTargetDirDefault">默认保存在 Reims 虚拟机目录中</div>
+              </div>
+              <div class="gg-row-block-ctrl">
+                <div class="gg-path-bar">
+                  <input id="input-target-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-target-dir" data-i18n="useDefault">恢复默认</button>
+                    <button type="button" class="gg-btn" id="btn-pick-target-dir" data-i18n="browse">浏览</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1338,94 +1588,98 @@ html, body {
 
       <!-- Mode 1: Build from donor -->
       <div id="section-build" class="gg-stack">
-        <section class="gg-card">
-          <div class="gg-card-head" data-i18n="sectionBuildInputs">供体与系统镜像</div>
-          <div class="gg-rows">
-            <div class="gg-row-notice is-hidden" id="empty-donor-notice">
-              <div class="gg-notice gg-notice-warn" role="status">
-                <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-                  <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-                <div class="gg-notice-body">
-                  <div class="gg-notice-title" data-i18n="donorEmptyTitle">未找到停机的供体虚拟机</div>
-                  <div class="gg-notice-sub" data-i18n="donorEmptyDesc">请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。</div>
-                </div>
-                <div class="gg-hstack">
-                  <button type="button" class="gg-btn gg-btn-primary" id="btn-switch-import" data-i18n="switchToImport">切换导入磁盘</button>
-                  <button type="button" class="gg-btn" id="btn-donor-refresh" data-i18n="refresh">刷新状态</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="gg-row" id="row-donor">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="select-donor" data-i18n="fieldDonor">供体虚拟机</label>
-                <div class="gg-row-desc" id="desc-donor"></div>
-              </div>
-              <div class="gg-row-ctrl">
-                <select id="select-donor" class="gg-select"></select>
-              </div>
-            </div>
-
-            <div class="gg-row">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-ssh-user" data-i18n="fieldSSHUser">SSH 用户名（可选覆盖）</label>
-                <div class="gg-row-desc" id="desc-ssh-user"></div>
-                <div class="gg-field-error is-hidden" id="err-ssh-user" role="alert"></div>
-              </div>
-              <div class="gg-row-ctrl">
-                <input id="input-ssh-user" class="gg-input gg-input-name" type="text" spellcheck="false" autocomplete="off">
-              </div>
-            </div>
-
-            <div class="gg-row">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="toggle-download-ipsw" data-i18n="fieldDownloadIPSW">自动下载 macOS 27 IPSW</label>
-                <div class="gg-row-desc" data-i18n="fieldDownloadIPSWDesc">开启后由构建流程自动下载并校验所需 IPSW，否则使用下方选择的本地 IPSW。</div>
-              </div>
-              <div class="gg-row-ctrl">
-                <label class="gg-switch">
-                  <input type="checkbox" id="toggle-download-ipsw">
-                  <span class="gg-switch-track"></span>
-                </label>
-              </div>
-            </div>
-
-            <div class="gg-row gg-row-block" id="row-ipsw">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-ipsw" data-i18n="fieldIPSW">本地 IPSW 固件</label>
-                <div class="gg-row-desc" id="desc-ipsw" data-i18n="fieldIPSWDesc">选择本地 macOS 27 Restore IPSW，或留空以使用已缓存文件。</div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-ipsw" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ipsw" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-ipsw" data-i18n="browse">浏览</button>
-                    <button type="button" class="gg-btn" id="btn-inspect-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
-                  </div>
-                </div>
-                <div class="gg-notice is-hidden" id="ipsw-inspect-result" role="status">
+        <section class="gg-section">
+          <div class="gg-section-head">
+            <span class="gg-section-title" data-i18n="sectionBuildInputs">供体与系统镜像</span>
+          </div>
+          <div class="gg-group">
+            <div class="gg-rows">
+              <div class="gg-row-notice is-hidden" id="empty-donor-notice">
+                <div class="gg-notice gg-notice-warn" role="status">
+                  <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+                    <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
                   <div class="gg-notice-body">
-                    <div class="gg-notice-title" id="ipsw-inspect-title"></div>
-                    <div class="gg-notice-sub gg-mono" id="ipsw-inspect-sub"></div>
+                    <div class="gg-notice-title" data-i18n="donorEmptyTitle">未找到停机的供体虚拟机</div>
+                    <div class="gg-notice-sub" data-i18n="donorEmptyDesc">请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。</div>
+                  </div>
+                  <div class="gg-hstack">
+                    <button type="button" class="gg-btn gg-btn-primary gg-btn-sm" id="btn-switch-import" data-i18n="switchToImport">切换导入磁盘</button>
+                    <button type="button" class="gg-btn gg-btn-sm" id="btn-donor-refresh" data-i18n="refresh">刷新状态</button>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="gg-row gg-row-block">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-kdk" data-i18n="fieldKDK">本地 Tahoe KDK</label>
-                <div class="gg-row-desc" id="desc-kdk"></div>
+              <div class="gg-row" id="row-donor">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="select-donor" data-i18n="fieldDonor">供体虚拟机</label>
+                  <div class="gg-row-desc" id="desc-donor"></div>
+                </div>
+                <div class="gg-row-ctrl">
+                  <select id="select-donor" class="gg-select"></select>
+                </div>
               </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-kdk" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-kdk" data-i18n="useDefault">恢复默认</button>
-                    <button type="button" class="gg-btn" id="btn-pick-kdk" data-i18n="browse">浏览</button>
+
+              <div class="gg-row">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-ssh-user" data-i18n="fieldSSHUser">SSH 用户名（可选覆盖）</label>
+                  <div class="gg-row-desc" id="desc-ssh-user"></div>
+                  <div class="gg-field-error is-hidden" id="err-ssh-user" role="alert"></div>
+                </div>
+                <div class="gg-row-ctrl">
+                  <input id="input-ssh-user" class="gg-input gg-input-name" type="text" spellcheck="false" autocomplete="off">
+                </div>
+              </div>
+
+              <div class="gg-row">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="toggle-download-ipsw" data-i18n="fieldDownloadIPSW">自动下载 macOS 27 IPSW</label>
+                  <div class="gg-row-desc" data-i18n="fieldDownloadIPSWDesc">开启后由构建流程自动下载并校验所需 IPSW，否则使用下方选择的本地 IPSW。</div>
+                </div>
+                <div class="gg-row-ctrl">
+                  <label class="gg-switch">
+                    <input type="checkbox" id="toggle-download-ipsw">
+                    <span class="gg-switch-track"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="gg-row gg-row-block" id="row-ipsw">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-ipsw" data-i18n="fieldIPSW">本地 IPSW 固件</label>
+                  <div class="gg-row-desc" id="desc-ipsw" data-i18n="fieldIPSWDesc">选择本地 macOS 27 Restore IPSW，或留空以使用已缓存文件。</div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-ipsw" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ipsw" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-ipsw" data-i18n="browse">浏览</button>
+                      <button type="button" class="gg-btn" id="btn-inspect-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
+                    </div>
+                  </div>
+                  <div class="gg-notice is-hidden" id="ipsw-inspect-result" role="status">
+                    <div class="gg-notice-body">
+                      <div class="gg-notice-title" id="ipsw-inspect-title"></div>
+                      <div class="gg-notice-sub gg-mono" id="ipsw-inspect-sub"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gg-row gg-row-block">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-kdk" data-i18n="fieldKDK">本地 Tahoe KDK</label>
+                  <div class="gg-row-desc" id="desc-kdk"></div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-kdk" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-kdk" data-i18n="useDefault">恢复默认</button>
+                      <button type="button" class="gg-btn" id="btn-pick-kdk" data-i18n="browse">浏览</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1440,7 +1694,7 @@ html, body {
             </svg>
             <span data-i18n="sectionAdvanced">高级选项（自定义 Release Manifest）</span>
           </summary>
-          <div class="gg-card gg-advanced-card">
+          <div class="gg-group">
             <div class="gg-rows">
               <div class="gg-row gg-row-block">
                 <div class="gg-row-info">
@@ -1491,39 +1745,43 @@ html, body {
           </div>
         </details>
 
-        <section class="gg-card">
-          <div class="gg-card-head" data-i18n="sectionStorage">存储与工作目录</div>
-          <div class="gg-rows">
-            <div class="gg-row">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-disk-size" data-i18n="fieldDiskSize">目标磁盘大小</label>
-                <div class="gg-row-desc" id="desc-disk-size"></div>
-                <div class="gg-field-error is-hidden" id="err-disk-size" role="alert"></div>
-              </div>
-              <div class="gg-row-ctrl gg-hstack">
-                <div class="gg-pill-group" id="disk-presets">
-                  <button type="button" class="gg-pill" data-disk="80">80 GiB</button>
-                  <button type="button" class="gg-pill is-active" data-disk="128">128 GiB</button>
-                  <button type="button" class="gg-pill" data-disk="256">256 GiB</button>
+        <section class="gg-section">
+          <div class="gg-section-head">
+            <span class="gg-section-title" data-i18n="sectionStorage">存储与工作目录</span>
+          </div>
+          <div class="gg-group">
+            <div class="gg-rows">
+              <div class="gg-row">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-disk-size" data-i18n="fieldDiskSize">目标磁盘大小</label>
+                  <div class="gg-row-desc" id="desc-disk-size"></div>
+                  <div class="gg-field-error is-hidden" id="err-disk-size" role="alert"></div>
                 </div>
-                <div class="gg-num-wrap">
-                  <input id="input-disk-size" class="gg-input gg-input-num" type="number" min="80" max="4096" step="1" value="128">
-                  <span class="gg-num-unit">GiB</span>
+                <div class="gg-row-ctrl gg-hstack">
+                  <div class="gg-pill-group" id="disk-presets">
+                    <button type="button" class="gg-pill" data-disk="80">80 GiB</button>
+                    <button type="button" class="gg-pill is-active" data-disk="128">128 GiB</button>
+                    <button type="button" class="gg-pill" data-disk="256">256 GiB</button>
+                  </div>
+                  <div class="gg-num-wrap">
+                    <input id="input-disk-size" class="gg-input gg-input-num" type="number" min="80" max="4096" step="1" value="128">
+                    <span class="gg-num-unit">GiB</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="gg-row gg-row-block">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-work-dir" data-i18n="fieldWorkDir">临时工作目录</label>
-                <div class="gg-row-desc" id="desc-work-dir"></div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-work-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-work-dir" data-i18n="useDefault">恢复默认</button>
-                    <button type="button" class="gg-btn" id="btn-pick-work-dir" data-i18n="browse">浏览</button>
+              <div class="gg-row gg-row-block">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-work-dir" data-i18n="fieldWorkDir">临时工作目录</label>
+                  <div class="gg-row-desc" id="desc-work-dir"></div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-work-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-work-dir" data-i18n="useDefault">恢复默认</button>
+                      <button type="button" class="gg-btn" id="btn-pick-work-dir" data-i18n="browse">浏览</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1534,94 +1792,98 @@ html, body {
 
       <!-- Mode 2: Import existing disk -->
       <div id="section-import" class="gg-stack is-hidden">
-        <section class="gg-card">
-          <div class="gg-card-head" data-i18n="sectionImportFiles">已有磁盘与引导文件</div>
-          <div class="gg-rows">
-            <div class="gg-row gg-row-block">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-import-disk" data-i18n="fieldImportDisk">系统磁盘镜像（必选）</label>
-                <div class="gg-row-desc" id="desc-import-disk" data-i18n="fieldImportDiskDesc">选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。</div>
-                <div class="gg-field-error is-hidden" id="err-import-disk" role="alert"></div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-import-disk" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-disk" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-import-disk" data-i18n="browse">浏览</button>
+        <section class="gg-section">
+          <div class="gg-section-head">
+            <span class="gg-section-title" data-i18n="sectionImportFiles">已有磁盘与引导文件</span>
+          </div>
+          <div class="gg-group">
+            <div class="gg-rows">
+              <div class="gg-row gg-row-block">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-import-disk" data-i18n="fieldImportDisk">系统磁盘镜像（必选）</label>
+                  <div class="gg-row-desc" id="desc-import-disk" data-i18n="fieldImportDiskDesc">选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。</div>
+                  <div class="gg-field-error is-hidden" id="err-import-disk" role="alert"></div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-import-disk" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-disk" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-import-disk" data-i18n="browse">浏览</button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="gg-row gg-row-block">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-opencore" data-i18n="fieldOpenCore">OpenCore 引导镜像</label>
-                <div class="gg-row-desc" id="desc-opencore" data-i18n="fieldOpenCoreDesc">选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。</div>
-                <div class="gg-field-error is-hidden" id="err-import-boot" role="alert"></div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-opencore" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-opencore" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-opencore" data-i18n="browse">浏览</button>
+              <div class="gg-row gg-row-block">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-opencore" data-i18n="fieldOpenCore">OpenCore 引导镜像</label>
+                  <div class="gg-row-desc" id="desc-opencore" data-i18n="fieldOpenCoreDesc">选择 OpenCore 镜像（.qcow2 / .img / .raw），需与下方 EFI 目录至少选择一项。</div>
+                  <div class="gg-field-error is-hidden" id="err-import-boot" role="alert"></div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-opencore" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-opencore" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-opencore" data-i18n="browse">浏览</button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="gg-row gg-row-block">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-ovmf-dir" id="title-ovmf-dir" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</label>
-                <div class="gg-row-desc" id="desc-ovmf-dir" data-i18n="fieldOVMFDirDesc">可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。</div>
-                <div class="gg-field-error is-hidden" id="err-ovmf-dir" role="alert"></div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-ovmf-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ovmf-dir" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-ovmf-dir" data-i18n="browse">浏览</button>
+              <div class="gg-row gg-row-block">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-ovmf-dir" id="title-ovmf-dir" data-i18n="fieldOVMFDir">配套 OVMF 目录（可选）</label>
+                  <div class="gg-row-desc" id="desc-ovmf-dir" data-i18n="fieldOVMFDirDesc">可选：指定与 OpenCore 镜像配套的 OVMF 固件目录。</div>
+                  <div class="gg-field-error is-hidden" id="err-ovmf-dir" role="alert"></div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-ovmf-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-ovmf-dir" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-ovmf-dir" data-i18n="browse">浏览</button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="gg-row gg-row-block">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-efi-dir" data-i18n="fieldEFIDir">EFI 目录</label>
-                <div class="gg-row-desc" id="desc-efi-dir" data-i18n="fieldEFIDirDesc">选择包含 OpenCore 引导文件的 EFI 目录（选择后支持在导入时注入 Reims GPU 驱动）。</div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-efi-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-efi-dir" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-efi-dir" data-i18n="browse">浏览</button>
+              <div class="gg-row gg-row-block">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-efi-dir" data-i18n="fieldEFIDir">EFI 目录</label>
+                  <div class="gg-row-desc" id="desc-efi-dir" data-i18n="fieldEFIDirDesc">选择包含 OpenCore 引导文件的 EFI 目录（选择后支持在导入时注入 Reims GPU 驱动）。</div>
+                </div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-efi-dir" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-efi-dir" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-efi-dir" data-i18n="browse">浏览</button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="gg-row gg-row-block" id="row-import-ipsw">
-              <div class="gg-row-info">
-                <label class="gg-row-title" for="input-import-ipsw" data-i18n="fieldImportIPSW">源 IPSW 固件（可选）</label>
-                <div class="gg-row-desc" id="desc-import-ipsw" data-i18n="fieldImportIPSWDesc">可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。</div>
-              </div>
-              <div class="gg-row-block-ctrl">
-                <div class="gg-path-bar">
-                  <input id="input-import-ipsw" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
-                  <div class="gg-hstack">
-                    <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-ipsw" data-i18n="clear">清除</button>
-                    <button type="button" class="gg-btn" id="btn-pick-import-ipsw" data-i18n="browse">浏览</button>
-                    <button type="button" class="gg-btn" id="btn-inspect-import-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
-                  </div>
+              <div class="gg-row gg-row-block" id="row-import-ipsw">
+                <div class="gg-row-info">
+                  <label class="gg-row-title" for="input-import-ipsw" data-i18n="fieldImportIPSW">源 IPSW 固件（可选）</label>
+                  <div class="gg-row-desc" id="desc-import-ipsw" data-i18n="fieldImportIPSWDesc">可选：选择对应的 macOS 27 IPSW 以校验版本并记录来源文件名。</div>
                 </div>
-                <div class="gg-notice is-hidden" id="import-ipsw-inspect-result" role="status">
-                  <div class="gg-notice-body">
-                    <div class="gg-notice-title" id="import-ipsw-inspect-title"></div>
-                    <div class="gg-notice-sub gg-mono" id="import-ipsw-inspect-sub"></div>
+                <div class="gg-row-block-ctrl">
+                  <div class="gg-path-bar">
+                    <input id="input-import-ipsw" class="gg-input gg-input-path gg-mono" type="text" spellcheck="false" autocomplete="off">
+                    <div class="gg-hstack">
+                      <button type="button" class="gg-btn gg-btn-ghost is-hidden" id="btn-clear-import-ipsw" data-i18n="clear">清除</button>
+                      <button type="button" class="gg-btn" id="btn-pick-import-ipsw" data-i18n="browse">浏览</button>
+                      <button type="button" class="gg-btn" id="btn-inspect-import-ipsw" disabled data-i18n="inspectIPSW">检查 IPSW</button>
+                    </div>
+                  </div>
+                  <div class="gg-notice is-hidden" id="import-ipsw-inspect-result" role="status">
+                    <div class="gg-notice-body">
+                      <div class="gg-notice-title" id="import-ipsw-inspect-title"></div>
+                      <div class="gg-notice-sub gg-mono" id="import-ipsw-inspect-sub"></div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1631,90 +1893,94 @@ html, body {
       </div>
 
       <!-- Shared Hardware -->
-      <section class="gg-card">
-        <div class="gg-card-head" data-i18n="sectionHardware">硬件与启动配置</div>
-        <div class="gg-rows">
-          <div class="gg-row">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="input-cpus" data-i18n="fieldCPUs">CPU 核心数</label>
-              <div class="gg-row-desc" id="desc-cpus"></div>
-            </div>
-            <div class="gg-row-ctrl gg-hstack">
-              <input id="range-cpus" class="gg-range" type="range" min="1" max="16" step="1" value="4" aria-label="CPU cores">
-              <div class="gg-num-wrap">
-                <input id="input-cpus" class="gg-input gg-input-num" type="number" min="1" max="16" step="1" value="4">
-                <span class="gg-num-unit" data-i18n="unitCores">核</span>
+      <section class="gg-section">
+        <div class="gg-section-head">
+          <span class="gg-section-title" data-i18n="sectionHardware">硬件与启动配置</span>
+        </div>
+        <div class="gg-group">
+          <div class="gg-rows">
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="input-cpus" data-i18n="fieldCPUs">CPU 核心数</label>
+                <div class="gg-row-desc" id="desc-cpus"></div>
+              </div>
+              <div class="gg-row-ctrl gg-hstack">
+                <input id="range-cpus" class="gg-range" type="range" min="1" max="16" step="1" value="4" aria-label="CPU cores">
+                <div class="gg-num-wrap">
+                  <input id="input-cpus" class="gg-input gg-input-num" type="number" min="1" max="16" step="1" value="4">
+                  <span class="gg-num-unit" data-i18n="unitCores">核</span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div class="gg-row">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="input-mem" data-i18n="fieldMemory">内存容量</label>
-              <div class="gg-row-desc" id="desc-mem"></div>
-            </div>
-            <div class="gg-row-ctrl gg-hstack">
-              <div class="gg-pill-group" id="mem-presets">
-                <button type="button" class="gg-pill is-active" data-mem="8">8 GB</button>
-                <button type="button" class="gg-pill" data-mem="16">16 GB</button>
-                <button type="button" class="gg-pill" data-mem="24">24 GB</button>
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="input-mem" data-i18n="fieldMemory">内存容量</label>
+                <div class="gg-row-desc" id="desc-mem"></div>
               </div>
-              <div class="gg-num-wrap">
-                <input id="input-mem" class="gg-input gg-input-num" type="number" min="4" max="256" step="1" value="8">
-                <span class="gg-num-unit">GB</span>
+              <div class="gg-row-ctrl gg-hstack">
+                <div class="gg-pill-group" id="mem-presets">
+                  <button type="button" class="gg-pill is-active" data-mem="8">8 GB</button>
+                  <button type="button" class="gg-pill" data-mem="16">16 GB</button>
+                  <button type="button" class="gg-pill" data-mem="24">24 GB</button>
+                </div>
+                <div class="gg-num-wrap">
+                  <input id="input-mem" class="gg-input gg-input-num" type="number" min="4" max="256" step="1" value="8">
+                  <span class="gg-num-unit">GB</span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div class="gg-row">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="select-resolution" data-i18n="fieldResolution">显示分辨率</label>
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="select-resolution" data-i18n="fieldResolution">显示分辨率</label>
+              </div>
+              <div class="gg-row-ctrl">
+                <select id="select-resolution" class="gg-select">
+                  <option value="1280x800">1280 × 800</option>
+                  <option value="1440x900">1440 × 900</option>
+                  <option value="1920x1080" selected>1920 × 1080 (Full HD)</option>
+                  <option value="2560x1440">2560 × 1440 (QHD)</option>
+                  <option value="2560x1600">2560 × 1600 (Retina)</option>
+                  <option value="3840x2160">3840 × 2160 (4K UHD)</option>
+                </select>
+              </div>
             </div>
-            <div class="gg-row-ctrl">
-              <select id="select-resolution" class="gg-select">
-                <option value="1280x800">1280 × 800</option>
-                <option value="1440x900">1440 × 900</option>
-                <option value="1920x1080" selected>1920 × 1080 (Full HD)</option>
-                <option value="2560x1440">2560 × 1440 (QHD)</option>
-                <option value="2560x1600">2560 × 1600 (Retina)</option>
-                <option value="3840x2160">3840 × 2160 (4K UHD)</option>
-              </select>
-            </div>
-          </div>
 
-          <div class="gg-row">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="select-gpu" data-i18n="fieldGPU">图形适配器</label>
-              <div class="gg-row-desc gg-warn-text is-hidden" id="desc-gpu-compat"></div>
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="select-gpu" data-i18n="fieldGPU">图形适配器</label>
+                <div class="gg-row-desc gg-warn-text is-hidden" id="desc-gpu-compat"></div>
+              </div>
+              <div class="gg-row-ctrl">
+                <select id="select-gpu" class="gg-select"></select>
+              </div>
             </div>
-            <div class="gg-row-ctrl">
-              <select id="select-gpu" class="gg-select"></select>
-            </div>
-          </div>
 
-          <div class="gg-row" id="row-inject-gpu">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="toggle-inject-gpu" data-i18n="fieldInjectGPU">注入 Reims GPU 驱动（kext）</label>
-              <div class="gg-row-desc" id="desc-inject-gpu"></div>
+            <div class="gg-row" id="row-inject-gpu">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="toggle-inject-gpu" data-i18n="fieldInjectGPU">注入 Reims GPU 驱动（kext）</label>
+                <div class="gg-row-desc" id="desc-inject-gpu"></div>
+              </div>
+              <div class="gg-row-ctrl">
+                <label class="gg-switch">
+                  <input type="checkbox" id="toggle-inject-gpu" checked>
+                  <span class="gg-switch-track"></span>
+                </label>
+              </div>
             </div>
-            <div class="gg-row-ctrl">
-              <label class="gg-switch">
-                <input type="checkbox" id="toggle-inject-gpu" checked>
-                <span class="gg-switch-track"></span>
-              </label>
-            </div>
-          </div>
 
-          <div class="gg-row">
-            <div class="gg-row-info">
-              <label class="gg-row-title" for="toggle-start" data-i18n="fieldStartAfter">注册完成后立即启动</label>
-              <div class="gg-row-desc" data-i18n="fieldStartAfterDesc">默认关闭，建议先确认配置后再手动启动。</div>
-            </div>
-            <div class="gg-row-ctrl">
-              <label class="gg-switch">
-                <input type="checkbox" id="toggle-start">
-                <span class="gg-switch-track"></span>
-              </label>
+            <div class="gg-row">
+              <div class="gg-row-info">
+                <label class="gg-row-title" for="toggle-start" data-i18n="fieldStartAfter">注册完成后立即启动</label>
+                <div class="gg-row-desc" data-i18n="fieldStartAfterDesc">默认关闭，建议先确认配置后再通过“锁定启动”手动启动。</div>
+              </div>
+              <div class="gg-row-ctrl">
+                <label class="gg-switch">
+                  <input type="checkbox" id="toggle-start">
+                  <span class="gg-switch-track"></span>
+                </label>
+              </div>
             </div>
           </div>
         </div>
@@ -1793,6 +2059,15 @@ html, body {
       statusDonorsNone: '无可用供体',
       pillDonorsCount: '供体 {n} 台',
       pillDonorsNone: '无停机供体',
+      kpiRuntime: '运行时',
+      kpiKexts: 'GPU 驱动',
+      kpiDonors: '停机供体',
+      kpiTarget: '目标版本',
+      kpiChecking: '检测中…',
+      kpiDonorsNoneShort: '无可用',
+      kpiDonorRec: '推荐供体 {donorBuild}',
+      kpiKextsSubReady: 'Metal-over-Vulkan',
+      kpiTargetSub: '{build} · ≥{minDisk}G',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
       lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
@@ -1972,6 +2247,15 @@ html, body {
       statusDonorsNone: 'None available',
       pillDonorsCount: '{n} Donor(s)',
       pillDonorsNone: 'No Donors',
+      kpiRuntime: 'Runtime',
+      kpiKexts: 'GPU Kexts',
+      kpiDonors: 'Stopped Donors',
+      kpiTarget: 'Target',
+      kpiChecking: 'Checking…',
+      kpiDonorsNoneShort: 'None',
+      kpiDonorRec: 'Rec. {donorBuild}',
+      kpiKextsSubReady: 'Metal-over-Vulkan',
+      kpiTargetSub: '{build} · ≥{minDisk}G',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
       lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',
@@ -3554,7 +3838,6 @@ html, body {
         }
       }
 
-      setText(el('gg-target-label'), t('targetLabel', { version: targetVersion, build: targetBuild }));
       setText(el('risk-summary'), t('riskSummary', { donorBuild, minDisk, minFree }));
       setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild }));
       setText(el('kv-target-spec'), t('statusTargetSpecValue', {
@@ -3566,7 +3849,15 @@ html, body {
       }));
 
       const refreshBtn = el('btn-refresh');
-      if (refreshBtn) refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName);
+      if (refreshBtn) {
+        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName);
+        refreshBtn.title = t('refresh');
+        refreshBtn.setAttribute('aria-label', t('refresh'));
+      }
+      const refreshIcon = el('btn-refresh-icon');
+      if (refreshIcon && refreshIcon.classList) {
+        refreshIcon.classList.toggle('is-spinning', state.statusLoading);
+      }
 
       // Status banners
       setHidden(el('status-loading'), !state.statusLoading);
@@ -3576,21 +3867,75 @@ html, body {
       setText(el('status-unsupported-reason'), (st && st.reason) || '');
 
       const showStatusCard = !state.statusLoading && !state.statusError && Boolean(st);
-      setHidden(el('toolbar-status-pills'), !showStatusCard);
-      if (showStatusCard) {
-        const pillRuntime = el('pill-runtime');
-        if (pillRuntime) {
-          pillRuntime.className = st.supported ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-danger';
-          pillRuntime.textContent = st.supported
-            ? (st.runtimeCommit ? t('pillRuntimeReady', { commit: st.runtimeCommit }) : t('pillRuntimeReadyShort'))
-            : t('pillRuntimeUnavailable');
+
+      // 4-up KPI cards (matching Reims-Go HostView .tiles)
+      const kpiRuntimeIcon = el('kpi-runtime-icon');
+      const kpiRuntimeVal = el('kpi-runtime-val');
+      const kpiRuntimeSub = el('kpi-runtime-sub');
+      const kpiKextsIcon = el('kpi-kexts-icon');
+      const kpiKextsVal = el('kpi-kexts-val');
+      const kpiKextsSub = el('kpi-kexts-sub');
+      const kpiDonorsIcon = el('kpi-donors-icon');
+      const kpiDonorsVal = el('kpi-donors-val');
+      const kpiDonorsSub = el('kpi-donors-sub');
+      const kpiTargetVal = el('kpi-target-val');
+      const kpiTargetSub = el('kpi-target-sub');
+
+      setText(kpiTargetVal, targetVersion);
+      setText(kpiTargetSub, t('kpiTargetSub', { build: targetBuild, minDisk }));
+
+      if (state.statusLoading) {
+        if (kpiRuntimeIcon) kpiRuntimeIcon.className = 'gg-kpi-icon';
+        if (kpiRuntimeVal) {
+          kpiRuntimeVal.className = 'gg-kpi-value';
+          kpiRuntimeVal.textContent = t('kpiChecking');
+        }
+        setText(kpiRuntimeSub, '');
+
+        if (kpiKextsIcon) kpiKextsIcon.className = 'gg-kpi-icon';
+        if (kpiKextsVal) {
+          kpiKextsVal.className = 'gg-kpi-value';
+          kpiKextsVal.textContent = t('kpiChecking');
+        }
+        setText(kpiKextsSub, '');
+
+        if (kpiDonorsIcon) kpiDonorsIcon.className = 'gg-kpi-icon';
+        if (kpiDonorsVal) {
+          kpiDonorsVal.className = 'gg-kpi-value';
+          kpiDonorsVal.textContent = t('kpiChecking');
+        }
+        setText(kpiDonorsSub, '');
+      } else if (showStatusCard) {
+        if (kpiRuntimeIcon) {
+          kpiRuntimeIcon.className = st.supported ? 'gg-kpi-icon ok' : 'gg-kpi-icon danger';
+        }
+        if (kpiRuntimeVal) {
+          kpiRuntimeVal.className = st.supported
+            ? (st.runtimeCommit ? 'gg-kpi-value is-ok gg-mono' : 'gg-kpi-value is-ok')
+            : 'gg-kpi-value is-danger';
+          kpiRuntimeVal.textContent = st.supported
+            ? (st.runtimeCommit || t('statusRuntimeReadyShort'))
+            : t('statusRuntimeUnavailable');
+        }
+        if (kpiRuntimeSub) {
+          const rtSub = st.supported
+            ? (st.runtimeCommit ? t('statusRuntimeReadyShort') : '')
+            : (st.reason || '');
+          kpiRuntimeSub.textContent = rtSub;
+          kpiRuntimeSub.title = rtSub;
         }
 
-        const pillKexts = el('pill-kexts');
-        if (pillKexts) {
-          pillKexts.className = st.prebuiltKextsReady ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-warn';
-          pillKexts.textContent = st.prebuiltKextsReady ? t('pillKextsReady') : t('pillKextsMissing');
-          pillKexts.title = (!st.prebuiltKextsReady && st.prebuiltKextsReason) ? st.prebuiltKextsReason : '';
+        if (kpiKextsIcon) {
+          kpiKextsIcon.className = st.prebuiltKextsReady ? 'gg-kpi-icon ok' : 'gg-kpi-icon warn';
+        }
+        if (kpiKextsVal) {
+          kpiKextsVal.className = st.prebuiltKextsReady ? 'gg-kpi-value is-ok' : 'gg-kpi-value is-warn';
+          kpiKextsVal.textContent = st.prebuiltKextsReady ? t('statusKextsReady') : t('statusKextsMissing');
+        }
+        if (kpiKextsSub) {
+          const kextSub = st.prebuiltKextsReady ? t('kpiKextsSubReady') : (st.prebuiltKextsReason || '');
+          kpiKextsSub.textContent = kextSub;
+          kpiKextsSub.title = kextSub;
         }
 
         const tipKextsReason = el('tip-kexts-reason');
@@ -3600,23 +3945,42 @@ html, body {
           setText(tipKextsReason, showReason ? st.prebuiltKextsReason : '');
         }
 
-        const pillDonors = el('pill-donors');
-        if (pillDonors) {
-          if (!st.supported) {
-            setHidden(pillDonors, true);
-          } else {
-            setHidden(pillDonors, false);
-            if (donors.length > 0) {
-              pillDonors.className = 'gg-badge gg-badge-accent';
-              pillDonors.textContent = t('pillDonorsCount', { n: donors.length });
-              pillDonors.title = donors.map((d) => d.name).join(', ');
-            } else {
-              pillDonors.className = 'gg-badge gg-badge-warn';
-              pillDonors.textContent = t('pillDonorsNone');
-              pillDonors.title = '';
-            }
-          }
+        if (kpiDonorsIcon) {
+          kpiDonorsIcon.className = donors.length > 0 ? 'gg-kpi-icon accent' : 'gg-kpi-icon warn';
         }
+        if (kpiDonorsVal) {
+          kpiDonorsVal.className = donors.length > 0 ? 'gg-kpi-value' : 'gg-kpi-value is-warn';
+          kpiDonorsVal.textContent = donors.length > 0
+            ? t('statusDonorsCount', { n: donors.length })
+            : t('kpiDonorsNoneShort');
+        }
+        if (kpiDonorsSub) {
+          const donorNames = donors.map((d) => d.name).join(', ');
+          const donorSub = donors.length > 0 ? donorNames : t('kpiDonorRec', { donorBuild });
+          kpiDonorsSub.textContent = donorSub;
+          kpiDonorsSub.title = donorSub;
+        }
+      } else {
+        if (kpiRuntimeIcon) kpiRuntimeIcon.className = 'gg-kpi-icon danger';
+        if (kpiRuntimeVal) {
+          kpiRuntimeVal.className = 'gg-kpi-value is-danger';
+          kpiRuntimeVal.textContent = '—';
+        }
+        setText(kpiRuntimeSub, '');
+
+        if (kpiKextsIcon) kpiKextsIcon.className = 'gg-kpi-icon';
+        if (kpiKextsVal) {
+          kpiKextsVal.className = 'gg-kpi-value';
+          kpiKextsVal.textContent = '—';
+        }
+        setText(kpiKextsSub, '');
+
+        if (kpiDonorsIcon) kpiDonorsIcon.className = 'gg-kpi-icon';
+        if (kpiDonorsVal) {
+          kpiDonorsVal.className = 'gg-kpi-value';
+          kpiDonorsVal.textContent = '—';
+        }
+        setText(kpiDonorsSub, '');
       }
 
       // Locked VMs card
@@ -3692,17 +4056,17 @@ html, body {
             const ctrl = doc.createElement('div');
             ctrl.className = 'gg-row-ctrl gg-hstack';
 
+            const isRepairOpen = state.repairOpenVMName === vm.name;
+            const isRepairingThis = state.repairingVMName === vm.name;
             const launchBtn = doc.createElement('button');
             launchBtn.type = 'button';
             launchBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
             launchBtn.setAttribute('data-launch-vm', vm.name || '');
             const isLaunchingThis = state.launchingVMName === vm.name;
-            launchBtn.disabled = busyLockedAction || isVMRunning;
+            launchBtn.disabled = busyLockedAction || isVMRunning || isRepairOpen;
             launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
             ctrl.appendChild(launchBtn);
 
-            const isRepairOpen = state.repairOpenVMName === vm.name;
-            const isRepairingThis = state.repairingVMName === vm.name;
             const repairBtn = doc.createElement('button');
             repairBtn.type = 'button';
             repairBtn.className = 'gg-btn gg-btn-sm';

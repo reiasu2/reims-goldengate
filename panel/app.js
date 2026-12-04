@@ -61,6 +61,15 @@
       statusDonorsNone: '无可用供体',
       pillDonorsCount: '供体 {n} 台',
       pillDonorsNone: '无停机供体',
+      kpiRuntime: '运行时',
+      kpiKexts: 'GPU 驱动',
+      kpiDonors: '停机供体',
+      kpiTarget: '目标版本',
+      kpiChecking: '检测中…',
+      kpiDonorsNoneShort: '无可用',
+      kpiDonorRec: '推荐供体 {donorBuild}',
+      kpiKextsSubReady: 'Metal-over-Vulkan',
+      kpiTargetSub: '{build} · ≥{minDisk}G',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
       lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
@@ -240,6 +249,15 @@
       statusDonorsNone: 'None available',
       pillDonorsCount: '{n} Donor(s)',
       pillDonorsNone: 'No Donors',
+      kpiRuntime: 'Runtime',
+      kpiKexts: 'GPU Kexts',
+      kpiDonors: 'Stopped Donors',
+      kpiTarget: 'Target',
+      kpiChecking: 'Checking…',
+      kpiDonorsNoneShort: 'None',
+      kpiDonorRec: 'Rec. {donorBuild}',
+      kpiKextsSubReady: 'Metal-over-Vulkan',
+      kpiTargetSub: '{build} · ≥{minDisk}G',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
       lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',
@@ -1822,7 +1840,6 @@
         }
       }
 
-      setText(el('gg-target-label'), t('targetLabel', { version: targetVersion, build: targetBuild }));
       setText(el('risk-summary'), t('riskSummary', { donorBuild, minDisk, minFree }));
       setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild }));
       setText(el('kv-target-spec'), t('statusTargetSpecValue', {
@@ -1834,7 +1851,15 @@
       }));
 
       const refreshBtn = el('btn-refresh');
-      if (refreshBtn) refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName);
+      if (refreshBtn) {
+        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName);
+        refreshBtn.title = t('refresh');
+        refreshBtn.setAttribute('aria-label', t('refresh'));
+      }
+      const refreshIcon = el('btn-refresh-icon');
+      if (refreshIcon && refreshIcon.classList) {
+        refreshIcon.classList.toggle('is-spinning', state.statusLoading);
+      }
 
       // Status banners
       setHidden(el('status-loading'), !state.statusLoading);
@@ -1844,21 +1869,75 @@
       setText(el('status-unsupported-reason'), (st && st.reason) || '');
 
       const showStatusCard = !state.statusLoading && !state.statusError && Boolean(st);
-      setHidden(el('toolbar-status-pills'), !showStatusCard);
-      if (showStatusCard) {
-        const pillRuntime = el('pill-runtime');
-        if (pillRuntime) {
-          pillRuntime.className = st.supported ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-danger';
-          pillRuntime.textContent = st.supported
-            ? (st.runtimeCommit ? t('pillRuntimeReady', { commit: st.runtimeCommit }) : t('pillRuntimeReadyShort'))
-            : t('pillRuntimeUnavailable');
+
+      // 4-up KPI cards (matching Reims-Go HostView .tiles)
+      const kpiRuntimeIcon = el('kpi-runtime-icon');
+      const kpiRuntimeVal = el('kpi-runtime-val');
+      const kpiRuntimeSub = el('kpi-runtime-sub');
+      const kpiKextsIcon = el('kpi-kexts-icon');
+      const kpiKextsVal = el('kpi-kexts-val');
+      const kpiKextsSub = el('kpi-kexts-sub');
+      const kpiDonorsIcon = el('kpi-donors-icon');
+      const kpiDonorsVal = el('kpi-donors-val');
+      const kpiDonorsSub = el('kpi-donors-sub');
+      const kpiTargetVal = el('kpi-target-val');
+      const kpiTargetSub = el('kpi-target-sub');
+
+      setText(kpiTargetVal, targetVersion);
+      setText(kpiTargetSub, t('kpiTargetSub', { build: targetBuild, minDisk }));
+
+      if (state.statusLoading) {
+        if (kpiRuntimeIcon) kpiRuntimeIcon.className = 'gg-kpi-icon';
+        if (kpiRuntimeVal) {
+          kpiRuntimeVal.className = 'gg-kpi-value';
+          kpiRuntimeVal.textContent = t('kpiChecking');
+        }
+        setText(kpiRuntimeSub, '');
+
+        if (kpiKextsIcon) kpiKextsIcon.className = 'gg-kpi-icon';
+        if (kpiKextsVal) {
+          kpiKextsVal.className = 'gg-kpi-value';
+          kpiKextsVal.textContent = t('kpiChecking');
+        }
+        setText(kpiKextsSub, '');
+
+        if (kpiDonorsIcon) kpiDonorsIcon.className = 'gg-kpi-icon';
+        if (kpiDonorsVal) {
+          kpiDonorsVal.className = 'gg-kpi-value';
+          kpiDonorsVal.textContent = t('kpiChecking');
+        }
+        setText(kpiDonorsSub, '');
+      } else if (showStatusCard) {
+        if (kpiRuntimeIcon) {
+          kpiRuntimeIcon.className = st.supported ? 'gg-kpi-icon ok' : 'gg-kpi-icon danger';
+        }
+        if (kpiRuntimeVal) {
+          kpiRuntimeVal.className = st.supported
+            ? (st.runtimeCommit ? 'gg-kpi-value is-ok gg-mono' : 'gg-kpi-value is-ok')
+            : 'gg-kpi-value is-danger';
+          kpiRuntimeVal.textContent = st.supported
+            ? (st.runtimeCommit || t('statusRuntimeReadyShort'))
+            : t('statusRuntimeUnavailable');
+        }
+        if (kpiRuntimeSub) {
+          const rtSub = st.supported
+            ? (st.runtimeCommit ? t('statusRuntimeReadyShort') : '')
+            : (st.reason || '');
+          kpiRuntimeSub.textContent = rtSub;
+          kpiRuntimeSub.title = rtSub;
         }
 
-        const pillKexts = el('pill-kexts');
-        if (pillKexts) {
-          pillKexts.className = st.prebuiltKextsReady ? 'gg-badge gg-badge-ok' : 'gg-badge gg-badge-warn';
-          pillKexts.textContent = st.prebuiltKextsReady ? t('pillKextsReady') : t('pillKextsMissing');
-          pillKexts.title = (!st.prebuiltKextsReady && st.prebuiltKextsReason) ? st.prebuiltKextsReason : '';
+        if (kpiKextsIcon) {
+          kpiKextsIcon.className = st.prebuiltKextsReady ? 'gg-kpi-icon ok' : 'gg-kpi-icon warn';
+        }
+        if (kpiKextsVal) {
+          kpiKextsVal.className = st.prebuiltKextsReady ? 'gg-kpi-value is-ok' : 'gg-kpi-value is-warn';
+          kpiKextsVal.textContent = st.prebuiltKextsReady ? t('statusKextsReady') : t('statusKextsMissing');
+        }
+        if (kpiKextsSub) {
+          const kextSub = st.prebuiltKextsReady ? t('kpiKextsSubReady') : (st.prebuiltKextsReason || '');
+          kpiKextsSub.textContent = kextSub;
+          kpiKextsSub.title = kextSub;
         }
 
         const tipKextsReason = el('tip-kexts-reason');
@@ -1868,23 +1947,42 @@
           setText(tipKextsReason, showReason ? st.prebuiltKextsReason : '');
         }
 
-        const pillDonors = el('pill-donors');
-        if (pillDonors) {
-          if (!st.supported) {
-            setHidden(pillDonors, true);
-          } else {
-            setHidden(pillDonors, false);
-            if (donors.length > 0) {
-              pillDonors.className = 'gg-badge gg-badge-accent';
-              pillDonors.textContent = t('pillDonorsCount', { n: donors.length });
-              pillDonors.title = donors.map((d) => d.name).join(', ');
-            } else {
-              pillDonors.className = 'gg-badge gg-badge-warn';
-              pillDonors.textContent = t('pillDonorsNone');
-              pillDonors.title = '';
-            }
-          }
+        if (kpiDonorsIcon) {
+          kpiDonorsIcon.className = donors.length > 0 ? 'gg-kpi-icon accent' : 'gg-kpi-icon warn';
         }
+        if (kpiDonorsVal) {
+          kpiDonorsVal.className = donors.length > 0 ? 'gg-kpi-value' : 'gg-kpi-value is-warn';
+          kpiDonorsVal.textContent = donors.length > 0
+            ? t('statusDonorsCount', { n: donors.length })
+            : t('kpiDonorsNoneShort');
+        }
+        if (kpiDonorsSub) {
+          const donorNames = donors.map((d) => d.name).join(', ');
+          const donorSub = donors.length > 0 ? donorNames : t('kpiDonorRec', { donorBuild });
+          kpiDonorsSub.textContent = donorSub;
+          kpiDonorsSub.title = donorSub;
+        }
+      } else {
+        if (kpiRuntimeIcon) kpiRuntimeIcon.className = 'gg-kpi-icon danger';
+        if (kpiRuntimeVal) {
+          kpiRuntimeVal.className = 'gg-kpi-value is-danger';
+          kpiRuntimeVal.textContent = '—';
+        }
+        setText(kpiRuntimeSub, '');
+
+        if (kpiKextsIcon) kpiKextsIcon.className = 'gg-kpi-icon';
+        if (kpiKextsVal) {
+          kpiKextsVal.className = 'gg-kpi-value';
+          kpiKextsVal.textContent = '—';
+        }
+        setText(kpiKextsSub, '');
+
+        if (kpiDonorsIcon) kpiDonorsIcon.className = 'gg-kpi-icon';
+        if (kpiDonorsVal) {
+          kpiDonorsVal.className = 'gg-kpi-value';
+          kpiDonorsVal.textContent = '—';
+        }
+        setText(kpiDonorsSub, '');
       }
 
       // Locked VMs card
@@ -1960,17 +2058,17 @@
             const ctrl = doc.createElement('div');
             ctrl.className = 'gg-row-ctrl gg-hstack';
 
+            const isRepairOpen = state.repairOpenVMName === vm.name;
+            const isRepairingThis = state.repairingVMName === vm.name;
             const launchBtn = doc.createElement('button');
             launchBtn.type = 'button';
             launchBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
             launchBtn.setAttribute('data-launch-vm', vm.name || '');
             const isLaunchingThis = state.launchingVMName === vm.name;
-            launchBtn.disabled = busyLockedAction || isVMRunning;
+            launchBtn.disabled = busyLockedAction || isVMRunning || isRepairOpen;
             launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
             ctrl.appendChild(launchBtn);
 
-            const isRepairOpen = state.repairOpenVMName === vm.name;
-            const isRepairingThis = state.repairingVMName === vm.name;
             const repairBtn = doc.createElement('button');
             repairBtn.type = 'button';
             repairBtn.className = 'gg-btn gg-btn-sm';

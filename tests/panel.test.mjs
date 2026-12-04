@@ -1310,5 +1310,6 @@ test('panel wording removes legacy authorized-donor text and drops duplicate H1 
   assert.equal(panel.translate('zh-CN', 'donorEmptyTitle'), '未找到停机的供体虚拟机');
   assert.equal(panel.translate('en-US', 'donorEmptyTitle'), 'No stopped donor VM found');
   assert.equal(/<h1\b/i.test(html), false, 'index.html must omit duplicate H1 title already rendered by host');
-  assert.equal(html.includes('class="gg-toolbar"'), true, 'index.html must use compact top status toolbar');
+  assert.equal(html.includes('class="gg-kpi-grid"'), true, 'index.html must use HostView-aligned 4-up KPI grid');
+  assert.equal(html.includes('class="gg-card-head"'), false, 'index.html must use external section titles instead of boxed card headers');
 });
