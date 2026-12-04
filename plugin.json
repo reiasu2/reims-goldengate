@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "reims.goldengate",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "name": {
     "en-US": "Golden Gate (macOS 27)",
     "zh-CN": "Golden Gate (macOS 27)"

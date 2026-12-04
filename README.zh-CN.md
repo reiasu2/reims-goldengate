@@ -7,7 +7,7 @@
 > - 本插件面向基于 x86-64 混合实验路线（Golden Gate `26B131` + Tahoe `25G342` 供体）的 macOS 27.2.1 预览环境，系统本身存在已知兼容性与显示瑕疵（例如「系统设置」侧边栏部分 SF Symbols 矢量图标可能缺失、部分应用/功能不稳定）。
 > - 构建流程对磁盘空间（目标/工作目录各需 `≥ 120 GiB`）、供体版本与运行时版本要求严格，随时可能因上游系统或 `reims-vgpu` 运行时更新发生破坏性变更。
 
-`reims.goldengate`（`0.1.0-alpha.1`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建、导入并安全启动 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`），支持锁定 OpenCore 自动备份自愈、GPT EFI 系统分区封装以及随宿主运行时自动同步 Reims GPU 驱动，可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
+`reims.goldengate`（`0.1.0-alpha.2`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建、导入并安全启动 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`），支持锁定 OpenCore 自动备份自愈、GPT EFI 系统分区封装以及随宿主运行时自动同步 Reims GPU 驱动，可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
 
 ## 定位与实验性边界
 
@@ -228,17 +228,17 @@ Copy-Item -Recurse panel $stage
 Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
 
 reims-go plugin doctor $stage
-reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.1.zip $stage
+reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.2.zip $stage
 ```
 
 将打包生成的 `.zip` 归档安装到公版 Reims-Go（本地开发调试也可使用 `reims-go plugin link .`）并启用：
 
 ```powershell
-reims-go plugin install .\reims.goldengate-0.1.0-alpha.1.zip
+reims-go plugin install .\reims.goldengate-0.1.0-alpha.2.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack` 会生成 `reims.goldengate-0.1.0-alpha.1.zip` 并输出其 SHA-256 摘要，可直接通过公版 `Reims-Go`（`pluginApi ^1.2.0`）的 `plugin doctor` 与 `plugin pack` 校验。[`docs/registry-entry.example.json`](docs/registry-entry.example.json) 提供了对应 [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` 的社区 `alpha` 频道登记示例（`"trust": "community"`、`"repo": "reiasu2/reims-goldengate"`、`"id": "reims.goldengate"`、`"version": "0.1.0-alpha.1"`）；正式发布 GitHub Release 产物后，请将其中的 `sha256` 占位符替换为发布归档的小写 64 位 SHA-256。
+`reims-go plugin pack` 会生成 `reims.goldengate-0.1.0-alpha.2.zip` 并输出其 SHA-256 摘要，可直接通过公版 `Reims-Go`（`pluginApi ^1.2.0`）的 `plugin doctor` 与 `plugin pack` 校验。[`docs/registry-entry.example.json`](docs/registry-entry.example.json) 提供了对应 [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` 的社区 `alpha` 频道登记示例（`"trust": "community"`、`"repo": "reiasu2/reims-goldengate"`、`"id": "reims.goldengate"`）；市场会自动跟踪新的 GitHub Pre-release 归档。
 
 ## 许可证
 

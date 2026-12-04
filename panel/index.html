@@ -469,6 +469,279 @@ button {
   line-height: 1.35;
 }
 
+/* ── Collapsible Quick Start Guide Card (Tahoe disclosure) ── */
+.gg-guide-card {
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+
+.gg-disclosure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  padding: 7px 12px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.gg-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gg-disclosure-summary:hover {
+  background: var(--surface-hover);
+}
+
+.gg-disclosure-summary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: var(--r-lg);
+}
+
+.gg-guide-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gg-guide-title {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.gg-guide-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+.gg-guide-chevron {
+  color: var(--text-3);
+}
+
+.gg-guide-card[open] > .gg-disclosure-summary .gg-guide-chevron {
+  transform: rotate(90deg);
+}
+
+.gg-guide-body {
+  border-top: 1px solid var(--gg-divider);
+  padding: 10px 14px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gg-guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gg-guide-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.gg-guide-step + .gg-guide-step {
+  padding-top: 9px;
+  border-top: 1px solid var(--gg-divider);
+}
+
+.gg-guide-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.gg-guide-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gg-guide-step-title {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.gg-guide-bullets {
+  margin: 0;
+  padding-left: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-12);
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
+.gg-guide-lead {
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+
+.gg-guide-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gg-divider);
+}
+
+.gg-guide-sub {
+  background: var(--gg-card-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.gg-guide-sub[open] {
+  border-color: var(--border-strong);
+}
+
+.gg-guide-sub-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.gg-guide-sub-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gg-guide-sub-summary:hover {
+  background: var(--surface-hover);
+}
+
+.gg-guide-sub-summary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: calc(var(--r-md) - 1px);
+}
+
+.gg-guide-sub-chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.gg-guide-sub[open] > .gg-guide-sub-summary .gg-guide-sub-chevron {
+  transform: rotate(90deg);
+}
+
+.gg-guide-sub-body {
+  border-top: 1px solid var(--gg-divider);
+  padding: 8px 11px 9px;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--text-2);
+  min-width: 0;
+  user-select: text;
+}
+
+.gg-guide-sub-steps {
+  margin: 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gg-guide-sub-steps > li {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.gg-guide-code {
+  display: inline;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-code);
+  user-select: text;
+  word-break: break-all;
+}
+
+.gg-guide-cmd {
+  margin: 5px 0 1px;
+  padding: 6px 9px;
+  border-radius: var(--r-sm);
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+  max-width: 100%;
+  user-select: text;
+}
+
+.gg-guide-cmd code {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  user-select: text;
+}
+
+.gg-guide-footnote {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--gg-divider);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
 /* ── Badges (matching Reims-Go .badge) ── */
 .gg-badge {
   display: inline-flex;
@@ -1728,6 +2001,101 @@ button {
       </div>
     </div>
 
+    <details class="gg-disclosure gg-guide-card" id="guide-details">
+      <summary class="gg-disclosure-summary">
+        <span class="gg-guide-summary-left">
+          <span class="gg-kpi-icon accent" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+              <path d="M2.2 3.4h4.1A1.7 1.7 0 0 1 8 5.1v8.2a1.3 1.3 0 0 0-1.3-1.3H2.2V3.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M13.8 3.4H9.7A1.7 1.7 0 0 0 8 5.1v8.2a1.3 1.3 0 0 1 1.3-1.3h4.5V3.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="gg-guide-title" data-i18n="guideTitle">快速上手教程</span>
+          <span class="gg-guide-subtitle" data-i18n="guideSubtitle">3 步完成构建、导入与安全启动</span>
+        </span>
+        <svg class="gg-chevron gg-guide-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </summary>
+      <div class="gg-guide-body">
+        <ol class="gg-guide-steps">
+          <li class="gg-guide-step">
+            <span class="gg-guide-num" aria-hidden="true">1</span>
+            <div class="gg-guide-step-body">
+              <div class="gg-guide-step-title" data-i18n="guideStep1Title">准备环境</div>
+              <ul class="gg-guide-bullets">
+                <li data-i18n="guideStep1Line1">确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间。</li>
+                <li data-i18n="guideStep1Line2">若用「从供体构建」，需先准备好一台已关机的 macOS 26 Tahoe（25G342）虚拟机（已开 SSH 与免密 sudo）及本地 25G342 KDK 文件。</li>
+              </ul>
+            </div>
+          </li>
+          <li class="gg-guide-step">
+            <span class="gg-guide-num" aria-hidden="true">2</span>
+            <div class="gg-guide-step-body">
+              <div class="gg-guide-step-title" data-i18n="guideStep2Title">构建或导入</div>
+              <ul class="gg-guide-bullets">
+                <li><span class="gg-guide-lead" data-i18n="guideStep2BuildLabel">从供体构建：</span><span data-i18n="guideStep2BuildDesc">填名称 → 选停机供体与 SSH 用户名 → 选自动下载或本地 26B131 IPSW → 选本地 KDK → 点底部「开始构建」并保持面板打开。</span></li>
+                <li><span class="gg-guide-lead" data-i18n="guideStep2ImportLabel">导入已有磁盘：</span><span data-i18n="guideStep2ImportDesc">填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」。</span></li>
+              </ul>
+            </div>
+          </li>
+          <li class="gg-guide-step">
+            <span class="gg-guide-num" aria-hidden="true">3</span>
+            <div class="gg-guide-step-body">
+              <div class="gg-guide-step-title" data-i18n="guideStep3Title">安全启动与维护</div>
+              <ul class="gg-guide-bullets">
+                <li data-i18n="guideStep3Line1">完成后请在本页「已安装的锁定虚拟机」中点「锁定启动」（勿从主界面直接启动）。</li>
+                <li data-i18n="guideStep3Line2">宿主机升级运行时后，点「锁定启动」会自动同步新 GPU 驱动；若引导异常，点「修复引导」即可恢复。</li>
+              </ul>
+            </div>
+          </li>
+        </ol>
+        <div class="gg-guide-sublist">
+          <details class="gg-guide-sub" id="guide-kdk">
+            <summary class="gg-guide-sub-summary">
+              <span data-i18n="guideKdkTitle">KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）</span>
+              <svg class="gg-chevron gg-guide-sub-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </summary>
+            <div class="gg-guide-sub-body">
+              <ol class="gg-guide-sub-steps">
+                <li><span data-i18n="guideKdkStep1Pre">登录 Apple 开发者下载页 </span><code class="gg-guide-code">developer.apple.com/download/all/</code><span data-i18n="guideKdkStep1Post">（免费 Apple 账号即可）。</span></li>
+                <li><span data-i18n="guideKdkStep2Pre">搜索 </span><code class="gg-guide-code">Kernel Debug Kit 26.7.3</code><span data-i18n="guideKdkStep2Mid1">，确认构建号为 </span><code class="gg-guide-code">25G342</code><span data-i18n="guideKdkStep2Mid2">，下载 </span><code class="gg-guide-code">Kernel_Debug_Kit_26.7.3_build_25G342.dmg</code><span data-i18n="guideKdkStep2Post">。</span></li>
+                <li><span data-i18n="guideKdkStep3Pre">回到本页「本地 Tahoe KDK」栏点击「浏览」选中该 </span><code class="gg-guide-code">.dmg</code><span data-i18n="guideKdkStep3Post"> 即可（插件不会自动下载 KDK）。</span></li>
+              </ol>
+            </div>
+          </details>
+          <details class="gg-guide-sub" id="guide-ssh">
+            <summary class="gg-guide-sub-summary">
+              <span data-i18n="guideSshTitle">供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）</span>
+              <svg class="gg-chevron gg-guide-sub-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </summary>
+            <div class="gg-guide-sub-body">
+              <ol class="gg-guide-sub-steps">
+                <li><span class="gg-guide-lead" data-i18n="guideSshStep1Lead">开启远程登录：</span><span data-i18n="guideSshStep1Pre">启动供体 macOS 26 Tahoe（</span><code class="gg-guide-code">25G342</code><span data-i18n="guideSshStep1Post">），打开「系统设置 → 通用 → 共享 → 远程登录」。</span></li>
+                <li>
+                  <span class="gg-guide-lead" data-i18n="guideSshStep2Lead">生成 Windows SSH 公钥</span><span data-i18n="guideSshStep2Desc">（若已有密钥可跳过，不要设密码口令）：</span>
+                  <pre class="gg-guide-cmd"><code>ssh-keygen -t ed25519 -N ""</code></pre>
+                </li>
+                <li>
+                  <span class="gg-guide-lead" data-i18n="guideSshStep3Lead">写入供体免密公钥：</span><span data-i18n="guideSshStep3Pre">将 </span><code class="gg-guide-code" data-i18n="guideSshPubKeyPath">C:\Users\&lt;用户名&gt;\.ssh\id_ed25519.pub</code><span data-i18n="guideSshStep3Mid"> 的整行内容追加到供体 macOS 的 </span><code class="gg-guide-code">~/.ssh/authorized_keys</code><span data-i18n="guideSshStep3Post">，并在供体终端执行：</span>
+                  <pre class="gg-guide-cmd"><code>chmod 700 ~/.ssh &amp;&amp; chmod 600 ~/.ssh/authorized_keys</code></pre>
+                </li>
+                <li>
+                  <span class="gg-guide-lead" data-i18n="guideSshStep4Lead">配置免密 sudo 后关机：</span><span data-i18n="guideSshStep4Pre">在供体 macOS 终端执行以下命令，完成后</span><strong class="gg-guide-lead" data-i18n="guideSshStep4Strong">正常关机</strong><span data-i18n="guideSshStep4Post">（不要挂起，且弹出安装盘）：</span>
+                  <pre class="gg-guide-cmd"><code>echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/goldengate &amp;&amp; sudo chmod 440 /etc/sudoers.d/goldengate</code></pre>
+                </li>
+              </ol>
+            </div>
+          </details>
+        </div>
+        <p class="gg-guide-footnote" data-i18n="guideFootnote">提示：当前为实验测试版，macOS 27 混合环境存在已知小瑕疵（如「系统设置」侧边栏部分图标缺失），仅供尝鲜与测试。</p>
+      </div>
+    </details>
+
     <section class="gg-notice gg-notice-info is-hidden" id="status-loading" role="status">
       <span class="gg-spinner" aria-hidden="true"></span>
       <div class="gg-notice-body">
@@ -2417,6 +2785,44 @@ button {
       kpiDonorRec: '推荐供体 {donorBuild}',
       kpiKextsSubReady: 'Metal-over-Vulkan',
       kpiTargetSub: '{build} · ≥{minDisk}G',
+      guideTitle: '快速上手教程',
+      guideSubtitle: '3 步完成构建、导入与安全启动',
+      guideStep1Title: '准备环境',
+      guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间。',
+      guideStep1Line2: '若用「从供体构建」，需先准备好一台已关机的 macOS 26 Tahoe（25G342）虚拟机（已开 SSH 与免密 sudo）及本地 25G342 KDK 文件。',
+      guideStep2Title: '构建或导入',
+      guideStep2BuildLabel: '从供体构建：',
+      guideStep2BuildDesc: '填名称 → 选停机供体与 SSH 用户名 → 选自动下载或本地 26B131 IPSW → 选本地 KDK → 点底部「开始构建」并保持面板打开。',
+      guideStep2ImportLabel: '导入已有磁盘：',
+      guideStep2ImportDesc: '填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」。',
+      guideStep3Title: '安全启动与维护',
+      guideStep3Line1: '完成后请在本页「已安装的锁定虚拟机」中点「锁定启动」（勿从主界面直接启动）。',
+      guideStep3Line2: '宿主机升级运行时后，点「锁定启动」会自动同步新 GPU 驱动；若引导异常，点「修复引导」即可恢复。',
+      guideKdkTitle: 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）',
+      guideKdkStep1Pre: '登录 Apple 开发者下载页 ',
+      guideKdkStep1Post: '（免费 Apple 账号即可）。',
+      guideKdkStep2Pre: '搜索 ',
+      guideKdkStep2Mid1: '，确认构建号为 ',
+      guideKdkStep2Mid2: '，下载 ',
+      guideKdkStep2Post: '。',
+      guideKdkStep3Pre: '回到本页「本地 Tahoe KDK」栏点击「浏览」选中该 ',
+      guideKdkStep3Post: ' 即可（插件不会自动下载 KDK）。',
+      guideSshTitle: '供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）',
+      guideSshStep1Lead: '开启远程登录：',
+      guideSshStep1Pre: '启动供体 macOS 26 Tahoe（',
+      guideSshStep1Post: '），打开「系统设置 → 通用 → 共享 → 远程登录」。',
+      guideSshStep2Lead: '生成 Windows SSH 公钥',
+      guideSshStep2Desc: '（若已有密钥可跳过，不要设密码口令）：',
+      guideSshStep3Lead: '写入供体免密公钥：',
+      guideSshStep3Pre: '将 ',
+      guideSshPubKeyPath: 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub',
+      guideSshStep3Mid: ' 的整行内容追加到供体 macOS 的 ',
+      guideSshStep3Post: '，并在供体终端执行：',
+      guideSshStep4Lead: '配置免密 sudo 后关机：',
+      guideSshStep4Pre: '在供体 macOS 终端执行以下命令，完成后',
+      guideSshStep4Strong: '正常关机',
+      guideSshStep4Post: '（不要挂起，且弹出安装盘）：',
+      guideFootnote: '提示：当前为实验测试版，macOS 27 混合环境存在已知小瑕疵（如「系统设置」侧边栏部分图标缺失），仅供尝鲜与测试。',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
       lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
@@ -2617,6 +3023,44 @@ button {
       kpiDonorRec: 'Rec. {donorBuild}',
       kpiKextsSubReady: 'Metal-over-Vulkan',
       kpiTargetSub: '{build} · ≥{minDisk}G',
+      guideTitle: 'Quick Start Guide',
+      guideSubtitle: '3 steps to build, import & launch',
+      guideStep1Title: 'Prepare Environment',
+      guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, with at least 120 GiB free space.',
+      guideStep1Line2: 'For Build from Donor, prepare a stopped macOS 26 Tahoe (25G342) VM with SSH + passwordless sudo, plus the local 25G342 KDK.',
+      guideStep2Title: 'Build or Import',
+      guideStep2BuildLabel: 'Build from Donor: ',
+      guideStep2BuildDesc: 'enter a name → pick a stopped donor & SSH user → auto-download or pick the 26B131 IPSW → pick the local KDK → click Start Build and keep this panel open.',
+      guideStep2ImportLabel: 'Import Existing Disk: ',
+      guideStep2ImportDesc: 'pick your disk and OpenCore / EFI, then click Import.',
+      guideStep3Title: 'Launch & Maintain',
+      guideStep3Line1: 'Always launch from Safe Launch on this page (not the main VM page) to protect custom OpenCore.',
+      guideStep3Line2: 'After Reims-Go runtime updates, Safe Launch auto-syncs GPU kexts; use Repair Boot if the boot image is ever damaged.',
+      guideKdkTitle: 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)',
+      guideKdkStep1Pre: 'Sign in to Apple Developer Downloads at ',
+      guideKdkStep1Post: '.',
+      guideKdkStep2Pre: 'Search for ',
+      guideKdkStep2Mid1: ', verify build ',
+      guideKdkStep2Mid2: ', and download ',
+      guideKdkStep2Post: '.',
+      guideKdkStep3Pre: 'Select the downloaded ',
+      guideKdkStep3Post: ' in the Local Tahoe KDK field below (the plugin never downloads the KDK automatically).',
+      guideSshTitle: 'How to set up donor passwordless SSH & sudo (Build mode only)',
+      guideSshStep1Lead: 'Enable Remote Login: ',
+      guideSshStep1Pre: 'Boot the macOS 26 Tahoe (',
+      guideSshStep1Post: ') donor VM and enable System Settings → General → Sharing → Remote Login.',
+      guideSshStep2Lead: 'Generate a Windows SSH key',
+      guideSshStep2Desc: ' (skip if you already have an unencrypted key):',
+      guideSshStep3Lead: 'Authorize the key in the donor: ',
+      guideSshStep3Pre: 'Append the line from ',
+      guideSshPubKeyPath: 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub',
+      guideSshStep3Mid: ' into ',
+      guideSshStep3Post: ' inside macOS, then run:',
+      guideSshStep4Lead: 'Allow passwordless sudo & shut down: ',
+      guideSshStep4Pre: 'Run this in donor macOS Terminal, then ',
+      guideSshStep4Strong: 'shut down',
+      guideSshStep4Post: ' cleanly (no suspend state, installer ejected):',
+      guideFootnote: 'Note: Experimental alpha — macOS 27 hybrid guest has known quirks (e.g., missing System Settings sidebar icons). For testing only.',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
       lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',

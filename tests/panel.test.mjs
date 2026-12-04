@@ -1713,3 +1713,125 @@ test('experimental alpha notice, Tahoe tokens, sticky footer, and collapsible ha
   ctrl.destroy();
   host.bridge.destroy();
 });
+
+test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and en-US copy including KDK & SSH sub-guides', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(repoRoot, 'panel', 'styles.css'), 'utf8');
+  assert.ok(html.includes('id="guide-details"'), 'index.html must include #guide-details disclosure');
+  assert.ok(html.includes('class="gg-disclosure gg-guide-card"'), '#guide-details must use Tahoe disclosure card classes');
+  assert.equal(/<details[^>]*id="guide-details"[^>]*\bopen\b/i.test(html), false, '#guide-details must be collapsed by default');
+
+  assert.ok(html.includes('class="gg-guide-sublist"'), '#guide-details must include .gg-guide-sublist');
+  assert.ok(html.includes('id="guide-kdk"'), 'index.html must include #guide-kdk sub-guide');
+  assert.ok(html.includes('id="guide-ssh"'), 'index.html must include #guide-ssh sub-guide');
+  assert.equal(/<details[^>]*id="guide-kdk"[^>]*\bopen\b/i.test(html), false, '#guide-kdk must be collapsed by default');
+  assert.equal(/<details[^>]*id="guide-ssh"[^>]*\bopen\b/i.test(html), false, '#guide-ssh must be collapsed by default');
+  assert.equal(/<a\b/i.test(html.slice(html.indexOf('id="guide-details"'), html.indexOf('id="status-loading"'))), false, 'guide must not include external <a> links');
+
+  assert.ok(html.includes('developer.apple.com/download/all/'), '#guide-kdk must mention Apple Developer Downloads path');
+  assert.ok(html.includes('Kernel_Debug_Kit_26.7.3_build_25G342.dmg'), '#guide-kdk must include exact KDK filename');
+  assert.ok(html.includes('ssh-keygen -t ed25519 -N ""'), '#guide-ssh must include ssh-keygen command');
+  assert.ok(html.includes('chmod 700 ~/.ssh &amp;&amp; chmod 600 ~/.ssh/authorized_keys'), '#guide-ssh must include authorized_keys chmod command');
+  assert.ok(html.includes('/etc/sudoers.d/goldengate'), '#guide-ssh must include passwordless sudo command');
+
+  for (const cls of ['.gg-guide-sublist', '.gg-guide-sub', '.gg-guide-sub-summary', '.gg-guide-sub-body', '.gg-guide-code', '.gg-guide-cmd']) {
+    assert.ok(css.includes(cls), `styles.css must define ${cls}`);
+  }
+  assert.ok(css.includes('overflow-x: auto;'), 'styles.css must allow horizontal scrolling on long command snippets');
+  assert.ok(css.includes('user-select: text;'), 'styles.css must make code/cmd snippets selectable');
+
+  const guideKeys = [
+    'guideTitle',
+    'guideSubtitle',
+    'guideStep1Title',
+    'guideStep1Line1',
+    'guideStep1Line2',
+    'guideStep2Title',
+    'guideStep2BuildLabel',
+    'guideStep2BuildDesc',
+    'guideStep2ImportLabel',
+    'guideStep2ImportDesc',
+    'guideStep3Title',
+    'guideStep3Line1',
+    'guideStep3Line2',
+    'guideKdkTitle',
+    'guideKdkStep1Pre',
+    'guideKdkStep1Post',
+    'guideKdkStep2Pre',
+    'guideKdkStep2Mid1',
+    'guideKdkStep2Mid2',
+    'guideKdkStep2Post',
+    'guideKdkStep3Pre',
+    'guideKdkStep3Post',
+    'guideSshTitle',
+    'guideSshStep1Lead',
+    'guideSshStep1Pre',
+    'guideSshStep1Post',
+    'guideSshStep2Lead',
+    'guideSshStep2Desc',
+    'guideSshStep3Lead',
+    'guideSshStep3Pre',
+    'guideSshPubKeyPath',
+    'guideSshStep3Mid',
+    'guideSshStep3Post',
+    'guideSshStep4Lead',
+    'guideSshStep4Pre',
+    'guideSshStep4Strong',
+    'guideSshStep4Post',
+    'guideFootnote',
+  ];
+
+  for (const key of guideKeys) {
+    assert.ok(html.includes(`data-i18n="${key}"`), `index.html must bind data-i18n="${key}"`);
+    assert.notEqual(panel.translate('zh-CN', key), key, `zh-CN translation missing for ${key}`);
+    assert.notEqual(panel.translate('en-US', key), key, `en-US translation missing for ${key}`);
+  }
+
+  assert.equal(panel.translate('zh-CN', 'guideTitle'), '快速上手教程');
+  assert.equal(panel.translate('en-US', 'guideTitle'), 'Quick Start Guide');
+  assert.equal(panel.translate('zh-CN', 'guideKdkTitle'), 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）');
+  assert.equal(panel.translate('en-US', 'guideKdkTitle'), 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)');
+  assert.equal(panel.translate('zh-CN', 'guideSshTitle'), '供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）');
+  assert.equal(panel.translate('en-US', 'guideSshTitle'), 'How to set up donor passwordless SSH & sudo (Build mode only)');
+
+  const doc = createMinimalDoc([]);
+  const i18nNodes = guideKeys.map((key) => {
+    const node = doc.createElement('span');
+    node.setAttribute('data-i18n', key);
+    return node;
+  });
+  doc.querySelectorAll = (sel) => (sel === '[data-i18n]' ? i18nNodes : []);
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  const byKey = new Map(guideKeys.map((k, idx) => [k, i18nNodes[idx]]));
+  assert.equal(byKey.get('guideTitle').textContent, '快速上手教程');
+  assert.equal(byKey.get('guideSubtitle').textContent, '3 步完成构建、导入与安全启动');
+  assert.equal(byKey.get('guideKdkTitle').textContent, 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）');
+  assert.equal(byKey.get('guideSshTitle').textContent, '供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）');
+  assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub');
+
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  assert.equal(byKey.get('guideTitle').textContent, 'Quick Start Guide');
+  assert.equal(byKey.get('guideSubtitle').textContent, '3 steps to build, import & launch');
+  assert.equal(byKey.get('guideKdkTitle').textContent, 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)');
+  assert.equal(byKey.get('guideSshTitle').textContent, 'How to set up donor passwordless SSH & sudo (Build mode only)');
+  assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub');
+  assert.ok(byKey.get('guideFootnote').textContent.includes('Experimental alpha'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
