@@ -2553,7 +2553,8 @@
 
       const maxMem = memoryMaxGB(host);
       const recMem = recommendedMemoryGB(host);
-      setText(el('desc-mem'), t('fieldMemoryDesc', { total: host.totalRAMGB || 16, rec: recMem }));
+      const totalMemLabel = Math.round((Number(host.totalRAMGB) || 16) * 10) / 10;
+      setText(el('desc-mem'), t('fieldMemoryDesc', { total: totalMemLabel, rec: recMem }));
       const memNum = el('input-mem');
       if (memNum) {
         memNum.max = String(maxMem);
