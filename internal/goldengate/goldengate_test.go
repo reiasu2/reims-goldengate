@@ -61,6 +61,11 @@ func TestDefaultManifest(t *testing.T) {
 	}
 	for _, asset := range manifest.SystemAssets {
 		switch asset.ID {
+		case pspID:
+			if asset.Size != 853972480 || asset.SHA256 != "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3" ||
+				asset.URL != "https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg" {
+				t.Errorf("incorrect PatcherSupportPkg asset: %+v", asset)
+			}
 		case "kdk":
 			if asset.URL != "https://developer.apple.com/download/all/?q=25G342" {
 				t.Errorf("incorrect KDK download page: %s", asset.URL)
@@ -71,7 +76,7 @@ func TestDefaultManifest(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"hao-patcher", "hao-runtime", "opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "ipsw", "restore-ipsw", "kdk", "tahoe-installer"} {
+	for _, id := range []string{"hao-patcher", "hao-runtime", "opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "ipsw", "restore-ipsw", "kdk", "tahoe-installer", pspID} {
 		if !seen[id] {
 			t.Errorf("missing asset %s", id)
 		}
@@ -241,14 +246,14 @@ func TestDownloadFile(t *testing.T) {
 }
 
 func TestLoopbackBridge(t *testing.T) {
-	if _, err := StartLoopbackBridge(BridgeOptions{}); err == nil {
+	if _, err := StartLoopbackBridge(t.Context(), BridgeOptions{}); err == nil {
 		t.Fatal("accepted an empty EFI destination")
 	}
 	dir := t.TempDir()
 	source, dest := filepath.Join(dir, "asset"), filepath.Join(dir, "EFI.tar.gz")
 	putTestFile(t, source, "abcdef")
 	progress := make(chan ProgressEvent, 1)
-	bridge, err := StartLoopbackBridge(BridgeOptions{
+	bridge, err := StartLoopbackBridge(t.Context(), BridgeOptions{
 		Files: map[string]string{"source": source}, FilesBySHA256: map[string]string{"digest": source}, EFIDestPath: dest,
 		OnProgress: func(event ProgressEvent) { progress <- event },
 	})
@@ -756,36 +761,45 @@ func TestPrepareInputsRejectsReleaseAssetPaths(t *testing.T) {
 func TestBuildGuestAssemblyScript(t *testing.T) {
 	script := BuildGuestAssemblyScript("http://10.0.2.2:5000/", "abc'def", BuildOptions{DiskSize: "95G"})
 	steps := []string{
-		"set -euo pipefail\nexport PYTHONDONTWRITEBYTECODE=1\n",
-		"export NO_PROXY=10.0.2.2,127.0.0.1,localhost\nexport no_proxy=\"$NO_PROXY\"\n",
-		`bridge='http://10.0.2.2:5000'`, `auth='Authorization: Bearer abc'"'"'def'`, "target_gib=95",
-		"df -Pk", `curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"`,
-		`curl --globoff --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"`, "fetch_checked hao-patcher",
-		"fetch_checked hao-runtime", "fetch_checked ipsw", "fetch_checked kdk", "fetch_checked opencore",
-		"fetch_checked lilu", "fetch_checked cryptexfixup", "fetch_checked virtualsmc", "fetch_checked hfsplus",
-		"fetch_checked tahoe-installer", `fetch psp_2.0.5 "$work/Universal-Binaries.dmg"`, "fetch_checked restore-ipsw",
-		`os.link(work / "Universal-Binaries.dmg", psp)`, `check("psp_2.0.5")`, "generic-26B131",
-		"pipeline/make-on-mac", "-mmacosx-version-min=26.0",
-		"codesign -s - -f", `"$fl" || fl_status=$?`, `[[ $fl_status == 137 ]]`,
-		"csr-active-config=03080000", "amfi_get_out_of_my_way=1", `[[ $fl_status == 2 ]]`,
-		"--stage-kit --link-on-target", `--disk "$target" --confirm-disk "$target"`,
-		`cp /usr/standalone/i386/apfs.efi "$oc/Drivers/apfs.efi"`,
-		"\nfi\nif sudo -n test -f \"$oc/Drivers/apfs.efi\"; then\n",
-		`"$python" -I -B - "$oc/config.plist"`, `driver.get("Path", "").lower() == "apfs.efi"`,
-		`dict(Path="apfs.efi", Enabled=True`,
-		`uefi["APFS"]["GlobalConnect"] = True`, "sudo -n tar", `curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/gzip'`,
-		"$bridge/upload-efi", "progress complete 100",
+		"set -euo pipefail", `bridge='http://10.0.2.2:5000'`, "target_gib=95",
+		"GG_DONOR_IDENTITY", "GG_DONOR_PYTHON", "GG_DONOR_ACCESS", "shutil.disk_usage(sys.argv[1])",
+		"fetch_checked hao-patcher", "fetch_checked hao-runtime", "fetch_checked ipsw", "fetch_checked kdk",
+		"fetch_checked tahoe-installer", `fetch_checked psp_2.0.5 "$work/Universal-Binaries.dmg"`, `cp -R pipeline/inputs "$work/lock-baseline"`,
+		"fetch_checked restore-ipsw", `--only golden_gate_userspace --only darwin27_kernel`,
+		"KernelDebugKit.pkg", "KDK.pkg/Payload", "b07460743c67bf33c4a0da03e30e5e3e4fd40ca2",
+		`-V release -B "$B/BootKernelExtensions.kc"`, "members.py", "collection.check",
+		`"$fix" kdk-donors "$kdkroot" "$donors" --build 25G342`,
+		`--donor-iosurface "$donors/IOSurface" --out "$profile"`, `--donor-endpoint "$donors/EndpointSecurity" --out "$cpout"`,
+		`codesign --verify --strict "$cpout/IntelCommpage.kext"`,
+		`--metadata-kc "$bootkc" --abi-header "$header" --output "$binding"`,
+		`--row-bound "$work/reference-bound"`, "gg_repair pack\n    detach_last\n    detach_last\n    detach_last",
+		`rm -f -- "$work/bootstrap-root.sparseimage"`, `sudo -n rm -rf -- "$work/kdk-expanded"`, "gg_post generated-inputs",
+		`verify "$group" "$work/verify-manual" manual-r44`, "generated-inputs/resolve",
+		`verify "$group" "$work/verify-cached" generated-candidate`, "donor_smoke", "generate_repairs",
+		"choose_repairs", `check("psp_2.0.5")`,
+		"GG_TOOL_PIN", `test_firmlink "$fl"`, "--stage-kit --link-on-target",
+		`--disk "$target" --confirm-disk "$target"`, `"$source_mode" "$fingerprint" verify`,
+		`record > "$work/EFI.tar.gz"`, "final-binder-record application/json", "$bridge/upload-efi", "progress upload 100",
 	}
+	remaining := script
 	for _, step := range steps {
-		_, rest, found := strings.Cut(script, step)
+		_, rest, found := strings.Cut(remaining, step)
 		if !found {
 			t.Fatalf("missing or out-of-order script fragment %q", step)
 		}
-		script = rest
+		remaining = rest
 	}
-	if strings.Contains(guestSourceInputs, `"ocbinarydata_hfsplus", "psp_2.0.5"`) {
-		t.Fatal("source build still downloads PatcherSupportPkg")
+	for _, forbidden := range []string{"hao-assets", "dev-26B131-bootstrap", "pipeline/lock.py seal", `> "$fl_row"`} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("default script contains %q", forbidden)
+		}
 	}
+	donor := DonorAssemblyScript(&LoopbackBridge{Addr: "127.0.0.1:5000"}, BuildOptions{DiskSize: "95G"})
+	if strings.Index(donor, "GG_DONOR_PYTHON") > strings.Index(donor, `target=$(find_target`) ||
+		strings.Index(donor, "GG_DONOR_ACCESS") > strings.Index(donor, `target=$(find_target`) {
+		t.Fatal("donor identity or access was checked after disk discovery")
+	}
+
 	unsigned := BuildGuestAssemblyScript("http://10.0.2.2:5000", "token", BuildOptions{ReleaseManifestPath: "release.json", AllowUnsignedRelease: true}, "bundle [1].tar")
 	signed := BuildGuestAssemblyScript("http://10.0.2.2:5000", "token", BuildOptions{ReleaseManifestPath: "release.json", ReleaseSignaturePath: "release.json.sig"}, "bundle [1].tar")
 	if strings.Contains(unsigned, "fetch hao-release-signature") || !strings.Contains(unsigned, "tools/acquire/acquire fetch") ||
@@ -795,7 +809,8 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 	}
 	for _, script := range []string{signed, unsigned} {
 		for _, fragment := range []string{`fetch 'release-asset-bundle%20%5B1%5D.tar' "$assets_dir/"'bundle [1].tar'`,
-			`--assets-from "$assets_dir"`, "provide a local PatcherSupportPkg 2.0.5 file"} {
+			`--assets-from "$assets_dir"`, "provide a local PatcherSupportPkg 2.0.5 file",
+			`-C "$local_disk_work/work/boot-efi/payload" EFI > "$work/EFI.tar.gz"`} {
 			if !strings.Contains(script, fragment) {
 				t.Errorf("release script missing %q", fragment)
 			}

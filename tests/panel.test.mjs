@@ -102,6 +102,8 @@ function sampleStatus(overrides = {}) {
     sourceInputsDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache\\source-inputs',
     sourceInputsMissing: [],
     sourceInputsError: '',
+    sourceInputsMode: 'manual-r44',
+    cachedPSPReady: true,
     cachedKDKPresent: true,
     cachedKDKPath: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache\\Kernel_Debug_Kit_26.7.3_build_25G342.dmg',
   }, overrides);
@@ -1748,6 +1750,12 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.ok(html.includes('ssh-keygen -t ed25519 -N ""'), '#guide-ssh must include ssh-keygen command');
   assert.ok(html.includes('chmod 700 ~/.ssh &amp;&amp; chmod 600 ~/.ssh/authorized_keys'), '#guide-ssh must include authorized_keys chmod command');
   assert.ok(html.includes('/etc/sudoers.d/goldengate'), '#guide-ssh must include passwordless sudo command');
+  assert.ok(html.includes('xcode-select --install'), '#guide-ssh must include xcode-select --install command');
+  assert.ok(
+    html.includes('xcode-select -p &amp;&amp; xcrun --find clang &amp;&amp; xcrun --find llvm-objdump &amp;&amp; python3.14 --version'),
+    '#guide-ssh must include Xcode CLT & Python 3.14 SSH precheck command',
+  );
+  assert.equal(html.includes('解除拦截'), false, 'guide must remove outdated source-inputs blocking wording');
 
   for (const cls of ['.gg-guide-sublist', '.gg-guide-sub', '.gg-guide-sub-summary', '.gg-guide-sub-body', '.gg-guide-code', '.gg-guide-cmd']) {
     assert.ok(css.includes(cls), `styles.css must define ${cls}`);
@@ -1761,6 +1769,7 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
     'guideStep1Title',
     'guideStep1Line1',
     'guideStep1Line2',
+    'guideStep1Line3',
     'guideStep2Title',
     'guideStep2BuildLabel',
     'guideStep2BuildDesc',
@@ -1791,8 +1800,12 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
     'guideSshStep3Post',
     'guideSshStep4Lead',
     'guideSshStep4Pre',
-    'guideSshStep4Strong',
-    'guideSshStep4Post',
+    'guideSshStep5Lead',
+    'guideSshStep5Desc',
+    'guideSshStep6Lead',
+    'guideSshStep6Pre',
+    'guideSshStep6Strong',
+    'guideSshStep6Post',
     'guideFootnote',
   ];
 
@@ -1806,8 +1819,8 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(panel.translate('en-US', 'guideTitle'), 'Quick Start Guide');
   assert.equal(panel.translate('zh-CN', 'guideKdkTitle'), 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）');
   assert.equal(panel.translate('en-US', 'guideKdkTitle'), 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)');
-  assert.equal(panel.translate('zh-CN', 'guideSshTitle'), '供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）');
-  assert.equal(panel.translate('en-US', 'guideSshTitle'), 'How to set up donor passwordless SSH & sudo (Build mode only)');
+  assert.equal(panel.translate('zh-CN', 'guideSshTitle'), '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）');
+  assert.equal(panel.translate('en-US', 'guideSshTitle'), 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)');
 
   const doc = createMinimalDoc([]);
   const i18nNodes = guideKeys.map((key) => {
@@ -1832,8 +1845,10 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideTitle').textContent, '快速上手教程');
   assert.equal(byKey.get('guideSubtitle').textContent, '3 步完成构建、导入与安全启动');
   assert.equal(byKey.get('guideKdkTitle').textContent, 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）');
-  assert.equal(byKey.get('guideSshTitle').textContent, '供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）');
+  assert.equal(byKey.get('guideSshTitle').textContent, '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）');
   assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub');
+  assert.ok(byKey.get('guideStep1Line2').textContent.includes('xcode-select --install'));
+  assert.ok(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'));
 
   host.dispatchFromHost({
     type: 'reims:event',
@@ -1843,15 +1858,17 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideTitle').textContent, 'Quick Start Guide');
   assert.equal(byKey.get('guideSubtitle').textContent, '3 steps to build, import & launch');
   assert.equal(byKey.get('guideKdkTitle').textContent, 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)');
-  assert.equal(byKey.get('guideSshTitle').textContent, 'How to set up donor passwordless SSH & sudo (Build mode only)');
+  assert.equal(byKey.get('guideSshTitle').textContent, 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)');
   assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub');
+  assert.ok(byKey.get('guideStep1Line2').textContent.includes('xcode-select --install'));
+  assert.ok(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'));
   assert.ok(byKey.get('guideFootnote').textContent.includes('Experimental alpha'));
 
   ctrl.destroy();
   host.bridge.destroy();
 });
 
-test('source-inputs precheck, Release Manifest bypass, Import mode bypass, KDK gate, legacy status, and bilingual notice sync', async () => {
+test('Phase 2B non-blocking default build, sourceInputsMode states, legacy alpha.3 fallback, I/O error details, and clean mode/locale transitions', async () => {
   const missingFour = [
     'kernel_repair_efi.tar',
     'kernel_repair_binding.tar',
@@ -1859,6 +1876,8 @@ test('source-inputs precheck, Release Manifest bypass, Import mode bypass, KDK g
     'Universal-Binaries.dmg',
   ];
   let currentStatus = sampleStatus({
+    sourceInputsMode: 'on-donor',
+    cachedPSPReady: false,
     sourceInputsDir: 'D:\\Reims\\plugins\\data\\reims.goldengate\\cache\\source-inputs',
     sourceInputsMissing: missingFour,
     sourceInputsError: '',
@@ -1881,8 +1900,11 @@ test('source-inputs precheck, Release Manifest bypass, Import mode bypass, KDK g
 
   const doc = createMinimalDoc([
     'source-inputs-notice',
+    'source-inputs-card',
     'source-inputs-title',
     'source-inputs-body',
+    'source-inputs-psp-note',
+    'source-inputs-legacy-hint',
     'source-inputs-dir-wrap',
     'source-inputs-dir',
     'source-inputs-dir-missing',
@@ -1890,6 +1912,7 @@ test('source-inputs precheck, Release Manifest bypass, Import mode bypass, KDK g
     'source-inputs-error-text',
     'source-inputs-missing-wrap',
     'source-inputs-missing-list',
+    'source-inputs-psp-wrap',
     'source-inputs-psp-url',
     'btn-source-inputs-refresh',
     'desc-kdk',
@@ -1900,129 +1923,186 @@ test('source-inputs precheck, Release Manifest bypass, Import mode bypass, KDK g
     'footer-hint',
     'btn-submit',
   ]);
+  doc.getElementById('source-inputs-error-wrap').open = false;
 
   const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
   await ctrl.init();
 
-  // 1. Default Build mode with 4 missing files and no cached KDK
-  let v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, true);
-  assert.equal(v.kdkRequired, true);
-  assert.equal(v.canSubmit, false);
-  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), false);
-  assert.equal(doc.getElementById('source-inputs-dir').textContent, currentStatus.sourceInputsDir);
-  assert.equal(doc.getElementById('source-inputs-psp-url').textContent, panel.PSP_DOWNLOAD_URL);
-  assert.equal(doc.getElementById('source-inputs-missing-list').children.length, 4);
-  assert.deepEqual(
-    doc.getElementById('source-inputs-missing-list').children.map((li) => li.children[0].textContent),
-    missingFour,
-  );
-  assert.equal(doc.getElementById('footer-hint').textContent, panel.translate('zh-CN', 'footerSourceInputsBlocked'));
-  assert.equal(doc.getElementById('btn-submit').disabled, true);
-  assert.equal(doc.getElementById('err-kdk').classList.contains('is-hidden'), false);
+  const notice = doc.getElementById('source-inputs-notice');
+  const card = doc.getElementById('source-inputs-card');
+  const errWrap = doc.getElementById('source-inputs-error-wrap');
 
-  // 2. Pick valid Release Manifest + signature -> clears source-inputs block, KDK still required
-  ctrl.setPath('releaseManifestPath', 'D:\\Release\\manifest.json');
-  ctrl.setPath('releaseSigPath', 'D:\\Release\\manifest.json.sig');
-  v = panel.validateForm(ctrl.getState());
+  // 1. Default Build mode with on-donor + 4 missing legacy files + no cached KDK:
+  //    source-inputs does NOT block; KDK still gates submit.
+  let v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsMode, 'on-donor');
+  assert.equal(v.showSourceInputsNotice, true);
   assert.equal(v.sourceInputsBlocked, false);
   assert.equal(v.kdkRequired, true);
   assert.equal(v.canSubmit, false);
-  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), true);
+  assert.equal(notice.classList.contains('is-hidden'), false);
+  assert.equal(card.classList.contains('gg-notice-info'), true);
+  assert.equal(card.classList.contains('gg-notice-error'), false);
+  assert.equal(card.classList.contains('gg-notice-warn'), false);
+  assert.equal(card.classList.contains('gg-notice-ok'), false);
+  assert.equal(
+    doc.getElementById('source-inputs-body').textContent,
+    '首次构建会从 Dortania 下载 PatcherSupportPkg 2.0.5，并在 Tahoe 供体生成内核修补材料。请先安装 Xcode Command Line Tools 和 Python 3.14。首次构建需要额外时间。',
+  );
+  assert.equal(doc.getElementById('source-inputs-psp-note').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('source-inputs-legacy-hint').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('source-inputs-dir').textContent, currentStatus.sourceInputsDir);
   assert.equal(
     doc.getElementById('footer-hint').textContent,
     panel.translate('zh-CN', 'footerKDKRequired', { donorBuild: '25G342' }),
   );
+  assert.equal(doc.getElementById('btn-submit').disabled, true);
+  assert.equal(doc.getElementById('err-kdk').classList.contains('is-hidden'), false);
 
-  // 3. Pick local KDK -> Build becomes submittable
+  // 2. Pick local KDK -> default Build becomes submittable even with on-donor & missing legacy files!
   ctrl.setPath('kdkPath', 'D:\\KDK\\Kernel_Debug_Kit_26.7.3_build_25G342.dmg');
   v = panel.validateForm(ctrl.getState());
   assert.equal(v.kdkRequired, false);
   assert.equal(v.canSubmit, true);
-  assert.equal(doc.getElementById('err-kdk').classList.contains('is-hidden'), true);
   assert.equal(doc.getElementById('btn-submit').disabled, false);
   assert.equal(doc.getElementById('footer-hint').textContent, panel.translate('zh-CN', 'footerReadyBuild'));
 
-  // 4. Clear Release Manifest -> returns to default Build mode and blocks on source-inputs again
-  ctrl.setPath('releaseManifestPath', '');
-  v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, true);
-  assert.equal(v.kdkRequired, false);
-  assert.equal(v.canSubmit, false);
-  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), false);
-
-  // 5. Switch to Import mode -> skips both source-inputs and KDK gates completely
-  ctrl.setPath('kdkPath', '');
-  ctrl.setMode('import');
-  v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, false);
-  assert.equal(v.kdkRequired, false);
-  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), true);
-
-  // 6. Switch back to Build mode -> source-inputs notice returns
-  ctrl.setMode('build');
-  v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, true);
-  assert.equal(v.kdkRequired, true);
-  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), false);
-
-  // 7. sourceInputsError with empty sourceInputsDir shows missing-dataDir guidance and exact error
+  // 3. on-donor with cachedPSPReady:true + all 4 legacy filenames unverified (sourceInputsMissing: [])
+  //    Must NOT turn green! Shows PSP cache note + unverified legacy hint.
   currentStatus = sampleStatus({
-    sourceInputsDir: '',
-    sourceInputsMissing: [],
-    sourceInputsError: 'plugin data directory is not configured',
-    cachedKDKPresent: false,
-    cachedKDKPath: '',
-  });
-  await ctrl.refreshStatus();
-  v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, true);
-  assert.equal(doc.getElementById('source-inputs-dir-wrap').classList.contains('is-hidden'), true);
-  assert.equal(doc.getElementById('source-inputs-dir-missing').classList.contains('is-hidden'), false);
-  assert.equal(doc.getElementById('source-inputs-error-wrap').classList.contains('is-hidden'), false);
-  assert.equal(doc.getElementById('source-inputs-error-text').textContent, 'plugin data directory is not configured');
-
-  // 8. Refresh after files + cached KDK are placed -> unblocks cleanly
-  currentStatus = sampleStatus({
+    sourceInputsMode: 'on-donor',
+    cachedPSPReady: true,
     sourceInputsMissing: [],
     sourceInputsError: '',
     cachedKDKPresent: true,
   });
   await ctrl.refreshStatus();
-  assert.equal(statusCalls, 3);
-  v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, false);
-  assert.equal(v.kdkRequired, false);
-  assert.equal(v.canSubmit, true);
-  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), true);
-  assert.equal(doc.getElementById('kdk-cache-hint').classList.contains('is-cached'), true);
+  assert.equal(card.classList.contains('gg-notice-info'), true);
+  assert.equal(card.classList.contains('gg-notice-ok'), false, 'unverified legacy filenames must never render green');
+  assert.equal(doc.getElementById('source-inputs-psp-note').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('source-inputs-legacy-hint').classList.contains('is-hidden'), false);
+  assert.ok(doc.getElementById('source-inputs-legacy-hint').textContent.includes('发现旧目录文件'));
 
-  // 9. Legacy status payload omitting new fields: skips sourceInputsBlocked, still prompts KDK when kdkPath empty
-  const legacyStatus = sampleStatus();
-  delete legacyStatus.sourceInputsDir;
-  delete legacyStatus.sourceInputsMissing;
-  delete legacyStatus.sourceInputsError;
-  delete legacyStatus.cachedKDKPresent;
-  delete legacyStatus.cachedKDKPath;
-  currentStatus = legacyStatus;
+  // 4. manual-r44 -> green success style
+  currentStatus = sampleStatus({
+    sourceInputsMode: 'manual-r44',
+    cachedPSPReady: true,
+    sourceInputsMissing: [],
+    sourceInputsError: '',
+    cachedKDKPresent: true,
+  });
+  await ctrl.refreshStatus();
+  assert.equal(card.classList.contains('gg-notice-ok'), true);
+  assert.equal(card.classList.contains('gg-notice-info'), false);
+  assert.equal(card.classList.contains('gg-notice-error'), false);
+  assert.ok(doc.getElementById('source-inputs-body').textContent.includes('r44'));
+  assert.equal(doc.getElementById('source-inputs-legacy-hint').classList.contains('is-hidden'), true);
+
+  // 5. generated-candidate -> gentle ready style + PSP note
+  currentStatus = sampleStatus({
+    sourceInputsMode: 'generated-candidate',
+    cachedPSPReady: true,
+    sourceInputsMissing: missingFour,
+    sourceInputsError: '',
+    cachedKDKPresent: true,
+  });
+  await ctrl.refreshStatus();
+  assert.equal(card.classList.contains('gg-notice-ok'), true);
+  assert.ok(doc.getElementById('source-inputs-body').textContent.includes('核对所选供体身份'));
+  assert.equal(doc.getElementById('source-inputs-psp-note').classList.contains('is-hidden'), false);
+
+  // 6. unknown + real directory I/O error -> collapsible details, neutral card (not red), still submittable
+  currentStatus = sampleStatus({
+    sourceInputsMode: 'unknown',
+    cachedPSPReady: false,
+    sourceInputsDir: '',
+    sourceInputsMissing: [],
+    sourceInputsError: 'permission denied reading source-inputs',
+    cachedKDKPresent: true,
+  });
   await ctrl.refreshStatus();
   v = panel.validateForm(ctrl.getState());
-  assert.equal(v.sourceInputsBlocked, false);
-  assert.equal(v.kdkRequired, true);
-  assert.equal(v.canSubmit, false);
-  ctrl.setPath('kdkPath', 'D:\\KDK\\local.dmg');
-  v = panel.validateForm(ctrl.getState());
-  assert.equal(v.kdkRequired, false);
-  assert.equal(v.canSubmit, true);
+  assert.equal(v.sourceInputsMode, 'unknown');
+  assert.equal(v.canSubmit, true, 'sourceInputsError must not block default build submit');
+  assert.equal(card.classList.contains('gg-source-notice-neutral'), true);
+  assert.equal(card.classList.contains('gg-notice-error'), false);
+  assert.equal(card.classList.contains('gg-notice-warn'), false);
+  assert.equal(doc.getElementById('source-inputs-dir-wrap').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('source-inputs-dir-missing').classList.contains('is-hidden'), false);
+  assert.equal(errWrap.classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('source-inputs-error-text').textContent, 'permission denied reading source-inputs');
+  errWrap.open = true;
 
-  // 10. Bilingual en-US notice & Quick Start copy verification
+  // 7. Release Manifest hides source-inputs notice and resets open error details
+  ctrl.setPath('releaseManifestPath', 'D:\\Release\\manifest.json');
+  ctrl.setPath('releaseSigPath', 'D:\\Release\\manifest.json.sig');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.showSourceInputsNotice, false);
+  assert.equal(v.canSubmit, true);
+  assert.equal(notice.classList.contains('is-hidden'), true);
+  assert.equal(errWrap.open, false);
+
+  // Clear Release Manifest -> notice returns cleanly
+  ctrl.setPath('releaseManifestPath', '');
+  assert.equal(notice.classList.contains('is-hidden'), false);
+
+  // 8. Import mode hides notice cleanly with no stale red classes
+  ctrl.setMode('import');
+  assert.equal(notice.classList.contains('is-hidden'), true);
+  assert.equal(card.classList.contains('gg-notice-error'), false);
+  ctrl.setMode('build');
+
+  // 9. Legacy alpha.3 status payload omitting sourceInputsMode & cachedPSPReady -> neutral fallback
+  const legacyStatus = sampleStatus({
+    sourceInputsMissing: missingFour,
+    sourceInputsError: '',
+    cachedKDKPresent: true,
+  });
+  delete legacyStatus.sourceInputsMode;
+  delete legacyStatus.cachedPSPReady;
+  currentStatus = legacyStatus;
+  await ctrl.refreshStatus();
+  assert.equal(statusCalls, 6);
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsMode, 'legacy');
+  assert.equal(v.canSubmit, true);
+  assert.equal(card.classList.contains('gg-source-notice-neutral'), true);
+  assert.equal(card.classList.contains('gg-notice-ok'), false);
+  assert.equal(card.classList.contains('gg-notice-error'), false);
+  assert.equal(
+    doc.getElementById('source-inputs-body').textContent,
+    '当前后端未报告生成能力，旧版可能仍需要手工文件。',
+  );
+  assert.equal(doc.getElementById('source-inputs-missing-wrap').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('source-inputs-missing-list').children.length, 4);
+  assert.equal(doc.getElementById('source-inputs-psp-url').textContent, panel.PSP_DOWNLOAD_URL);
+  assert.equal(errWrap.classList.contains('is-hidden'), true);
+
+  // 10. Switch locale to en-US -> verify exact en-US copy for legacy and on-donor, zero stale error box
   host.dispatchFromHost({
     type: 'reims:event',
     event: 'locale.changed',
     data: { locale: 'en-US', dir: 'ltr' },
   });
-  assert.ok(panel.translate('en-US', 'sourceInputsBody').includes('lythka/hao-assets'));
-  assert.ok(panel.translate('zh-CN', 'sourceInputsBody').includes('lythka/hao-assets'));
+  assert.equal(
+    doc.getElementById('source-inputs-body').textContent,
+    'The current backend does not report on-donor generation support; older builds may still require manual source-inputs.',
+  );
+
+  currentStatus = sampleStatus({
+    sourceInputsMode: 'on-donor',
+    cachedPSPReady: false,
+    sourceInputsMissing: missingFour,
+    sourceInputsError: '',
+    cachedKDKPresent: true,
+  });
+  await ctrl.refreshStatus();
+  assert.equal(card.classList.contains('gg-notice-info'), true);
+  assert.equal(card.classList.contains('gg-notice-error'), false);
+  assert.equal(
+    doc.getElementById('source-inputs-body').textContent,
+    'The first build downloads PatcherSupportPkg 2.0.5 from Dortania and builds the kernel repairs on your Tahoe donor. Install Xcode Command Line Tools and Python 3.14 on the donor first. The first build takes longer.',
+  );
   assert.ok(panel.translate('en-US', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
   assert.ok(panel.translate('zh-CN', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
 
@@ -2263,6 +2343,164 @@ test('unaccepted optimistic op skips visibility polling, canceling locks & disab
   await stalePoll;
   assert.equal(ctrl.getState().operation.operationId, 'op-guard-2');
   assert.equal(ctrl.getState().operation.status, 'running');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('5-step progress stepper transitions across download/prepare/assemble/upload/complete and on-donor allows submit even with sourceInputsError', async () => {
+  assert.equal(panel.resolveSourceInputsMode({ sourceInputsMode: 'manual-r44' }), 'manual-r44');
+  assert.equal(panel.resolveSourceInputsMode({ sourceInputsMode: 'generated-candidate' }), 'generated-candidate');
+  assert.equal(panel.resolveSourceInputsMode({ sourceInputsMode: 'on-donor' }), 'on-donor');
+  assert.equal(panel.resolveSourceInputsMode({ sourceInputsMode: 'unknown' }), 'unknown');
+  assert.equal(panel.resolveSourceInputsMode({ sourceInputsMode: 'future-mode' }), 'unknown');
+  assert.equal(panel.resolveSourceInputsMode({}), 'legacy');
+  assert.equal(panel.resolveSourceInputsMode(null), 'legacy');
+
+  const steps = [
+    { step: 'download', progress: 12, message: 'Downloading PatcherSupportPkg 2.0.5' },
+    { step: 'prepare', progress: 38, message: 'Linking bootstrap BootKC on donor' },
+    { step: 'assemble', progress: 65, message: 'Binding final BootKernelExtensions.kc' },
+    { step: 'upload', progress: 88, message: 'Uploading verified EFI & repair cache' },
+  ];
+  let pollIdx = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          sourceInputsMode: 'on-donor',
+          cachedPSPReady: false,
+          sourceInputsMissing: [
+            'kernel_repair_efi.tar',
+            'kernel_repair_binding.tar',
+            'intel_commpage_abi.hpp',
+            'Universal-Binaries.dmg',
+          ],
+          sourceInputsError: 'transient stat error on cache/source-inputs',
+          cachedKDKPresent: true,
+        });
+      }
+      if (command === 'build') {
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: steps[0].step,
+            progress: steps[0].progress,
+            message: steps[0].message,
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        pollIdx += 1;
+        if (pollIdx < steps.length) {
+          const cur = steps[pollIdx];
+          return {
+            operation: {
+              operationId: args.operationId,
+              mode: 'build',
+              vmName: 'macos-goldengate',
+              status: 'running',
+              step: cur.step,
+              progress: cur.progress,
+              message: cur.message,
+              cancelable: pollIdx < 3,
+            },
+          };
+        }
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            message: 'VM registered',
+            cancelable: false,
+            result: {
+              name: 'macos-goldengate',
+              dir: 'D:\\VMs\\macos-goldengate',
+              startError: '',
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'source-inputs-notice',
+    'source-inputs-card',
+    'source-inputs-error-wrap',
+    'source-inputs-error-text',
+    'panel-progress',
+    'op-title',
+    'op-message',
+    'op-percent',
+    'op-progress-fill',
+    'op-stepper',
+    'panel-result',
+    'result-title',
+    'btn-submit',
+  ]);
+  const stepper = doc.getElementById('op-stepper');
+  const stepNodes = panel.STEP_ORDER.map((stepName) => {
+    const li = doc.createElement('li');
+    li.className = 'gg-step';
+    li.setAttribute('data-step', stepName);
+    stepper.appendChild(li);
+    return li;
+  });
+  stepper.querySelectorAll = (sel) => (sel === '.gg-step' ? stepNodes : []);
+
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    pollIntervalMs: 0,
+    generateOperationId: () => 'op-5step-1',
+  });
+  await ctrl.init();
+
+  // Even with on-donor + missing 4 files + sourceInputsError, build is submittable and card stays info (not red)
+  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, true);
+  assert.equal(doc.getElementById('source-inputs-card').classList.contains('gg-notice-info'), true);
+  assert.equal(doc.getElementById('source-inputs-card').classList.contains('gg-notice-error'), false);
+  assert.equal(doc.getElementById('source-inputs-error-wrap').classList.contains('is-hidden'), false);
+
+  await ctrl.submit();
+  assert.equal(stepNodes[0].classList.contains('is-active'), true);
+  assert.equal(doc.getElementById('op-percent').textContent, '12%');
+
+  await ctrl.pollOperationStatus();
+  assert.equal(stepNodes[0].classList.contains('is-done'), true);
+  assert.equal(stepNodes[1].classList.contains('is-active'), true);
+  assert.equal(doc.getElementById('op-percent').textContent, '38%');
+
+  await ctrl.pollOperationStatus();
+  assert.equal(stepNodes[1].classList.contains('is-done'), true);
+  assert.equal(stepNodes[2].classList.contains('is-active'), true);
+  assert.equal(doc.getElementById('op-percent').textContent, '65%');
+
+  await ctrl.pollOperationStatus();
+  assert.equal(stepNodes[2].classList.contains('is-done'), true);
+  assert.equal(stepNodes[3].classList.contains('is-active'), true);
+  assert.equal(doc.getElementById('op-percent').textContent, '88%');
+
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.status, 'done');
+  assert.equal(ctrl.getState().operation.step, 'complete');
+  assert.equal(ctrl.getState().operation.progress, 100);
+  assert.equal(doc.getElementById('panel-result').classList.contains('is-hidden'), false);
 
   ctrl.destroy();
   host.bridge.destroy();

@@ -7,13 +7,13 @@ English | [简体中文](README.zh-CN.md)
 > - This plugin targets an experimental x86-64 hybrid macOS 27.2.1 Golden Gate (`26B131`) environment assembled with a Tahoe (`25G342`) donor. The guest OS itself has known experimental quirks (for example, missing SF Symbols glyphs in System Settings sidebar icons and general instability in some apps).
 > - Building requires strict pinned versions, `≥ 120 GiB` free disk space on target/work drives, and compatible `reims-vgpu` runtimes; upstream macOS or runtime changes may break compatibility without notice.
 
-`reims.goldengate` (`0.1.0-alpha.3`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building, importing, and safely launching x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a dual-entry native Windows executable (`bin/reims-goldengate.exe`, acting as both the Reims-Go JSON-RPC sidecar and a direct foreground CLI) and a sandboxed sidebar view (`panel/index.html`), supports automatic OpenCore backup self-healing, GPT EFI System Partition wrapping, and automatic Reims GPU kext syncing on launch, and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
+`reims.goldengate` (`0.1.0-alpha.4`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building, importing, and safely launching x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a dual-entry native Windows executable (`bin/reims-goldengate.exe`, acting as both the Reims-Go JSON-RPC sidecar and a direct foreground CLI) and a sandboxed sidebar view (`panel/index.html`), supports automatic OpenCore backup self-healing, GPT EFI System Partition wrapping, and automatic Reims GPU kext syncing on launch, and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
 
 ## Scope and Experimental Boundaries
 
-- **Pinned builds and space requirements**: This `alpha` plugin targets macOS `27.2.1` (build `26B131`) assembled via a macOS 26 Tahoe donor environment (`25G342`). Building requires a target virtual disk of at least `80 GiB` (`minDiskSizeGiB: 80`) and at least `120 GiB` of free space (`minFreeSpaceGiB: 120`) in the target directory and any custom working directory.
-- **Standalone `pluginApi ^1.2.0` design (zero host PR dependency)**: Compatible out of the box with stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`). Runtime capability checks, input prechecks, native Windows file/directory dialogs (`pick-path`), `BuildManifest` inspection, Golden Gate manifests (`hao-patcher`, `hao-runtime`, `OpenCore`, `Lilu`, `CryptexFixup`, `VirtualSMC`, `blacktop/ipsw`, `HfsPlus` EFI, Tahoe `InstallAssistant`, Restore IPSW and KDK handling, and signed/unsigned release manifest asset bridging), isolated donor VM session management, the loopback HTTP asset bridge, guest SSH assembly, OpenCore image generation, `.reims-go-custom-opencore.json` + `.reims-go-custom-opencore.backup.qcow2` registration, persistent operation records, OpenCore backup self-healing (`repair-opencore`), and safe locked-VM startup (`launch-vm`) all live in this repository.
-- **No bundled proprietary assets**: The plugin archive contains no Apple images, KDKs, or proprietary keys. Restore IPSW can be supplied locally or downloaded into `<pluginDataDir>/cache/`; the Tahoe `25G342` donor KDK (`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`) is never downloaded automatically and must be supplied locally or pre-staged at `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`.
+- **Pinned builds and space requirements**: This `alpha` plugin targets macOS `27.2.1` (build `26B131`) assembled via a macOS 26 Tahoe donor environment (`25G342`). Building requires a target virtual disk of at least `80 GiB` (`minDiskSizeGiB: 80`) and at least `120 GiB` of free space (`minFreeSpaceGiB: 120`) in the target directory, any custom working directory, and the donor workspace (including cache and temporary APFS scratch headroom).
+- **Standalone `pluginApi ^1.2.0` design (zero host PR dependency)**: Compatible out of the box with stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`). Runtime capability checks, input prechecks, native Windows file/directory dialogs (`pick-path`), `BuildManifest` inspection, Golden Gate manifests (`hao-patcher`, `hao-runtime`, `OpenCore`, `Lilu`, `CryptexFixup`, `VirtualSMC`, `blacktop/ipsw`, `HfsPlus` EFI, Tahoe `InstallAssistant`, Dortania `PatcherSupportPkg 2.0.5`, Restore IPSW and KDK handling, on-donor `26B131` kernel repair generation and fingerprint-keyed cache reuse, and signed/unsigned release manifest asset bridging), isolated donor VM session management, the loopback HTTP asset bridge, guest SSH assembly, OpenCore image generation, `.reims-go-custom-opencore.json` + `.reims-go-custom-opencore.backup.qcow2` registration, persistent operation records, OpenCore backup self-healing (`repair-opencore`), and safe locked-VM startup (`launch-vm`) all live in this repository.
+- **No bundled proprietary assets and local-only licensing boundaries**: The plugin archive contains no Apple images, KDKs, Apple kexts, `BootKernelExtensions.kc`, Rosetta/dyld caches, or proprietary keys; all Apple inputs and locally generated kernel repair caches remain exclusively on the user's machine and never enter distributed plugin packages. Restore IPSW can be supplied locally or downloaded into `<pluginDataDir>/cache/`; `PatcherSupportPkg 2.0.5` (`Universal-Binaries.dmg`) is downloaded directly from Dortania's official release into `<pluginDataDir>/cache/Universal-Binaries.dmg` under Dortania's package license; `IntelCommpage` (adapted from Apple XNU) is compiled locally on the donor while preserving its APSL notice (`APPLE_LICENSE`) in local cache provenance; and the Tahoe `25G342` donor KDK (`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`) is never downloaded automatically and must be supplied locally or pre-staged at `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`.
 - **Execution model**: The manifest declares only `permissions: ["ui:slot"]` and communicates over standard `bridgeApi ^1.0.0` (`hello`, `events.subscribe`, `command.invoke`). Because `reims.goldengate` ships a native L3 executable (`bin/reims-goldengate.exe`), enabling it requires L3 native execution approval in Reims-Go, and the executable runs under the current Windows user account's OS permissions.
 
 ## Prerequisites
@@ -29,17 +29,29 @@ English | [简体中文](README.zh-CN.md)
 
 Importing an existing Golden Gate disk does not require a donor VM. To assemble a new image from a donor VM, prepare an x86-64 macOS 26 Tahoe VM (build `25G342`) that meets all of the following conditions:
 
-1. **Powered off**: State is `stopped`, with no suspended state and no locked custom OpenCore image.
-2. **Clean boot media and network**: Installer media is ejected and the VM network adapter is enabled.
-3. **Unattended SSH and `sudo`**: Remote Login (SSH) is enabled in macOS, and the SSH user is configured for passwordless `sudo` so non-interactive `BatchMode` scripts can run over the host-assigned loopback port. You can optionally set a default per-VM `ssh_user` in the plugin settings or pass `sshUser` per build.
+1. **Apple Xcode Command Line Tools and Python 3.14**: Install matching **Apple Xcode Command Line Tools** (`xcode-select --install`, providing `clang`, `clang++`, `ld`, `llvm-objdump`, the `macosx` SDK, `codesign`, and `git`) and **Python 3.14** (`python3.14`). Both `python3.14` and the CLT tools **must be on the non-interactive SSH `PATH`** (finding `python3.14` only in an interactive desktop Terminal login profile is not sufficient if non-interactive `BatchMode` SSH cannot resolve it).
+2. **Unattended SSH and passwordless `sudo`**: Enable **Remote Login (SSH)** in macOS and configure passwordless `sudo` (`sudo -n true`) for the SSH account so non-interactive `BatchMode` scripts can run over the host-assigned loopback port. You can set a default per-VM `ssh_user` in the plugin settings or pass `sshUser` per build. Before shutting down the donor, run the following toolchain precheck over that **exact non-interactive passwordless SSH account**:
+   ```sh
+   xcode-select -p && xcrun --find clang && xcrun --find clang++ && xcrun --find ld && xcrun --find llvm-objdump && xcrun --sdk macosx --show-sdk-path && command -v codesign && git --version && python3.14 --version
+   ```
+   Also confirm `sudo -n true` succeeds without a password prompt over the same non-interactive SSH session (for example, `ssh -o BatchMode=yes <ssh_user>@<donor_host> 'sudo -n true && ...'`).
+3. **Clean boot media and network**: Installer media is ejected and the VM network adapter is enabled.
+4. **Powered off cleanly**: Shut down the donor VM normally so its state is `stopped`, with no suspended state and no locked custom OpenCore image.
 
-### Inputs by Mode (`source-inputs` vs Release Manifest vs Import)
+**Recommended Build Preparation Order**:
+1. Boot the Tahoe `25G342` donor VM and install **Xcode Command Line Tools** (`xcode-select --install`) and **Python 3.14** (with Remote Login and passwordless `sudo` enabled).
+2. Run the non-interactive SSH precheck command above (plus `sudo -n true`) using the **actual passwordless SSH account** configured for the build.
+3. Shut down the donor VM cleanly (`stopped`).
+4. Select the stopped donor VM, Tahoe `25G342` KDK, and `26B131` Restore IPSW (local file or **Download IPSW**).
+5. Start the build and keep the **Golden Gate (macOS 27)** panel open until completion, or run `reims-goldengate.exe` in the foreground CLI. The first on-donor build takes longer while downloading `PatcherSupportPkg 2.0.5` and building the kernel repairs on the donor; subsequent builds on the same donor reuse the cached artifacts automatically.
 
-| Mode | `<pluginDataDir>/cache/source-inputs/` | Tahoe `25G342` KDK | Donor VM (`25G342`) & `26B131` IPSW | Additional Mode-Specific Inputs |
+### Inputs by Mode (Default Build vs Release Manifest vs Import)
+
+| Mode | Kernel Repairs & `PatcherSupportPkg 2.0.5` | Tahoe `25G342` KDK | Donor VM (`25G342`) & `26B131` IPSW | Additional Mode-Specific Inputs |
 | :--- | :--- | :--- | :--- | :--- |
-| **Build from Donor (Default `source-inputs` mode, no manifest)** | **Required** (all 4 regular files below; `sourceInputsMissing` and `sourceInputsError` must be empty) | **Required** (explicit `kdkPath` or `cachedKDKPresent == true`) | **Required** (stopped donor VM + local/cached IPSW or `downloadIPSW=true`) | None (other pinned public archives download into `<pluginDataDir>/cache/` automatically) |
-| **Build from Donor (Release Manifest mode)** | **Not required** (skipped) | **Required** (explicit `kdkPath` or `cachedKDKPresent == true`) | **Required** (stopped donor VM + local/cached IPSW or `downloadIPSW=true`) | `generic-26B131` manifest (`releaseManifestPath`) + SSH signature (`releaseSigPath`) or explicit `allowUnsignedRelease=true`, plus referenced local files beside the manifest |
-| **Import Existing Disk** | **Not required** (skipped) | **Not required** (skipped) | **Not required** (`ipswPath` is optional for build verification) | Existing Golden Gate disk (`diskPath`) + either `openCorePath` (with companion `ovmfDir` / `OVMF_CODE.fd` & `OVMF_VARS.fd`) or `efiDir` |
+| **Build from Donor (Default mode, no manifest)** | **Automatic — no manual `cache/source-inputs/` required.** Downloads `PatcherSupportPkg 2.0.5` (`Universal-Binaries.dmg`) from Dortania into `<pluginDataDir>/cache/Universal-Binaries.dmg` (reusing verified legacy `cache/source-inputs/Universal-Binaries.dmg` first), builds the 3 kernel repair artifacts on the Tahoe `25G342` donor from public `hao-patcher` sources, and atomically caches them at `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/` (reuse priority: verified manual `r44` > matching local generated cache > on-donor generation) | **Required** (explicit `kdkPath` or `cachedKDKPresent == true`) | **Required** (stopped `25G342` donor VM with CLT + Python 3.14 + passwordless SSH/`sudo`, plus local/cached IPSW or `downloadIPSW=true`) | None (pinned public archives and Tahoe `InstallAssistant.pkg` download into `<pluginDataDir>/cache/` automatically; cold-build download volume exceeds the IPSW alone) |
+| **Build from Donor (Release Manifest mode)** | **Follows manifest contract** (`cache/source-inputs/` and `generated-source-inputs/` are skipped; if `downloads` declares `row == "psp_2.0.5"`, that local file must be placed beside the manifest) | **Required** (explicit `kdkPath` or `cachedKDKPresent == true`) | **Required** (stopped donor VM + local/cached IPSW or `downloadIPSW=true`) | `generic-26B131` manifest (`releaseManifestPath`) + SSH signature (`releaseSigPath`) or explicit `allowUnsignedRelease=true`, plus referenced local regular files beside the manifest |
+| **Import Existing Disk** | **Not required** (no `source-inputs`, generated cache, or PSP needed) | **Not required** (skipped) | **Not required** (`ipswPath` is optional for build verification) | Existing Golden Gate disk (`diskPath`) + either `openCorePath` (with companion `ovmfDir` / `OVMF_CODE.fd` & `OVMF_VARS.fd`) or `efiDir` |
 
 #### 1. Tahoe Donor KDK (Build Modes Only, Local Only)
 
@@ -49,41 +61,51 @@ Importing an existing Golden Gate disk does not require a donor VM. To assemble 
 
 #### 2. Target Restore IPSW (Build Modes; Optional on Import)
 
-- Supply `UniversalMac_27.2.1_26B131_Restore.ipsw` via `ipswPath=...`, pre-stage it at `<pluginDataDir>/cache/UniversalMac_27.2.1_26B131_Restore.ipsw`, or enable **Download IPSW** (`downloadIPSW=true` in Build mode).
+- Supply `UniversalMac_27.2.1_26B131_Restore.ipsw` (SHA-256 `233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f`) via `ipswPath=...`, pre-stage it at `<pluginDataDir>/cache/UniversalMac_27.2.1_26B131_Restore.ipsw`, or enable **Download IPSW** (`downloadIPSW=true` in Build mode).
 
-#### 3. Default Build Mode (`<pluginDataDir>/cache/source-inputs/`)
+#### 3. Default Build Mode (Automatic PSP Download, On-Donor Generation & Cache Reuse)
 
-When `releaseManifestPath` is omitted, pre-stage all **4** required regular files in `<pluginDataDir>/cache/source-inputs/` (checked in this exact order):
+When `releaseManifestPath` is omitted, **you no longer need to manually assemble `<pluginDataDir>/cache/source-inputs/`**—an empty plugin cache directory works out of the box:
 
-1. `kernel_repair_efi.tar`
-2. `kernel_repair_binding.tar`
-3. `intel_commpage_abi.hpp`
-4. `Universal-Binaries.dmg` — official Dortania `PatcherSupportPkg` 2.0.5 release asset:
-   - Download URL: `https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg`
-   - SHA-256: `1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3`
+- **Automatic Dortania `PatcherSupportPkg 2.0.5` (`Universal-Binaries.dmg`) acquisition**:
+  - Official URL: `https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg`
+  - Required SHA-256: `1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3` (`853,972,480` bytes)
+  - Canonical cache path: `<pluginDataDir>/cache/Universal-Binaries.dmg`
+  - Resolution order: checks legacy `<pluginDataDir>/cache/source-inputs/Universal-Binaries.dmg` first (if size and SHA-256 match, atomically copies it to `<pluginDataDir>/cache/Universal-Binaries.dmg` while leaving `cache/source-inputs/` untouched) -> otherwise verifies `<pluginDataDir>/cache/Universal-Binaries.dmg` -> if missing or invalid, downloads directly from Dortania with `.part` resume support and strict size/SHA-256 verification.
+- **On-donor `26B131` kernel repair generation & atomic `<fingerprint>` caching**:
+  - On a cold build, the plugin links an offline bootstrap `BootKernelExtensions.kc` on the Tahoe `25G342` donor from verified Apple inputs (`26B131` IPSW, `25G342` KDK, and the donor system volume's `System/Library/Extensions`) and compiles and cross-verifies the three kernel repair artifacts (`kernel_repair_efi.tar`, `kernel_repair_binding.tar`, `intel_commpage_abi.hpp`) directly from pinned public `hao-patcher` sources (`dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc`).
+  - Once verified (and after the target VM's final `BootKernelExtensions.kc` binding and signed EFI checks succeed), the host atomically commits the complete set (`provenance.json`, `kernel_repair_efi.tar`, `kernel_repair_binding.tar`, `intel_commpage_abi.hpp`) to `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/`, where `<fingerprint>` is a deterministic 64-character lowercase SHA-256 over the pinned host + donor system/toolchain identity.
+- **Whole-set reuse priority (files are never mixed across sets)**:
+  1. **Verified manual original `r44` set** in `<pluginDataDir>/cache/source-inputs/` (`kernel_repair_efi.tar`, `kernel_repair_binding.tar`, `intel_commpage_abi.hpp`, `Universal-Binaries.dmg`; read-only—if incomplete or invalid, the reason is recorded and resolution falls through to the next candidate).
+  2. **Matching local generated cache set** in `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/` (skips bootstrap KC linking and repair compilation on repeat builds with the same donor; final target disk assembly, target KC binding, kext signing, and EFI verification still run on every build).
+  3. **Fresh on-donor generation** on the Tahoe `25G342` donor.
 
-> [!IMPORTANT]
-> **Known Upstream `404` on `lythka/hao-assets`**: The known upstream `lythka/hao-assets` release attachments currently return HTTP `404`. Until upstream restores public distribution of those three files (`kernel_repair_efi.tar`, `kernel_repair_binding.tar`, `intel_commpage_abi.hpp`) or a future on-donor generation flow lands, **default Build mode** requires matching local copies of those 3 files alongside `Universal-Binaries.dmg`. If you do not have `cache/source-inputs/`, use **Release Manifest mode** (with a complete manifest and its local attachments) or **Import Existing Disk** mode instead—neither requires `<pluginDataDir>/cache/source-inputs/`.
+> [!NOTE]
+> **Why `lythka/hao-assets` Is Never Accessed & Licensing Boundaries**
+> - **Zero `lythka/hao-assets` dependency**: Upstream `lythka/hao-assets` release attachments currently return HTTP `404`. Default Build mode bypasses `lythka/hao-assets` completely by building and cross-verifying the three kernel repair artifacts directly on your Tahoe `25G342` donor from public `hao-patcher` source code and local Apple inputs.
+> - **Licensing and local-only cache rules**: The plugin remains Apache-2.0 (`hao-patcher` / `hao-runtime` original scripts under MIT, alongside notices for OpenCore, Lilu, CryptexFixup, VirtualSMC, and MacKernelSDK). `IntelCommpage` is adapted from Apple XNU and retains its APSL notice (`APPLE_LICENSE` / `tools/kernel-fixes/NOTICE.md`) in local cache provenance; `PatcherSupportPkg 2.0.5` is downloaded directly from Dortania's official release into your local `<pluginDataDir>/cache/` under Dortania's own package license. Apple inputs (IPSW, KDK, Apple kexts, `BootKernelExtensions.kc`, Rosetta/dyld caches) and locally generated repair caches stay strictly on the user's machine and are never bundled into distributed plugin archives.
 
-#### 4. Release Manifest Mode (No `cache/source-inputs/` Required)
+#### 4. Release Manifest Mode (Custom / Offline Release Bridging)
 
 - Pass a `generic-26B131` release manifest (`releaseManifestPath=...`) matching the pinned `hao-patcher` commit (`dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc`).
 - **Signature verification**: SSH signature verification (`releaseSigPath=...`) is required by default; unsigned manifests are rejected unless `allowUnsignedRelease=true` is explicitly specified.
 - **Local release asset bridging**: Regular files declared by `downloads[].name`, `assets[].file`, and `bundle.file` that are placed directly in the **same directory beside the manifest** are bridged automatically to the donor guest (`--assets-from`) with size/SHA-256 verification.
   - Asset names must be plain single-segment regular filenames in the manifest directory (no subdirectories, path separators, `.` / `..`, drive/UNC prefixes, Windows reserved device names, symlinks/reparse points, or case-only filename collisions).
-  - If the manifest declares a `downloads` entry with `row == "psp_2.0.5"`, that local file (such as `Universal-Binaries.dmg`) must still be placed beside the manifest.
+  - If the manifest declares a `downloads` entry with `row == "psp_2.0.5"`, that local file (such as `Universal-Binaries.dmg`) must still be placed beside the manifest matching the entry's `name`, `size`, and `sha256` contract (`0.1.0-alpha.4` does not implicitly substitute or auto-download PSP for custom release manifests; if omitted from `downloads`, no extra PSP file is required).
 
 #### 5. Read-Only Precheck Fields in `status`
 
-`status` performs non-destructive `os.Stat` prechecks (never creating directories, reading file contents, or starting downloads) and exposes five top-level fields:
+`status` performs fast, non-destructive prechecks (never creating `source-inputs` or `generated-source-inputs` directories, starting a donor VM, unpacking archives, starting network downloads, or repeatedly re-hashing the 854 MB PSP DMG; actual opened files are always verified at build time). The original **5** fields are preserved unchanged in types, check order, and empty-value semantics for backward compatibility with existing callers, and **2** read-only fields (`sourceInputsMode`, `cachedPSPReady`) are added in `0.1.0-alpha.4`:
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `sourceInputsDir` | `string` | Resolved `<pluginDataDir>/cache/source-inputs` path (empty when `pluginDataDir` is unavailable). |
-| `sourceInputsMissing` | `string[]` | Missing (or non-regular) filenames in fixed order (`kernel_repair_efi.tar`, `kernel_repair_binding.tar`, `intel_commpage_abi.hpp`, `Universal-Binaries.dmg`); `[]` when all 4 regular files exist. |
-| `sourceInputsError` | `string` | Filesystem/permission diagnostic or missing-`pluginDataDir` message for `source-inputs` inspection (`""` when clean; KDK checks never pollute `sourceInputsError`). |
-| `cachedKDKPresent` | `bool` | `true` strictly when `cachedKDKPath` exists as a regular file. |
+| `sourceInputsDir` | `string` | Resolved `<pluginDataDir>/cache/source-inputs` path (empty when `pluginDataDir` is unavailable). Preserved for compatibility; describes only the legacy manual directory. |
+| `sourceInputsMissing` | `string[]` | Missing (or non-regular) filenames in legacy `<pluginDataDir>/cache/source-inputs` in fixed order (`kernel_repair_efi.tar`, `kernel_repair_binding.tar`, `intel_commpage_abi.hpp`, `Universal-Binaries.dmg`); `[]` when all 4 regular files exist there (does not represent overall build readiness or canonical PSP cache). |
+| `sourceInputsError` | `string` | Filesystem/permission diagnostic or missing-`pluginDataDir` message for legacy `source-inputs` inspection (`""` when clean; KDK checks never pollute `sourceInputsError`). |
+| `cachedKDKPresent` | `bool` | `true` strictly when `cachedKDKPath` exists as a regular file (SHA-256 is verified at build time). |
 | `cachedKDKPath` | `string` | Expected `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg` path (empty when `pluginDataDir` is unavailable). |
+| `sourceInputsMode` | `string` | `"manual-r44"` (verified complete manual `r44` set in `cache/source-inputs/`), `"generated-candidate"` (at least one complete local generated set exists under `cache/generated-source-inputs/`; exact donor fingerprint match is confirmed at build time), `"on-donor"` (no verified reusable set locally; build generates repair inputs on the Tahoe donor or verifies unconfirmed legacy files at build time), or `"unknown"` (`pluginDataDir` unavailable or inspection incomplete). |
+| `cachedPSPReady` | `bool` | `true` when `Universal-Binaries.dmg` (`PatcherSupportPkg 2.0.5`) at canonical `<pluginDataDir>/cache/Universal-Binaries.dmg` or legacy `<pluginDataDir>/cache/source-inputs/Universal-Binaries.dmg` has valid local size/SHA-256 verification evidence (`false` when unconfirmed or absent; does not modify `sourceInputsMissing`). |
 
 ## Usage
 
@@ -100,10 +122,10 @@ Install the plugin and approve community L3 execution in the Reims-Go **Plugins*
 
 ### Desktop Sidebar Panel
 
-Enabling the plugin adds **Golden Gate (macOS 27)** to the Reims-Go sidebar. On open, `status` queries host runtime compatibility, input prechecks (`sourceInputs*`, `cachedKDK*`), prebuilt GPU kext readiness, hardware limits, stopped donor VMs (`donors`), registered locked Golden Gate VMs (`lockedVMs`), and any `activeOperation` owned by the current GUI sidecar.
+Enabling the plugin adds **Golden Gate (macOS 27)** to the Reims-Go sidebar. On open, `status` queries host runtime compatibility, input prechecks (`sourceInputs*`, `cachedKDK*`, `cachedPSPReady`), prebuilt GPU kext readiness, hardware limits, stopped donor VMs (`donors`), registered locked Golden Gate VMs (`lockedVMs`), and any `activeOperation` owned by the current GUI sidecar.
 
 - **Build from Donor**:
-  - In default mode (no release manifest selected), if `sourceInputsMissing` or `sourceInputsError` is non-empty, the form displays an inline precheck notice listing the exact missing files, the resolved `sourceInputsDir` path, the official Dortania `PatcherSupportPkg` 2.0.5 URL, and a **Refresh** action. Selecting a release manifest or switching to **Import Existing Disk** clears the `source-inputs` gate immediately.
+  - In default mode (no release manifest selected), an empty `cache/source-inputs/` directory **no longer blocks submission**. The inline notice reflects `sourceInputsMode` and `cachedPSPReady`: green when a verified manual `r44` set is ready (`manual-r44`), ready-to-verify when a local generated cache candidate exists (`generated-candidate`), or informational on a first/cold build (`on-donor` / `unknown`, explaining that the first build downloads `PatcherSupportPkg 2.0.5` from Dortania and builds the kernel repairs on your Tahoe donor, reminding you to install Xcode Command Line Tools and Python 3.14 on the donor first, and offering **Refresh** plus expandable legacy directory diagnostics). Selecting a release manifest or switching to **Import Existing Disk** hides the default notice while enforcing each mode's own inputs.
   - Select a stopped Tahoe donor VM and optional SSH username override; choose **Download IPSW** or pick (`pick-path`) and inspect (`inspect-ipsw`) a local `27.2.1` (`26B131`) Restore IPSW; pick a local Tahoe `25G342` KDK DMG (or rely on `cachedKDKPath` when `cachedKDKPresent` is `true`); and optionally pick a signed (or explicitly unsigned) release manifest.
   - Configure the VM name (`1–64` characters, default `macos-goldengate`, distinct from the donor VM), optional `targetDir` and `workDir`, target disk size (`>= 80 GiB`), CPU count, memory, resolution, GPU (`auto` or physical GPU), Reims GPU kext injection, and optional immediate startup (`start`).
   - `build` returns an `operationId` immediately (`< 100ms`); the panel polls `operation-status` across `download -> prepare -> assemble -> upload -> complete` and supports cooperative cancellation (**Cancel**).
@@ -130,7 +152,7 @@ Replace the example Reims-Go data root (`$root`), donor VM name (`Tahoe`), SSH u
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.3\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.4\bin\reims-goldengate.exe'
 & $gg --data-dir $dir status
 & $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=rei downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
 & $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files\EFI'
@@ -162,7 +184,7 @@ $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.3\bin\reims-gol
 
 On public `Reims-Go` (`95236d6`), `reims-go plugin run` enforces a **30-second command timeout** and shuts down its one-shot sidecar on exit. Use it for fast synchronous commands, cross-process `operation-status` lookups by explicit `operationId`, or short local `import ... wait=true` runs that finish well within 30 seconds:
 
-Check host runtime readiness, input prechecks (`sourceInputs*`, `cachedKDK*`), stopped donor VMs, and registered locked VMs:
+Check host runtime readiness, input prechecks (`sourceInputs*`, `cachedKDK*`, `cachedPSPReady`), stopped donor VMs, and registered locked VMs:
 
 ```powershell
 reims-go plugin run reims.goldengate status
@@ -225,7 +247,7 @@ reims-go plugin run reims.goldengate repair-opencore `
   - Querying an explicit unknown `operationId` returns RPC error `-32004` with `GG_OPERATION_NOT_FOUND: operation "<id>" not found` (invalid ID syntax returns `-32602`; corrupted or unsupported-schema records return a storage error rather than `not-found`).
 - **`interrupted` state on teardown or crash**:
   - If the host closes the sidecar, `stdin` reaches EOF, or a one-shot `reims-go plugin run` exits while an uncommitted task is active, the sidecar cleans up and records `status: "interrupted"` (`error: "sidecar shutdown"`).
-  - If an owning process crashes or is force-killed before writing a terminal snapshot, the next explicit `operation-status operationId=<id>` query or the next `build`/`import` startup (once `.writer.lock` is free) atomically transitions stale `running`/`canceling` snapshots to `status: "interrupted"`, preserving `pid`, `startedAt`, and the last step/progress and advising you to inspect the VM list and target directory before retrying.
+  - If an owning process crashes or is force-killed before writing a terminal snapshot, the next explicit `operation-status operationId=<id>` query or the next `build`/`import` startup (once `.writer.lock` is free) atomically transitions stale `running`/`canceling` snapshots to `status: "interrupted"`, preserving `pid`, `startedAt`, and the last step/progress and advising you to inspect the VM list and target directory before retrying. Uncommitted `.incoming-*` staging directories under `<pluginDataDir>/cache/generated-source-inputs/` are rolled back on failure/cancellation or cleaned up on the next `.writer.lock` acquisition without touching verified caches or read-only `cache/source-inputs/`.
 - **Owner-only `cancel`**: Only the process/sidecar that started an operation can cancel it. External `cancel` calls do not signal PIDs and instead instruct you to cancel from the originating GUI panel or press `Ctrl+C` in the originating terminal.
 - **VM registration commit point (`result.startError`)**: Once `result.name` is registered, VM creation is committed and the operation finishes as `status: "done"` (`step: "complete"`, `progress: 100`) even if `start=true` fails afterward (`result.startError` records the startup error). Do not re-run `import` or `build` for that VM—start it with `launch-vm`.
 
@@ -233,7 +255,7 @@ reims-go plugin run reims.goldengate repair-opencore `
 
 | Command | Mode | Purpose and Key Arguments |
 | :--- | :--- | :--- |
-| `status` | Sync | Returns runtime compatibility (`supported`, `runtimeCommit`), input precheck fields (`sourceInputsDir`, `sourceInputsMissing`, `sourceInputsError`, `cachedKDKPresent`, `cachedKDKPath`), `prebuiltKextsReady`, `27.2.1` / `26B131` / `25G342` build targets, space thresholds, host hardware summary, stopped `donors`, `lockedVMs` (with per-VM `backupReady` and `opencoreTampered`), and current-process `activeOperation` (optional `dataRoot`). |
+| `status` | Sync | Returns runtime compatibility (`supported`, `runtimeCommit`), input precheck fields (`sourceInputsDir`, `sourceInputsMissing`, `sourceInputsError`, `cachedKDKPresent`, `cachedKDKPath`, `sourceInputsMode`, `cachedPSPReady`), `prebuiltKextsReady`, `27.2.1` / `26B131` / `25G342` build targets, space thresholds, host hardware summary, stopped `donors`, `lockedVMs` (with per-VM `backupReady` and `opencoreTampered`), and current-process `activeOperation` (optional `dataRoot`). |
 | `pick-path` | Sync | Opens a native Windows file or directory dialog (`kind` = `file` or `dir`, optional `title`, `filter`, `initialPath`) and returns `path`, `name`, and `canceled`. |
 | `inspect-ipsw` | Sync | Validates a local Restore IPSW (`ipswPath`) and reports `name`, `sizeBytes`, `version`, `build`, `supported`, and `reason`. |
 | `build` | Async RPC / Sync `wait=true` | Assembles and registers a Golden Gate VM from a stopped Tahoe donor (`name`, `donorName`, `sshUser`, `downloadIPSW`, `ipswPath`, `kdkPath`, `releaseManifestPath`, `releaseSigPath`, `allowUnsignedRelease`, `diskSizeGiB`, `workDir`, `targetDir`, `cpus`, `memory`, `resolution`, `gpu`, `injectReimsGPU`, `start`, optional `dataRoot`, optional `operationId`, optional `wait`; defaults to `wait=false` over RPC and `wait=true` in direct foreground CLI). |
@@ -242,6 +264,22 @@ reims-go plugin run reims.goldengate repair-opencore `
 | `cancel` | Sync (owner-only) | Requests cooperative cancellation (`operationId`) in the owning sidecar/process and cleans up donor sessions and temporary staging files. External processes receive guidance to cancel in the originating GUI panel or press `Ctrl+C` in the originating terminal. |
 | `launch-vm` | Sync | Safely starts a locked custom-OpenCore VM (`name`, optional `dataRoot`) via built-in `startLockedOpenCore` without calling `reims-ctl start` or overwriting OpenCore; automatically verifies and restores `.reims-go-custom-opencore.backup.qcow2` if `opencore.qcow2` was overwritten or deleted (returning `restored: true`). |
 | `repair-opencore` | Sync | Repairs or establishes the locked `opencore.qcow2` image and `.reims-go-custom-opencore.backup.qcow2` + `opencore_sha256` protection for a stopped locked VM (`name`, optional `openCorePath`, `efiDir`, `injectReimsGPU`, `dataRoot`; supports `.qcow2`, raw `.img`/`.raw` conversion, `EFI` rebuild, or restoring from an existing backup/saved EFI). |
+
+## Troubleshooting Quick Reference
+
+Controlled host and donor failure codes, the failing substep, and bounded tool `stderr` (with bearer tokens and SSH credentials redacted) are reported in `operation.errorDetail` (`operation-status` / GUI panel) and foreground CLI `stderr`:
+
+| Error Code | Meaning | Resolution |
+| :--- | :--- | :--- |
+| `GG_DONOR_PYTHON` | Non-interactive SSH `BatchMode` session could not find `python3.14` on the donor `PATH` (checked before target disk discovery; interactive desktop Terminal profiles alone may not apply to non-interactive SSH). | Boot the Tahoe `25G342` donor, install Python 3.14 on a path visible to non-interactive SSH, verify `python3.14 --version` over the exact build SSH account, shut down cleanly, and retry. |
+| `GG_DONOR_CLT` | Apple Xcode Command Line Tools (`xcode-select`, `clang`, `clang++`, `ld`, `llvm-objdump`, `macosx` SDK, `codesign`, or `git`) are missing on the donor, or the x86-64 compile/link/`codesign` smoke probe failed. | Boot the Tahoe `25G342` donor, install matching Command Line Tools (`xcode-select --install`), run the full non-interactive SSH precheck command under the same SSH user, shut down cleanly, and retry. |
+| `GG_PSP_DOWNLOAD` / `GG_PSP_HASH` | Downloading `PatcherSupportPkg 2.0.5` (`Universal-Binaries.dmg`) from Dortania failed or was interrupted (`GG_PSP_DOWNLOAD`), or size/SHA-256 verification failed (`GG_PSP_HASH`, expected `853,972,480` bytes and SHA-256 `1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3`). | Check network access to GitHub Releases and retry (interrupted `.part` downloads resume automatically; bad `.part` files are deleted), or place a verified `Universal-Binaries.dmg` into `<pluginDataDir>/cache/Universal-Binaries.dmg` (replace or remove any corrupted copy in legacy `cache/source-inputs/`). |
+| `GG_BOOTSTRAP_KC` | Offline bootstrap `BootKernelExtensions.kc` linking (`kmutil create`) exited non-zero, lacked required kext bundle IDs (such as `com.apple.kernel` or `com.apple.iokit.IOSurface`), or produced an unexpected inner kernel UUID/architecture. | Inspect the reported `kmutil` stderr, root build, and missing bundle IDs in `operation.errorDetail`; verify the donor is an unmodified x86-64 Tahoe `25G342` VM and that both the `25G342` KDK and `26B131` Restore IPSW are intact. |
+| `GG_FINAL_BIND` | Final target `BootKernelExtensions.kc` binding failed (`kc_bind.py` could neither validate `mode=binder` against reference binding nor complete a verified `mode=binder-only` recipe for `26B131`). | Inspect the reported KC SHA-256 digests, binder mode, and rejection reason / failing `CODE_LINES` in `operation.errorDetail`; confirm the donor system volume, `25G342` KDK, and `26B131` IPSW are unmodified and match the pinned builds, then retry with a clean target directory. |
+| `GG_KEXT_SIGNATURE` | Ad-hoc `codesign` or post-sign `__DATA,__ic_table` / bundle integrity verification failed on the delivered `IntelCommpage.kext` or exported EFI kexts (delivery is aborted before VM registration). | Verify `codesign` works on the donor, ensure sufficient free space on donor/host scratch and target drives, confirm no external tool modified staging files, and retry. |
+| `GG_FIRMLINK_TOOL` | The firmlink helper (`common/fl`) lacked required privileges/entitlements or failed to execute and create/read back APFS firmlinks on the Tahoe donor (`GG_FIRMLINK_TOOL rc=...`; companion `GG_TOOL_PIN` indicates a pinned helper hash mismatch). | Do **not** search for removed `lythka/hao-assets` (`404`) links; check the donor build (`25G342`), CLT toolchain, and test-volume diagnostics in `operation.errorDetail`, and confirm you are using an intact release package of `reims.goldengate` (attach the diagnostic log when reporting an issue). |
+
+Companion preflight diagnostics—such as `GG_DONOR_IDENTITY` / `GG_DONOR_ACCESS` (wrong donor CPU/build or failing unattended SSH / `sudo -n true`), `GG_KDK_HASH` / `GG_IPSW_HASH` / `GG_KDK_PAYLOAD` (corrupted KDK or IPSW DMG), `GG_SPACE` (insufficient host, donor work, cache, or scratch GiB), and `GG_REPAIR_INPUT` / `GG_GENERATED_UPLOAD` (repair cross-check or cache upload validation failure)—preserve existing valid caches and report the exact failing check in `operation.errorDetail`.
 
 ## Permissions and Settings
 
@@ -289,17 +327,17 @@ Copy-Item -Recurse panel $stage
 Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
 
 reims-go plugin doctor $stage
-reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.3.zip $stage
+reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.4.zip $stage
 ```
 
 Install the packaged `.zip` archive (or link a local checkout with `reims-go plugin link .`) and enable the plugin in stock Reims-Go:
 
 ```powershell
-reims-go plugin install .\reims.goldengate-0.1.0-alpha.3.zip
+reims-go plugin install .\reims.goldengate-0.1.0-alpha.4.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack` produces `reims.goldengate-0.1.0-alpha.3.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); the marketplace automatically tracks new GitHub Pre-releases.
+`reims-go plugin pack` produces `reims.goldengate-0.1.0-alpha.4.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); the marketplace automatically tracks new GitHub Pre-releases.
 
 ## License
 

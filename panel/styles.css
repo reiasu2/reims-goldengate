@@ -1814,11 +1814,41 @@ button {
   font-size: 11.5px;
 }
 
-/* ── Source Inputs Precheck Notice, KDK Cache Hint & Interrupted Meta ── */
+/* ── Source Inputs Status Notice, KDK Cache Hint & Interrupted Meta ── */
 .gg-source-notice {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
+}
+
+.gg-source-notice-neutral {
+  background: var(--gg-card-inset);
+  border-color: var(--border-strong);
+}
+
+.gg-source-notice-neutral .gg-notice-icon {
+  color: var(--text-3);
+}
+
+.gg-source-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.gg-source-note-ok {
+  color: var(--ok-text);
+  font-weight: var(--fw-medium);
+}
+
+.gg-source-error-details {
+  margin-top: 2px;
+}
+
+.gg-source-error-details summary {
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
 }
 
 .gg-source-notice-head {

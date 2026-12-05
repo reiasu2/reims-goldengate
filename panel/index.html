@@ -1821,11 +1821,41 @@ button {
   font-size: 11.5px;
 }
 
-/* ── Source Inputs Precheck Notice, KDK Cache Hint & Interrupted Meta ── */
+/* ── Source Inputs Status Notice, KDK Cache Hint & Interrupted Meta ── */
 .gg-source-notice {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
+}
+
+.gg-source-notice-neutral {
+  background: var(--gg-card-inset);
+  border-color: var(--border-strong);
+}
+
+.gg-source-notice-neutral .gg-notice-icon {
+  color: var(--text-3);
+}
+
+.gg-source-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.gg-source-note-ok {
+  color: var(--ok-text);
+  font-weight: var(--fw-medium);
+}
+
+.gg-source-error-details {
+  margin-top: 2px;
+}
+
+.gg-source-error-details summary {
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
 }
 
 .gg-source-notice-head {
@@ -2134,10 +2164,11 @@ button {
           <li class="gg-guide-step">
             <span class="gg-guide-num" aria-hidden="true">1</span>
             <div class="gg-guide-step-body">
-              <div class="gg-guide-step-title" data-i18n="guideStep1Title">准备环境</div>
+              <div class="gg-guide-step-title" data-i18n="guideStep1Title">准备供体与环境</div>
               <ul class="gg-guide-bullets">
                 <li data-i18n="guideStep1Line1">确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间。</li>
-                <li data-i18n="guideStep1Line2">若用「从供体构建」，需先准备好停机的 macOS 26 Tahoe（25G342）供体（已开 SSH 与免密 sudo）、本地 25G342 KDK，以及默认源材料（cache/source-inputs/）或完整 Release Manifest；补齐文件后点「刷新状态」即可解除拦截。</li>
+                <li data-i18n="guideStep1Line2">在 macOS 26 Tahoe（25G342）供体安装 Xcode Command Line Tools（xcode-select --install）与 Python 3.14，配置免密 SSH 与 sudo，用实际免密 SSH 账户跑完下方预检命令后正常关机；并准备好本地 25G342 KDK。</li>
+                <li data-i18n="guideStep1Line3">默认构建首次会自动从 Dortania 下载 PatcherSupportPkg 2.0.5 并在供体现场生成内核修补材料（首次需要额外时间），后续构建自动复用本机生成缓存或已验证的手工 r44 缓存；选择 Release Manifest 时仅使用清单声明的附件。</li>
               </ul>
             </div>
           </li>
@@ -2146,8 +2177,8 @@ button {
             <div class="gg-guide-step-body">
               <div class="gg-guide-step-title" data-i18n="guideStep2Title">构建或导入</div>
               <ul class="gg-guide-bullets">
-                <li><span class="gg-guide-lead" data-i18n="guideStep2BuildLabel">从供体构建：</span><span data-i18n="guideStep2BuildDesc">填名称 → 选供体与 SSH 用户名 → 选自动下载或本地 26B131 IPSW → 选本地 KDK（或复用缓存）→ 点「开始构建」并保持面板打开；长时间构建也可在终端前台直接运行 reims-goldengate.exe。</span></li>
-                <li><span class="gg-guide-lead" data-i18n="guideStep2ImportLabel">导入已有磁盘：</span><span data-i18n="guideStep2ImportDesc">无需默认源材料与 KDK，填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」（同样支持终端前台 reims-goldengate.exe import）。</span></li>
+                <li><span class="gg-guide-lead" data-i18n="guideStep2BuildLabel">从供体构建：</span><span data-i18n="guideStep2BuildDesc">选择供体、本地 KDK（或复用缓存）与自动下载或本地 26B131 IPSW → 填名称 → 点「开始构建」并保持面板打开；也可在终端前台直接运行 reims-goldengate.exe。</span></li>
+                <li><span class="gg-guide-lead" data-i18n="guideStep2ImportLabel">导入已有磁盘：</span><span data-i18n="guideStep2ImportDesc">无需供体、PSP 与 KDK，填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」（同样支持终端前台 reims-goldengate.exe import）。</span></li>
               </ul>
             </div>
           </li>
@@ -2180,7 +2211,7 @@ button {
           </details>
           <details class="gg-guide-sub" id="guide-ssh">
             <summary class="gg-guide-sub-summary">
-              <span data-i18n="guideSshTitle">供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）</span>
+              <span data-i18n="guideSshTitle">供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）</span>
               <svg class="gg-chevron gg-guide-sub-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
@@ -2197,8 +2228,16 @@ button {
                   <pre class="gg-guide-cmd"><code>chmod 700 ~/.ssh &amp;&amp; chmod 600 ~/.ssh/authorized_keys</code></pre>
                 </li>
                 <li>
-                  <span class="gg-guide-lead" data-i18n="guideSshStep4Lead">配置免密 sudo 后关机：</span><span data-i18n="guideSshStep4Pre">在供体 macOS 终端执行以下命令，完成后</span><strong class="gg-guide-lead" data-i18n="guideSshStep4Strong">正常关机</strong><span data-i18n="guideSshStep4Post">（不要挂起，且弹出安装盘）：</span>
+                  <span class="gg-guide-lead" data-i18n="guideSshStep4Lead">配置免密 sudo：</span><span data-i18n="guideSshStep4Pre">在供体 macOS 终端执行以下命令：</span>
                   <pre class="gg-guide-cmd"><code>echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/goldengate &amp;&amp; sudo chmod 440 /etc/sudoers.d/goldengate</code></pre>
+                </li>
+                <li>
+                  <span class="gg-guide-lead" data-i18n="guideSshStep5Lead">安装 Xcode CLT 与 Python 3.14：</span><span data-i18n="guideSshStep5Desc">在供体安装 Xcode Command Line Tools 及 Python 3.14（确认 python3.14 在非交互 SSH PATH 中可用）：</span>
+                  <pre class="gg-guide-cmd"><code>xcode-select --install</code></pre>
+                </li>
+                <li>
+                  <span class="gg-guide-lead" data-i18n="guideSshStep6Lead">SSH 预检后正常关机：</span><span data-i18n="guideSshStep6Pre">用实际免密 SSH 账户运行下列检查命令并确认全部通过，随后将供体</span><strong class="gg-guide-lead" data-i18n="guideSshStep6Strong">正常关机</strong><span data-i18n="guideSshStep6Post">（不要挂起，且弹出安装盘）：</span>
+                  <pre class="gg-guide-cmd"><code>xcode-select -p &amp;&amp; xcrun --find clang &amp;&amp; xcrun --find llvm-objdump &amp;&amp; python3.14 --version</code></pre>
                 </li>
               </ol>
             </div>
@@ -2438,33 +2477,35 @@ button {
               </div>
 
               <div class="gg-row-notice is-hidden" id="source-inputs-notice">
-                <div class="gg-notice gg-notice-warn gg-source-notice" role="status">
+                <div class="gg-notice gg-notice-info gg-source-notice" id="source-inputs-card" role="status">
                   <div class="gg-source-notice-head">
                     <div class="gg-source-notice-head-left">
                       <svg class="gg-notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-                        <path d="M8 6.2v3.3M8 11.4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                        <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/>
+                        <path d="M8 7v4M8 5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                       </svg>
-                      <div class="gg-notice-title" id="source-inputs-title" data-i18n="sourceInputsMissingTitle">缺少默认构建源材料</div>
+                      <div class="gg-notice-title" id="source-inputs-title"></div>
                     </div>
                     <button type="button" class="gg-btn gg-btn-sm" id="btn-source-inputs-refresh" data-i18n="refresh">刷新状态</button>
                   </div>
                   <div class="gg-source-notice-body">
-                    <div class="gg-notice-sub" id="source-inputs-body" data-i18n="sourceInputsBody">将下列文件放入此目录后点刷新。PSP 2.0.5 可从 Dortania 下载。上游 lythka/hao-assets 的已知发布附件曾返回 404，另外三项需要匹配的本地副本。已有完整发布清单及附件可选「Release Manifest」，已有成品磁盘可选「导入已有磁盘」。</div>
-                    <div class="gg-source-field" id="source-inputs-dir-wrap">
+                    <div class="gg-notice-sub" id="source-inputs-body"></div>
+                    <div class="gg-source-note gg-source-note-ok is-hidden" id="source-inputs-psp-note"></div>
+                    <div class="gg-source-note is-hidden" id="source-inputs-legacy-hint"></div>
+                    <div class="gg-source-field is-hidden" id="source-inputs-dir-wrap">
                       <div class="gg-source-label" data-i18n="sourceInputsDirLabel">源材料目录：</div>
                       <code class="gg-source-code-block" id="source-inputs-dir"></code>
                     </div>
-                    <div class="gg-notice-sub gg-source-error-note is-hidden" id="source-inputs-dir-missing"></div>
-                    <div class="gg-source-field is-hidden" id="source-inputs-error-wrap">
-                      <div class="gg-source-label" data-i18n="sourceInputsErrorLabel">检查错误：</div>
-                      <code class="gg-source-code-block gg-source-code-error" id="source-inputs-error-text"></code>
-                    </div>
+                    <div class="gg-notice-sub is-hidden" id="source-inputs-dir-missing"></div>
+                    <details class="gg-details gg-source-error-details is-hidden" id="source-inputs-error-wrap">
+                      <summary data-i18n="sourceInputsErrorToggle">查看目录检查诊断</summary>
+                      <pre class="gg-pre gg-mono" id="source-inputs-error-text"></pre>
+                    </details>
                     <div class="gg-source-field is-hidden" id="source-inputs-missing-wrap">
                       <div class="gg-source-label" data-i18n="sourceInputsMissingLabel">缺失文件：</div>
                       <ul class="gg-source-missing-list" id="source-inputs-missing-list"></ul>
                     </div>
-                    <div class="gg-source-field">
+                    <div class="gg-source-field is-hidden" id="source-inputs-psp-wrap">
                       <div class="gg-source-label" data-i18n="sourceInputsPspLabel">Dortania PSP 2.0.5 官方地址（可选中复制）：</div>
                       <code class="gg-source-code-block" id="source-inputs-psp-url"></code>
                     </div>
@@ -2570,7 +2611,7 @@ button {
               <div class="gg-row gg-row-block">
                 <div class="gg-row-info">
                   <label class="gg-row-title" for="input-manifest" data-i18n="fieldReleaseManifest">Release Manifest JSON</label>
-                  <div class="gg-row-desc" id="desc-manifest" data-i18n="fieldReleaseManifestDesc">可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。</div>
+                  <div class="gg-row-desc" id="desc-manifest" data-i18n="fieldReleaseManifestDesc">可选：提供自定义构建发布清单（仅使用清单声明的附件）。留空时走默认构建：优先复用已验证的 cache/source-inputs/ 或本机生成缓存，否则自动下载 PSP 2.0.5 并在 Tahoe 供体现场生成。</div>
                 </div>
                 <div class="gg-row-block-ctrl">
                   <div class="gg-path-bar">
@@ -2960,14 +3001,15 @@ button {
       kpiTargetSub: '{build} · ≥{minDisk}G',
       guideTitle: '快速上手教程',
       guideSubtitle: '3 步完成构建、导入与安全启动',
-      guideStep1Title: '准备环境',
+      guideStep1Title: '准备供体与环境',
       guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间。',
-      guideStep1Line2: '若用「从供体构建」，需先准备好停机的 macOS 26 Tahoe（25G342）供体（已开 SSH 与免密 sudo）、本地 25G342 KDK，以及默认源材料（cache/source-inputs/）或完整 Release Manifest；补齐文件后点「刷新状态」即可解除拦截。',
+      guideStep1Line2: '在 macOS 26 Tahoe（25G342）供体安装 Xcode Command Line Tools（xcode-select --install）与 Python 3.14，配置免密 SSH 与 sudo，用实际免密 SSH 账户跑完下方预检命令后正常关机；并准备好本地 25G342 KDK。',
+      guideStep1Line3: '默认构建首次会自动从 Dortania 下载 PatcherSupportPkg 2.0.5 并在供体现场生成内核修补材料（首次需要额外时间），后续构建自动复用本机生成缓存或已验证的手工 r44 缓存；选择 Release Manifest 时仅使用清单声明的附件。',
       guideStep2Title: '构建或导入',
       guideStep2BuildLabel: '从供体构建：',
-      guideStep2BuildDesc: '填名称 → 选供体与 SSH 用户名 → 选自动下载或本地 26B131 IPSW → 选本地 KDK（或复用缓存）→ 点「开始构建」并保持面板打开；长时间构建也可在终端前台直接运行 reims-goldengate.exe。',
+      guideStep2BuildDesc: '选择供体、本地 KDK（或复用缓存）与自动下载或本地 26B131 IPSW → 填名称 → 点「开始构建」并保持面板打开；也可在终端前台直接运行 reims-goldengate.exe。',
       guideStep2ImportLabel: '导入已有磁盘：',
-      guideStep2ImportDesc: '无需默认源材料与 KDK，填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」（同样支持终端前台 reims-goldengate.exe import）。',
+      guideStep2ImportDesc: '无需供体、PSP 与 KDK，填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」（同样支持终端前台 reims-goldengate.exe import）。',
       guideStep3Title: '安全启动与维护',
       guideStep3Line1: '完成后请在本页「已安装的锁定虚拟机」中点「锁定启动」（勿从主界面直接启动）。',
       guideStep3Line2: '宿主机升级运行时后，点「锁定启动」会自动同步新 GPU 驱动；若引导异常，点「修复引导」即可恢复。',
@@ -2980,7 +3022,7 @@ button {
       guideKdkStep2Post: '。',
       guideKdkStep3Pre: '回到本页「本地 Tahoe KDK」栏点击「浏览」选中该 ',
       guideKdkStep3Post: ' 即可（插件不会自动下载 KDK）。',
-      guideSshTitle: '供体免密 SSH 与 sudo 配置教程（仅「从供体构建」需要）',
+      guideSshTitle: '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）',
       guideSshStep1Lead: '开启远程登录：',
       guideSshStep1Pre: '启动供体 macOS 26 Tahoe（',
       guideSshStep1Post: '），打开「系统设置 → 通用 → 共享 → 远程登录」。',
@@ -2991,10 +3033,14 @@ button {
       guideSshPubKeyPath: 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub',
       guideSshStep3Mid: ' 的整行内容追加到供体 macOS 的 ',
       guideSshStep3Post: '，并在供体终端执行：',
-      guideSshStep4Lead: '配置免密 sudo 后关机：',
-      guideSshStep4Pre: '在供体 macOS 终端执行以下命令，完成后',
-      guideSshStep4Strong: '正常关机',
-      guideSshStep4Post: '（不要挂起，且弹出安装盘）：',
+      guideSshStep4Lead: '配置免密 sudo：',
+      guideSshStep4Pre: '在供体 macOS 终端执行以下命令：',
+      guideSshStep5Lead: '安装 Xcode CLT 与 Python 3.14：',
+      guideSshStep5Desc: '在供体安装 Xcode Command Line Tools 及 Python 3.14（确认 python3.14 在非交互 SSH PATH 中可用）：',
+      guideSshStep6Lead: 'SSH 预检后正常关机：',
+      guideSshStep6Pre: '用实际免密 SSH 账户运行下列检查命令并确认全部通过，随后将供体',
+      guideSshStep6Strong: '正常关机',
+      guideSshStep6Post: '（不要挂起，且弹出安装盘）：',
       guideFootnote: '提示：当前为实验测试版，macOS 27 混合环境存在已知小瑕疵（如「系统设置」侧边栏部分图标缺失），仅供尝鲜与测试。',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
@@ -3065,17 +3111,26 @@ button {
       kdkCachedLabel: '已检测到缓存 KDK（留空即可直接使用，或浏览选择本地 DMG 覆盖）：',
       kdkCachePathLabel: '预期缓存路径（可放入此处后点刷新，或直接在下方选择本地 DMG）：',
       errKDKRequired: '未检测到缓存 KDK，请选择本地 Tahoe {donorBuild} KDK (.dmg) 文件。',
-      sourceInputsMissingTitle: '缺少默认构建源材料',
-      sourceInputsErrorTitle: '源材料目录检查失败',
-      sourceInputsBody: '将下列文件放入此目录后点刷新。PSP 2.0.5 可从 Dortania 下载。上游 lythka/hao-assets 的已知发布附件曾返回 404，另外三项需要匹配的本地副本。已有完整发布清单及附件可选「Release Manifest」，已有成品磁盘可选「导入已有磁盘」。',
+      sourceInputsManualTitle: '已验证手工 r44 源材料',
+      sourceInputsManualBody: '已验证完整手工原版 r44 材料，构建时将直接复用，跳过供体现场生成。',
+      sourceInputsGeneratedTitle: '本机生成缓存已就绪',
+      sourceInputsGeneratedBody: '本机已有完整生成缓存组，已就绪，构建时将核对所选供体身份后复用。',
+      sourceInputsOnDonorTitle: '将由 Tahoe 供体自动生成修补材料',
+      sourceInputsOnDonorBody: '首次构建会从 Dortania 下载 PatcherSupportPkg 2.0.5，并在 Tahoe 供体生成内核修补材料。请先安装 Xcode Command Line Tools 和 Python 3.14。首次构建需要额外时间。',
+      sourceInputsUnknownTitle: '尚未完成源材料检查',
+      sourceInputsUnknownBody: '插件数据目录暂不可用或尚未完成检查，请确认宿主数据目录配置后点刷新；实际构建时将再次核验。',
+      sourceInputsLegacyTitle: '当前后端未报告生成能力',
+      sourceInputsLegacyBody: '当前后端未报告生成能力，旧版可能仍需要手工文件。',
+      sourceInputsPspCachedNote: '已命中本地 PatcherSupportPkg 2.0.5 缓存，构建时将校验后直接复用。',
+      sourceInputsLegacyUnverifiedHint: '发现旧目录文件，构建时将校验，未通过会自动转供体现场生成。',
       sourceInputsDirLabel: '源材料目录：',
       sourceInputsDirMissing: '未能确定插件数据目录路径，请检查 Reims-Go 宿主数据目录配置后点刷新，或在终端使用 --data-dir 指定插件目录。',
       sourceInputsMissingLabel: '缺失文件：',
-      sourceInputsErrorLabel: '检查错误：',
+      sourceInputsErrorToggle: '查看目录检查诊断',
       sourceInputsPspLabel: 'Dortania PSP 2.0.5 官方地址（可选中复制）：',
       sectionAdvanced: '高级选项（自定义 Release Manifest）',
       fieldReleaseManifest: 'Release Manifest JSON',
-      fieldReleaseManifestDesc: '可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。',
+      fieldReleaseManifestDesc: '可选：提供自定义构建发布清单（仅使用清单声明的附件）。留空时走默认构建：优先复用已验证的 cache/source-inputs/ 或本机生成缓存，否则自动下载 PSP 2.0.5 并在 Tahoe 供体现场生成。',
       fieldReleaseSig: 'Manifest 签名文件（.sig）',
       fieldReleaseSigDesc: '使用自定义 Manifest 时默认需要配套签名文件。',
       errReleaseSigRequired: '已选择自定义 Release Manifest，请提供签名文件或开启“允许未签名 Manifest”。',
@@ -3218,14 +3273,15 @@ button {
       kpiTargetSub: '{build} · ≥{minDisk}G',
       guideTitle: 'Quick Start Guide',
       guideSubtitle: '3 steps to build, import & launch',
-      guideStep1Title: 'Prepare Environment',
+      guideStep1Title: 'Prepare Donor & Environment',
       guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, with at least 120 GiB free space.',
-      guideStep1Line2: 'For Build from Donor, prepare a stopped macOS 26 Tahoe (25G342) VM with SSH + passwordless sudo, the local 25G342 KDK, and either default source inputs (cache/source-inputs/) or a complete Release Manifest; click Refresh after adding files.',
+      guideStep1Line2: 'On your macOS 26 Tahoe (25G342) donor, install Xcode Command Line Tools (xcode-select --install) and Python 3.14, configure passwordless SSH & sudo, run the precheck command below via the actual SSH account, then shut down cleanly; also prepare the local 25G342 KDK.',
+      guideStep1Line3: 'The first default build automatically downloads PatcherSupportPkg 2.0.5 from Dortania and builds kernel repairs on the donor (takes longer); subsequent builds reuse the local generated cache or verified manual r44 cache. A Release Manifest uses only its declared assets.',
       guideStep2Title: 'Build or Import',
       guideStep2BuildLabel: 'Build from Donor: ',
-      guideStep2BuildDesc: 'enter a name → pick a stopped donor & SSH user → auto-download or pick the 26B131 IPSW → pick the local KDK (or reuse cached) → click Build and keep this panel open; for long runs, use reims-goldengate.exe in a terminal.',
+      guideStep2BuildDesc: 'pick your stopped donor, local KDK (or cached), and auto-download or local 26B131 IPSW → enter a name → click Build and keep this panel open, or run reims-goldengate.exe in a foreground terminal.',
       guideStep2ImportLabel: 'Import Existing Disk: ',
-      guideStep2ImportDesc: 'skips default source inputs and KDK — pick your disk and OpenCore / EFI, then click Import (also available via reims-goldengate.exe import in a terminal).',
+      guideStep2ImportDesc: 'skips donor, PSP, and KDK — enter a name → pick your disk and OpenCore / EFI → click Import (also available via reims-goldengate.exe import in a terminal).',
       guideStep3Title: 'Launch & Maintain',
       guideStep3Line1: 'Always launch from Safe Launch on this page (not the main VM page) to protect custom OpenCore.',
       guideStep3Line2: 'After Reims-Go runtime updates, Safe Launch auto-syncs GPU kexts; use Repair Boot if the boot image is ever damaged.',
@@ -3238,7 +3294,7 @@ button {
       guideKdkStep2Post: '.',
       guideKdkStep3Pre: 'Select the downloaded ',
       guideKdkStep3Post: ' in the Local Tahoe KDK field below (the plugin never downloads the KDK automatically).',
-      guideSshTitle: 'How to set up donor passwordless SSH & sudo (Build mode only)',
+      guideSshTitle: 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)',
       guideSshStep1Lead: 'Enable Remote Login: ',
       guideSshStep1Pre: 'Boot the macOS 26 Tahoe (',
       guideSshStep1Post: ') donor VM and enable System Settings → General → Sharing → Remote Login.',
@@ -3249,10 +3305,14 @@ button {
       guideSshPubKeyPath: 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub',
       guideSshStep3Mid: ' into ',
       guideSshStep3Post: ' inside macOS, then run:',
-      guideSshStep4Lead: 'Allow passwordless sudo & shut down: ',
-      guideSshStep4Pre: 'Run this in donor macOS Terminal, then ',
-      guideSshStep4Strong: 'shut down',
-      guideSshStep4Post: ' cleanly (no suspend state, installer ejected):',
+      guideSshStep4Lead: 'Allow passwordless sudo: ',
+      guideSshStep4Pre: 'Run this in donor macOS Terminal:',
+      guideSshStep5Lead: 'Install Xcode CLT & Python 3.14: ',
+      guideSshStep5Desc: 'Install Xcode Command Line Tools and Python 3.14 on the donor (ensure python3.14 is on the non-interactive SSH PATH):',
+      guideSshStep6Lead: 'Verify over SSH & shut down cleanly: ',
+      guideSshStep6Pre: 'Run this precheck using the actual passwordless SSH account, then ',
+      guideSshStep6Strong: 'shut down',
+      guideSshStep6Post: ' cleanly (no suspend state, installer ejected):',
       guideFootnote: 'Note: Experimental alpha — macOS 27 hybrid guest has known quirks (e.g., missing System Settings sidebar icons). For testing only.',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
@@ -3323,17 +3383,26 @@ button {
       kdkCachedLabel: 'Cached KDK detected (leave blank to reuse it, or browse for a local DMG to override):',
       kdkCachePathLabel: 'Expected cache path (place the DMG here and refresh, or pick a local DMG below):',
       errKDKRequired: 'No cached KDK found. Please select a local Tahoe {donorBuild} KDK (.dmg) file.',
-      sourceInputsMissingTitle: 'Missing Default Build Source Inputs',
-      sourceInputsErrorTitle: 'Source Inputs Check Failed',
-      sourceInputsBody: 'Put the listed files in this directory, then refresh. Get PSP 2.0.5 from Dortania. The known lythka/hao-assets release attachments returned 404. Supply matching local copies of the other three files, use a complete Release Manifest with its assets, or import an existing disk.',
+      sourceInputsManualTitle: 'Verified manual r44 source inputs',
+      sourceInputsManualBody: 'Verified complete manual r44 source inputs. The build will reuse them directly and skip on-donor generation.',
+      sourceInputsGeneratedTitle: 'Local generated cache ready',
+      sourceInputsGeneratedBody: 'A complete locally generated repair set is ready. The build will verify your selected donor identity and reuse it.',
+      sourceInputsOnDonorTitle: 'Kernel repairs will be built on your Tahoe donor',
+      sourceInputsOnDonorBody: 'The first build downloads PatcherSupportPkg 2.0.5 from Dortania and builds the kernel repairs on your Tahoe donor. Install Xcode Command Line Tools and Python 3.14 on the donor first. The first build takes longer.',
+      sourceInputsUnknownTitle: 'Source inputs check pending',
+      sourceInputsUnknownBody: 'The plugin data directory is unavailable or has not been checked yet. Refresh after checking host data directory settings; the build will verify again.',
+      sourceInputsLegacyTitle: 'Backend generation support not reported',
+      sourceInputsLegacyBody: 'The current backend does not report on-donor generation support; older builds may still require manual source-inputs.',
+      sourceInputsPspCachedNote: 'Local PatcherSupportPkg 2.0.5 cache detected; it will be verified and reused during build.',
+      sourceInputsLegacyUnverifiedHint: 'Legacy source-inputs files were found. They will be verified during build and automatically fall back to on-donor generation if invalid.',
       sourceInputsDirLabel: 'Source Inputs Directory:',
       sourceInputsDirMissing: 'Plugin data directory path is unavailable. Check the Reims-Go host data directory setup and refresh, or pass --data-dir in the terminal CLI.',
       sourceInputsMissingLabel: 'Missing Files:',
-      sourceInputsErrorLabel: 'Inspection Error:',
+      sourceInputsErrorToggle: 'View directory check diagnostics',
       sourceInputsPspLabel: 'Dortania PSP 2.0.5 URL (selectable):',
       sectionAdvanced: 'Advanced Options (Custom Release Manifest)',
       fieldReleaseManifest: 'Release Manifest JSON',
-      fieldReleaseManifestDesc: 'Optional: provide a custom release manifest. Without a release manifest, source input files must be pre-placed in the plugin data directory (cache/source-inputs/).',
+      fieldReleaseManifestDesc: 'Optional: provide a custom release manifest (uses only its declared assets). Leave blank for default build: reuses verified cache/source-inputs/ or local generated cache, or automatically downloads PSP 2.0.5 and builds repairs on the Tahoe donor.',
       fieldReleaseSig: 'Manifest Signature (.sig)',
       fieldReleaseSigDesc: 'Required when using a custom manifest unless unsigned is explicitly allowed.',
       errReleaseSigRequired: 'Custom Release Manifest requires a signature file unless “Allow Unsigned Manifest” is enabled.',
@@ -3541,6 +3610,22 @@ button {
     return msg.includes(OP_NOT_FOUND_MARKER) && msg.includes(`operation "${opId}" not found`);
   }
 
+  function resolveSourceInputsMode(status) {
+    if (!status || typeof status.sourceInputsMode !== 'string' || !status.sourceInputsMode.trim()) {
+      return 'legacy';
+    }
+    const mode = status.sourceInputsMode.trim();
+    if (
+      mode === 'manual-r44'
+      || mode === 'generated-candidate'
+      || mode === 'on-donor'
+      || mode === 'unknown'
+    ) {
+      return mode;
+    }
+    return 'unknown';
+  }
+
   function validateForm(state) {
     const status = state.status;
     const minDiskGiB = status && status.minDiskSizeGiB > 0 ? status.minDiskSizeGiB : 80;
@@ -3561,15 +3646,9 @@ button {
       ? 'tooSmall'
       : '';
 
-    const sourceInputsMissing = Array.isArray(status && status.sourceInputsMissing)
-      ? status.sourceInputsMissing.filter((item) => typeof item === 'string' && item.trim())
-      : [];
-    const sourceInputsError = (status && typeof status.sourceInputsError === 'string')
-      ? status.sourceInputsError.trim()
-      : '';
-    const sourceInputsBlocked = state.mode === 'build'
-      && !hasManifest
-      && (Boolean(sourceInputsError) || sourceInputsMissing.length > 0);
+    const sourceInputsMode = resolveSourceInputsMode(status);
+    const showSourceInputsNotice = state.mode === 'build' && !hasManifest;
+    const sourceInputsBlocked = false;
     const kdkRequired = state.mode === 'build'
       && !trimPath(state.kdkPath)
       && !(status && status.cachedKDKPresent === true);
@@ -3592,7 +3671,6 @@ button {
         const ipswOk = Boolean(state.downloadIPSW) || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
         const gpuInjectOk = !state.buildInjectGPU || kextsReady;
         canSubmit = Boolean(state.donorName)
-          && !sourceInputsBlocked
           && !kdkRequired
           && !sshUserError
           && !releaseSigError
@@ -3612,6 +3690,8 @@ button {
       isRunning,
       kextsReady,
       minDiskGiB,
+      sourceInputsMode,
+      showSourceInputsNotice,
       sourceInputsBlocked,
       kdkRequired,
       nameError,
@@ -5688,22 +5768,74 @@ button {
       setHidden(el('empty-donor-notice'), !showEmptyDonor);
       setHidden(el('row-donor'), donors.length === 0);
 
-      // Default Build source-inputs precheck notice (visible only in default Build mode without releaseManifestPath)
-      const sourceInputsMissing = Array.isArray(st && st.sourceInputsMissing)
+      // Default Build source-inputs status notice (non-blocking; visible only in default Build mode without releaseManifestPath)
+      const sourceInputsMissingArr = Array.isArray(st && st.sourceInputsMissing)
         ? st.sourceInputsMissing.filter((item) => typeof item === 'string' && item.trim())
-        : [];
+        : null;
+      const sourceInputsMissing = sourceInputsMissingArr || [];
       const sourceInputsError = (st && typeof st.sourceInputsError === 'string') ? st.sourceInputsError.trim() : '';
       const sourceInputsDir = (st && typeof st.sourceInputsDir === 'string') ? st.sourceInputsDir.trim() : '';
-      const showSourceInputsNotice = showStatusCard && state.mode === 'build' && v.sourceInputsBlocked;
-      setHidden(el('source-inputs-notice'), !showSourceInputsNotice);
-      if (showSourceInputsNotice) {
-        setText(
-          el('source-inputs-title'),
-          sourceInputsError && sourceInputsMissing.length === 0
-            ? t('sourceInputsErrorTitle')
-            : t('sourceInputsMissingTitle'),
+      const cachedPSPReady = Boolean(st && st.cachedPSPReady === true);
+      const sourceInputsMode = v.sourceInputsMode;
+      const showSourceInputsNotice = showStatusCard && v.showSourceInputsNotice;
+      const sourceNoticeWrap = el('source-inputs-notice');
+      const sourceNoticeCard = el('source-inputs-card');
+      const sourceErrWrap = el('source-inputs-error-wrap');
+
+      setHidden(sourceNoticeWrap, !showSourceInputsNotice);
+      if (sourceNoticeCard && sourceNoticeCard.classList) {
+        sourceNoticeCard.classList.remove(
+          'gg-notice-ok',
+          'gg-notice-info',
+          'gg-notice-warn',
+          'gg-notice-error',
+          'gg-source-notice-neutral',
         );
-        setText(el('source-inputs-body'), t('sourceInputsBody'));
+      }
+
+      if (showSourceInputsNotice) {
+        let toneClass = 'gg-source-notice-neutral';
+        let titleKey = 'sourceInputsLegacyTitle';
+        let bodyKey = 'sourceInputsLegacyBody';
+
+        if (sourceInputsMode === 'manual-r44') {
+          toneClass = 'gg-notice-ok';
+          titleKey = 'sourceInputsManualTitle';
+          bodyKey = 'sourceInputsManualBody';
+        } else if (sourceInputsMode === 'generated-candidate') {
+          toneClass = 'gg-notice-ok';
+          titleKey = 'sourceInputsGeneratedTitle';
+          bodyKey = 'sourceInputsGeneratedBody';
+        } else if (sourceInputsMode === 'on-donor') {
+          toneClass = 'gg-notice-info';
+          titleKey = 'sourceInputsOnDonorTitle';
+          bodyKey = 'sourceInputsOnDonorBody';
+        } else if (sourceInputsMode === 'unknown') {
+          toneClass = 'gg-source-notice-neutral';
+          titleKey = 'sourceInputsUnknownTitle';
+          bodyKey = 'sourceInputsUnknownBody';
+        }
+
+        if (sourceNoticeCard && sourceNoticeCard.classList) {
+          sourceNoticeCard.classList.add(toneClass);
+        }
+        setText(el('source-inputs-title'), t(titleKey));
+        setText(el('source-inputs-body'), t(bodyKey));
+
+        const showPspNote = cachedPSPReady
+          && (sourceInputsMode === 'on-donor' || sourceInputsMode === 'generated-candidate' || sourceInputsMode === 'unknown');
+        const pspNoteEl = el('source-inputs-psp-note');
+        setHidden(pspNoteEl, !showPspNote);
+        setText(pspNoteEl, showPspNote ? t('sourceInputsPspCachedNote') : '');
+
+        const hasUnverifiedLegacyFiles = sourceInputsMode === 'on-donor'
+          && Boolean(sourceInputsDir)
+          && !sourceInputsError
+          && sourceInputsMissingArr !== null
+          && sourceInputsMissingArr.length < 4;
+        const legacyHintEl = el('source-inputs-legacy-hint');
+        setHidden(legacyHintEl, !hasUnverifiedLegacyFiles);
+        setText(legacyHintEl, hasUnverifiedLegacyFiles ? t('sourceInputsLegacyUnverifiedHint') : '');
 
         const dirWrap = el('source-inputs-dir-wrap');
         const dirPathEl = el('source-inputs-dir');
@@ -5712,37 +5844,49 @@ button {
           setHidden(dirWrap, false);
           setText(dirPathEl, sourceInputsDir);
           setHidden(dirMissingEl, true);
+          setText(dirMissingEl, '');
         } else {
           setHidden(dirWrap, true);
           setText(dirPathEl, '');
-          setHidden(dirMissingEl, false);
-          setText(dirMissingEl, t('sourceInputsDirMissing'));
+          const showDirMissing = sourceInputsMode === 'unknown' || Boolean(sourceInputsError);
+          setHidden(dirMissingEl, !showDirMissing);
+          setText(dirMissingEl, showDirMissing ? t('sourceInputsDirMissing') : '');
         }
 
-        const errWrap = el('source-inputs-error-wrap');
-        setHidden(errWrap, !sourceInputsError);
+        setHidden(sourceErrWrap, !sourceInputsError);
         setText(el('source-inputs-error-text'), sourceInputsError);
+        if (!sourceInputsError && sourceErrWrap && 'open' in sourceErrWrap) {
+          sourceErrWrap.open = false;
+        }
 
+        const showLegacyMissing = sourceInputsMode === 'legacy' && sourceInputsMissing.length > 0;
         const missingWrap = el('source-inputs-missing-wrap');
         const missingList = el('source-inputs-missing-list');
-        setHidden(missingWrap, sourceInputsMissing.length === 0);
+        setHidden(missingWrap, !showLegacyMissing);
         if (missingList) {
           missingList.textContent = '';
-          for (const filename of sourceInputsMissing) {
-            const li = doc.createElement('li');
-            const code = doc.createElement('code');
-            code.className = 'gg-source-code';
-            code.textContent = filename;
-            li.appendChild(code);
-            missingList.appendChild(li);
+          if (showLegacyMissing) {
+            for (const filename of sourceInputsMissing) {
+              const li = doc.createElement('li');
+              const code = doc.createElement('code');
+              code.className = 'gg-source-code';
+              code.textContent = filename;
+              li.appendChild(code);
+              missingList.appendChild(li);
+            }
           }
         }
 
-        setText(el('source-inputs-psp-url'), PSP_DOWNLOAD_URL);
+        const pspWrap = el('source-inputs-psp-wrap');
+        setHidden(pspWrap, !showLegacyMissing);
+        setText(el('source-inputs-psp-url'), showLegacyMissing ? PSP_DOWNLOAD_URL : '');
+
         const srcRefreshBtn = el('btn-source-inputs-refresh');
         if (srcRefreshBtn) {
           srcRefreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
         }
+      } else if (sourceErrWrap && 'open' in sourceErrWrap) {
+        sourceErrWrap.open = false;
       }
 
       const donorSelect = el('select-donor');
@@ -6029,8 +6173,6 @@ button {
         footerHintText = t('statusLoading');
       } else if (!v.supported) {
         footerHintText = t('footerUnsupported');
-      } else if (v.sourceInputsBlocked) {
-        footerHintText = t('footerSourceInputsBlocked');
       } else if (v.kdkRequired) {
         footerHintText = t('footerKDKRequired', { donorBuild });
       } else if (!v.canSubmit) {
@@ -6120,6 +6262,7 @@ button {
     isActiveOperationStatus,
     isTerminalOperationStatus,
     isOperationNotFoundError,
+    resolveSourceInputsMode,
     validateForm,
     buildInvokeArgs,
     createBridgeClient,

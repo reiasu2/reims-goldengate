@@ -18,6 +18,7 @@ type UpstreamAsset struct {
 	URL     string `json:"url"`
 	SHA256  string `json:"sha256,omitempty"`
 	Purpose string `json:"purpose"`
+	Size    int64  `json:"size,omitempty"`
 }
 
 type Manifest struct {
@@ -55,6 +56,9 @@ func DefaultManifest() Manifest {
 				SHA256: "a871dfbd55fef19dd433bb46964460c97fa9eeb4ee7ec8c5c29934209dc79c6e", Purpose: "Restore image extraction"},
 		},
 		SystemAssets: []UpstreamAsset{
+			{ID: pspID, Name: PatcherSupportPkgFilename, Version: "2.0.5", License: "Dortania PatcherSupportPkg",
+				URL:  "https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg",
+				Size: 853972480, SHA256: "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3", Purpose: "OCLP patch support binaries"},
 			{ID: "restore-ipsw", Name: "UniversalMac_27.2.1_26B131_Restore.ipsw", Version: DefaultBuild, License: "Apple",
 				URL:    "https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw",
 				SHA256: "233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f", Purpose: "Golden Gate restore image"},

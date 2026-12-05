@@ -1,10 +1,8 @@
 package goldengate
 
-import "strconv"
-
 // The new SATA disk is the only blank internal physical disk of the requested size.
 const findTargetScript = `find_target() {
-    python3.14 - "$1" <<'PY'
+    "$python" -I -B - "$1" <<'PY'
 import plistlib
 import subprocess
 import sys
@@ -20,6 +18,5 @@ PY
 `
 
 func DonorAssemblyScript(bridge *LoopbackBridge, opts BuildOptions, releaseAssets ...string) string {
-	return findTargetScript + "set -eo pipefail\ntarget=$(find_target " + strconv.FormatInt(DiskSizeGiB(opts.DiskSize), 10) + ")\n" +
-		"set -- \"$target\" \"$HOME\"\n" + BuildGuestAssemblyScript(bridge.GuestURL(), bridge.Token, opts, releaseAssets...)
+	return buildGuestAssemblyScript(bridge.GuestURL(), bridge.Token, opts, true, releaseAssets)
 }

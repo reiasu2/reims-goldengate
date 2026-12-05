@@ -73,41 +73,119 @@ var errDownloadSHA256Mismatch = errors.New("SHA-256 mismatch")
 
 // DownloadFile leaves an interrupted transfer at dstPath+".part".
 func DownloadFile(ctx context.Context, client *http.Client, rawURL, dstPath, expectedSHA256 string, onProgress func(written, total int64)) error {
-	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+	dir := filepath.Dir(dstPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	_, err = downloadFile(ctx, client, rawURL, root, filepath.Base(dstPath), expectedSHA256, 0, onProgress)
+	return err
+}
+
+func downloadFile(ctx context.Context, client *http.Client, rawURL string, root *os.Root, name, expectedSHA256 string, expectedSize int64, onProgress func(int64, int64)) (os.FileInfo, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
 	if expectedSHA256 != "" {
 		if digest, err := hex.DecodeString(expectedSHA256); err != nil || len(digest) != sha256.Size {
-			return errors.New("invalid expected SHA-256")
+			return nil, errors.New("invalid expected SHA-256")
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	partPath := dstPath + ".part"
-	part, err := os.OpenFile(partPath, os.O_CREATE|os.O_RDWR, 0o644)
+	partName := name + ".part"
+	part, info, err := openDownloadPart(root, partName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	offset, err := part.Seek(0, io.SeekEnd)
 	if err == nil {
 		err = transferDownload(client, req, part, offset, onProgress)
 	}
-	if err == nil && expectedSHA256 != "" {
-		err = verifyDownload(ctx, part, expectedSHA256)
-	}
 	err = errors.Join(err, part.Close(), ctx.Err())
-	if errors.Is(err, errDownloadSHA256Mismatch) {
-		return errors.Join(err, os.Remove(partPath))
+	var verified os.FileInfo
+	if err == nil {
+		check, openErr := openLocalReleaseAsset(root, partName)
+		if openErr != nil {
+			err = openErr
+		} else {
+			verified, err = checkedDownloadPart(check, info)
+			if err == nil && expectedSHA256 != "" {
+				err = verifyDownload(ctx, check, expectedSHA256, expectedSize)
+			}
+			err = errors.Join(err, check.Close())
+		}
+	}
+	err = errors.Join(err, ctx.Err())
+	if errors.Is(err, errDownloadSHA256Mismatch) || errors.Is(err, errPSPIntegrity) {
+		return nil, errors.Join(err, root.Remove(partName))
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return os.Rename(partPath, dstPath)
+	current, err := root.Lstat(partName)
+	if err != nil {
+		return nil, err
+	}
+	if !isRegularReleaseAsset(current) || !os.SameFile(verified, current) || stamp(verified) != stamp(current) {
+		return nil, fmt.Errorf("download partial changed during verification: %s", partName)
+	}
+	if err := root.Rename(partName, name); err != nil {
+		return nil, err
+	}
+	return verified, nil
+}
+
+func openDownloadPart(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	// Check an existing partial through a read-only handle before opening it
+	// for writing. Windows exposes the hard-link count only on the handle.
+	existing, err := openLocalReleaseAsset(root, name)
+	var expected os.FileInfo
+	flags := os.O_WRONLY
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		flags |= os.O_CREATE | os.O_EXCL
+	case err != nil:
+		return nil, nil, err
+	default:
+		expected, err = checkedDownloadPart(existing, nil)
+		if err := errors.Join(err, existing.Close()); err != nil {
+			return nil, nil, err
+		}
+	}
+	part, err := root.OpenFile(name, flags, 0o644)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := checkedDownloadPart(part, expected)
+	if err != nil {
+		return nil, nil, errors.Join(err, part.Close())
+	}
+	return part, info, nil
+}
+
+func checkedDownloadPart(file *os.File, expected os.FileInfo) (os.FileInfo, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !isRegularReleaseAsset(info) || expected != nil && !os.SameFile(expected, info) {
+		return nil, fmt.Errorf("download partial changed while opening %s", file.Name())
+	}
+	links, err := downloadLinkCount(file, info)
+	if err != nil {
+		return nil, err
+	}
+	if links != 1 {
+		return nil, fmt.Errorf("download partial must have one hard link: %s", file.Name())
+	}
+	return info, nil
 }
 
 func transferDownload(client *http.Client, req *http.Request, part *os.File, offset int64, onProgress func(int64, int64)) error {
@@ -193,15 +271,20 @@ func (w downloadWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func verifyDownload(ctx context.Context, part *os.File, expected string) error {
+func verifyDownload(ctx context.Context, part *os.File, expected string, expectedSize int64) error {
 	if _, err := part.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
 	hash := sha256.New()
-	if _, err := io.Copy(hash, downloadReader{ctx, part}); err != nil {
+	size, err := io.Copy(hash, downloadReader{ctx, part})
+	if err != nil {
 		return err
 	}
-	if digest := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(digest, expected) {
+	digest := hex.EncodeToString(hash.Sum(nil))
+	if expectedSize > 0 && size != expectedSize {
+		return fmt.Errorf("%w: expected size=%d sha256=%s, actual size=%d sha256=%s", errPSPIntegrity, expectedSize, expected, size, digest)
+	}
+	if !strings.EqualFold(digest, expected) {
 		return fmt.Errorf("%w: got %s, expected %s", errDownloadSHA256Mismatch, digest, expected)
 	}
 	return nil

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +24,9 @@ import (
 const maxEFIUploadBytes = 256 << 20
 
 type BridgeOptions struct {
+	GeneratedCache  string
 	Files           map[string]string
+	PSP             *PreparedPSP
 	ReleaseRoot     *os.Root
 	ReleaseMetadata map[string][]byte
 	FilesBySHA256   map[string]string
@@ -36,12 +39,14 @@ type LoopbackBridge struct {
 	Token    string
 	Uploaded <-chan struct{}
 
-	server   *http.Server
-	done     chan struct{}
-	serveErr error
+	generated *generatedSession
+	server    *http.Server
+	cancel    context.CancelFunc
+	done      chan struct{}
+	serveErr  error
 }
 
-func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
+func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBridge, error) {
 	if opts.EFIDestPath == "" {
 		return nil, errors.New("EFI destination path is required")
 	}
@@ -62,6 +67,18 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 	var uploadMu sync.Mutex
 
 	mux := http.NewServeMux()
+	var generated *generatedSession
+	if opts.GeneratedCache != "" && opts.ReleaseRoot == nil && files["hao-release"] == "" {
+		generated, err = startGeneratedSession(opts.GeneratedCache, files)
+		if err != nil {
+			listener.Close()
+			return nil, err
+		}
+		mux.HandleFunc("POST /generated-inputs/resolve", generated.resolve)
+		mux.HandleFunc("GET /generated-inputs/{name}", generated.get)
+		mux.HandleFunc("POST /generated-inputs", generated.upload)
+		mux.HandleFunc("POST /final-binder-record", generated.finalBinder)
+	}
 	serveFile := func(w http.ResponseWriter, r *http.Request, path string, ok bool, releaseName string) {
 		if !ok {
 			http.NotFound(w, r)
@@ -69,8 +86,22 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 		}
 		var file *os.File
 		var err error
-		if releaseName == "" {
-			file, err = os.Open(path)
+		if r.PathValue("key") == pspID {
+			file, err = opts.PSP.open()
+		} else if releaseName == "" {
+			if generated != nil && slices.ContainsFunc(sourceInputs[:len(sourceInputs)-1], func(input struct{ Key, Filename string }) bool {
+				return filepath.Base(path) == input.Filename
+			}) {
+				root, openErr := os.OpenRoot(filepath.Dir(path))
+				if openErr != nil {
+					http.Error(w, openErr.Error(), http.StatusInternalServerError)
+					return
+				}
+				defer root.Close()
+				file, err = openLocalReleaseAsset(root, filepath.Base(path))
+			} else {
+				file, err = os.Open(path)
+			}
 		} else {
 			file, err = openLocalReleaseAsset(opts.ReleaseRoot, releaseName)
 		}
@@ -93,7 +124,7 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 	mux.HandleFunc("GET /files/{key}", func(w http.ResponseWriter, r *http.Request) {
 		key := r.PathValue("key")
 		path, ok := files[key]
-		if raw, exists := releaseMetadata[key]; exists && ok {
+		if raw, exists := releaseMetadata[key]; exists && ok && key != pspID {
 			http.ServeContent(w, r, filepath.Base(path), time.Time{}, bytes.NewReader(raw))
 			return
 		}
@@ -134,6 +165,15 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /upload-efi", func(w http.ResponseWriter, r *http.Request) {
+		if generated != nil {
+			generated.mu.Lock()
+			ready := generated.final != nil
+			generated.mu.Unlock()
+			if !ready {
+				http.Error(w, "GG_FINAL_BIND: final binder record required before EFI", http.StatusConflict)
+				return
+			}
+		}
 		if r.ContentLength > maxEFIUploadBytes {
 			http.Error(w, "EFI archive exceeds 256 MiB", http.StatusRequestEntityTooLarge)
 			return
@@ -165,9 +205,24 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	bridgeCtx, cancel := context.WithCancel(ctx)
 	server := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return bridgeCtx },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Canceling an HTTP request context alone cannot unblock a socket read.
+			controller := http.NewResponseController(w)
+			interrupted := make(chan struct{})
+			stop := context.AfterFunc(bridgeCtx, func() {
+				controller.SetReadDeadline(time.Now())
+				controller.SetWriteDeadline(time.Now())
+				close(interrupted)
+			})
+			defer func() {
+				if !stop() {
+					<-interrupted
+				}
+			}()
 			if _, pattern := mux.Handler(r); pattern == "GET /{token}/sha256/{digest}" {
 				mux.ServeHTTP(w, r)
 				return
@@ -182,7 +237,7 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 	}
 	bridge := &LoopbackBridge{
 		Addr: listener.Addr().String(), Token: token, Uploaded: uploaded,
-		server: server, done: make(chan struct{}),
+		generated: generated, server: server, cancel: cancel, done: make(chan struct{}),
 	}
 	go func() {
 		defer close(bridge.done)
@@ -200,11 +255,15 @@ func (b *LoopbackBridge) GuestURL() string {
 }
 
 func (b *LoopbackBridge) Close(ctx context.Context) error {
+	b.cancel()
 	err := b.server.Shutdown(ctx)
 	if err != nil {
 		err = errors.Join(err, b.server.Close())
 	}
 	<-b.done
+	if b.generated != nil {
+		err = errors.Join(err, b.generated.close())
+	}
 	return errors.Join(err, b.serveErr)
 }
 

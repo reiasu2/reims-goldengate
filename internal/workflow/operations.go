@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -39,20 +40,21 @@ func New(dataDir func() string) *Workflow {
 }
 
 type operationState struct {
-	OperationID string                  `json:"operationId"`
-	Mode        string                  `json:"mode"`
-	VMName      string                  `json:"vmName"`
-	Status      string                  `json:"status"`
-	Step        goldengate.BuildStep    `json:"step"`
-	Progress    int                     `json:"progress"`
-	Message     string                  `json:"message"`
-	Cancelable  bool                    `json:"cancelable"`
-	Error       string                  `json:"error"`
-	ErrorDetail string                  `json:"errorDetail"`
-	Result      *goldengate.BuildResult `json:"result"`
-	PID         int                     `json:"pid"`
-	StartedAt   time.Time               `json:"startedAt"`
-	UpdatedAt   time.Time               `json:"updatedAt"`
+	OperationID string                        `json:"operationId"`
+	Mode        string                        `json:"mode"`
+	VMName      string                        `json:"vmName"`
+	Status      string                        `json:"status"`
+	Step        goldengate.BuildStep          `json:"step"`
+	Progress    int                           `json:"progress"`
+	Message     string                        `json:"message"`
+	Cancelable  bool                          `json:"cancelable"`
+	Error       string                        `json:"error"`
+	ErrorDetail string                        `json:"errorDetail"`
+	FinalBinder *goldengate.FinalBinderRecord `json:"finalBinder,omitempty"`
+	Result      *goldengate.BuildResult       `json:"result"`
+	PID         int                           `json:"pid"`
+	StartedAt   time.Time                     `json:"startedAt"`
+	UpdatedAt   time.Time                     `json:"updatedAt"`
 }
 
 func (state operationState) inProgress() bool {
@@ -298,6 +300,9 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 }
 
 func beginOperation(parent context.Context, store operationStore, id, mode, name string) (*operation, operationState, error) {
+	if err := goldengate.RecoverGeneratedInputs(filepath.Join(filepath.Dir(store.dir), "cache")); err != nil {
+		log.Printf("recover Golden Gate generated staging: %v", err)
+	}
 	if err := store.recoverOrphans(); err != nil {
 		return nil, operationState{}, fmt.Errorf("recover Golden Gate operations: %w", err)
 	}

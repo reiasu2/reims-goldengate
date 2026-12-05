@@ -1,6 +1,8 @@
 package goldengate
 
 import (
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -45,6 +47,7 @@ type BuildOptions struct {
 	GPU                  string `json:"gpu"`
 	InjectReimsGPU       bool   `json:"injectReimsGPU"`
 	WorkDir              string `json:"workDir"`
+	CacheDir             string `json:"-"`
 	Start                bool   `json:"start"`
 }
 
@@ -168,7 +171,7 @@ func ValidateBuildOptions(opts BuildOptions) error {
 		return fmt.Errorf("invalid donor VM name %q", opts.DonorVM)
 	}
 	if size := DiskSizeGiB(opts.DiskSize); size < MinTargetDiskGiB {
-		return fmt.Errorf("target disk size must be at least %dG", MinTargetDiskGiB)
+		return fmt.Errorf("GG_SPACE: target disk size must be at least %dG", MinTargetDiskGiB)
 	}
 	if opts.ReleaseManifestPath != "" && !opts.AllowUnsignedRelease && opts.ReleaseSignaturePath == "" {
 		return errors.New("provide a release signature or explicitly allow an unsigned release manifest")
@@ -178,17 +181,24 @@ func ValidateBuildOptions(opts BuildOptions) error {
 	}
 	if opts.IPSWPath != "" {
 		if err := requireSupportedIPSW(opts.IPSWPath); err != nil {
-			return err
+			return fmt.Errorf("GG_IPSW_HASH: %s local IPSW: %w", DefaultBuild, err)
 		}
 	}
 	if _, err := requirePath(opts.KDKPath, false); err != nil {
 		return fmt.Errorf("provide a valid local %s KDK: %w", DefaultDonorBuild, err)
 	}
 	if err := requireFreeSpace(opts.Dir, MinBuildFreeGiB); err != nil {
-		return err
+		return fmt.Errorf("GG_SPACE: target volume: %w", err)
 	}
 	if opts.WorkDir != "" {
-		return requireFreeSpace(opts.WorkDir, MinBuildFreeGiB)
+		if err := requireFreeSpace(opts.WorkDir, MinBuildFreeGiB); err != nil {
+			return fmt.Errorf("GG_SPACE: build work volume: %w", err)
+		}
+	}
+	if opts.CacheDir != "" {
+		if err := requireFreeSpace(opts.CacheDir, MinBuildFreeGiB); err != nil {
+			return fmt.Errorf("GG_SPACE: plugin cache volume: %w", err)
+		}
 	}
 	return nil
 }
@@ -269,6 +279,31 @@ func requireFreeSpace(path string, gib float64) error {
 // work directory as arguments. The bridge serves the pinned inputs and any
 // supplied upstream release manifest.
 func BuildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, releaseAssets ...string) string {
+	return buildGuestAssemblyScript(guestBridgeURL, token, opts, false, releaseAssets)
+}
+
+//go:embed guest_generation.sh
+var guestGeneration string
+
+//go:embed guest_generated.py
+var guestGeneratedPython string
+
+//go:embed guest_final.py
+var guestFinalPython string
+
+func init() {
+	// Checkouts may use CRLF. The embedded shell runs on macOS.
+	guestGeneration = strings.ReplaceAll(guestGeneration, "\r\n", "\n")
+	guestGeneratedPython = strings.ReplaceAll(guestGeneratedPython, "\r\n", "\n")
+	guestFinalPython = strings.ReplaceAll(guestFinalPython, "\r\n", "\n")
+}
+
+const (
+	donorKitGB         = 90  // golden-run --stage-kit, in decimal GB
+	donorBeforeStageGB = 125 // Estimate: 45 GB of downloads plus 80 GB of expanded inputs and retained work files.
+)
+
+func buildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, findTarget bool, releaseAssets []string) string {
 	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 	manifest := DefaultManifest()
 	digests := make(map[string]string)
@@ -283,37 +318,95 @@ func BuildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, r
 	fmt.Fprintf(&script, "bridge=%s\nauth=%s\ndonor_build=%s\npatcher_commit=%s\ntarget_gib=%d\n",
 		quote(strings.TrimRight(guestBridgeURL, "/")), quote("Authorization: Bearer "+token),
 		quote(DefaultDonorBuild), quote(haoPatcherCommit), DiskSizeGiB(opts.DiskSize))
-	fmt.Fprintf(&script, "patcher_hash=%s\nipsw_hash=%s\nruntime_hash=%s\nkdk_hash=%s\nrestore_hash=%s\nmin_free_kib=%d\n",
-		digests["hao-patcher"], digests["ipsw"], digests["hao-runtime"], digests["kdk"], digests["restore-ipsw"], MinBuildFreeGiB<<20)
+	fmt.Fprintf(&script, "patcher_hash=%s\nipsw_hash=%s\nruntime_hash=%s\nkdk_hash=%s\nrestore_hash=%s\nkit_gb=%d\nbefore_stage_gb=%d\n",
+		digests["hao-patcher"], digests["ipsw"], digests["hao-runtime"], digests["kdk"], digests["restore-ipsw"], donorKitGB, donorBeforeStageGB)
 	script.WriteString(`
 die() { printf '%s\n' "$*" >&2; exit 1; }
+donor_arch=$(uname -m)
+actual_build=$(sw_vers -buildVersion)
+[[ $donor_arch == x86_64 && $actual_build == "$donor_build" ]] ||
+    die "GG_DONOR_IDENTITY: expected x86_64/$donor_build, got $donor_arch/$actual_build"
+python=$(command -v python3.14) ||
+    die "GG_DONOR_PYTHON: python3.14 is unavailable in the SSH PATH. Install it and run python3.14 --version with this SSH account."
+[[ $python == /* ]] && "$python" -I -B -c 'import sys; assert sys.version_info[:2] == (3,14)' ||
+    die "GG_DONOR_PYTHON: expected an absolute path to Python 3.14 in the SSH session"
+sudo -n true || die "GG_DONOR_ACCESS: sudo -n true failed for the donor SSH account"
+`)
+	if findTarget {
+		script.WriteString(findTargetScript)
+		script.WriteString("target=$(find_target \"$target_gib\")\nset -- \"$target\" \"$HOME\"\n")
+	}
+	script.WriteString(`
 [[ $# == 2 ]] || die "usage: assemble.sh diskN guest-work-directory"
 [[ $1 =~ ^disk[0-9]+$ ]] || die "expected an attached whole disk identifier"
 target=$1
-[[ $(uname -m) == x86_64 && $(sw_vers -buildVersion) == "$donor_build" ]] ||
-    die "expected an Intel macOS $donor_build donor"
-free_kib=$(df -Pk "$2" | awk 'NR == 2 {print $4}')
-[[ $free_kib =~ ^[0-9]+$ ]] && (( free_kib >= min_free_kib )) ||
-    die "the donor work volume needs at least $((min_free_kib >> 20)) GiB of free space"
-python=$(command -v python3.14) || die "python3.14 is required on the donor"
-sudo -n true
+export HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}"
+"$python" -I -B - "$2" "$kit_gb" "$before_stage_gb" <<'PY'
+import math
+import os
+import shutil
+import sys
 
+free = shutil.disk_usage(sys.argv[1]).free / 1e9
+raw_floor = os.environ["HAO_DISK_FLOOR_GB"]
+try:
+    floor = float(raw_floor)
+except ValueError:
+    sys.exit(f"GG_SPACE: invalid HAO_DISK_FLOOR_GB={raw_floor!r}")
+if not math.isfinite(floor) or floor < 0:
+    sys.exit(f"GG_SPACE: invalid HAO_DISK_FLOOR_GB={raw_floor!r}")
+need = int(sys.argv[2]) + int(sys.argv[3]) + floor
+if free < need:
+    sys.exit(f"GG_SPACE: donor work volume: {free:.3f} GB free, {need:g} GB needed (floor={floor:g} GB)")
+PY
 disk_bytes=$(diskutil info -plist "$target" | plutil -extract TotalSize raw -o - -)
-(( disk_bytes >= target_gib * 1073741824 )) || die "target disk is smaller than $target_gib GiB"
+(( disk_bytes >= target_gib * 1073741824 )) ||
+    die "GG_SPACE: attached target disk $((disk_bytes >> 30)) GiB, $target_gib GiB required"
 work=$(mktemp -d "$(cd "$2" && pwd -P)/goldengate.XXXXXXXX")
-cleanup() {
-    status=$?
-    trap - EXIT
-    cd /
-    if ! sudo -n rm -rf -- "$work"; then
-        printf 'could not remove guest work directory %s\n' "$work" >&2
-        if [[ $status == 0 ]]; then status=1; fi
+umask 022
+mounts=()
+mountpoints=()
+mount_count=0
+gg_stage='GG_REPAIR_INPUT: fetching verified inputs'
+detach_last() {
+    local index=$((mount_count - 1))
+    if ! hdiutil detach "${mounts[$index]}"; then
+        printf 'Could not detach %s at %s\n' "${mounts[$index]}" "${mountpoints[$index]}" >&2
+        return 1
     fi
+    unset 'mounts[index]' 'mountpoints[index]'
+    mount_count=$index
+}
+cleanup() {
+    local status=$? failed=0 i device
+    trap - EXIT ERR
+    set +e
+    cd /
+    for ((i=mount_count-1; i>=0; i--)); do
+        device=${mounts[$i]}
+        if ! hdiutil detach "$device"; then
+            printf 'Could not detach %s at %s\n' "$device" "${mountpoints[$i]}" >&2
+            failed=1
+        fi
+    done
+    local mounted
+    mounted=$(mount) || failed=1
+    if printf '%s\n' "$mounted" | grep -F " on $work/" >&2; then
+        printf 'Retaining guest work directory with active mounts: %s\n' "$work" >&2
+        failed=1
+    fi
+    if [[ $failed == 0 ]] && ! sudo -n rm -rf -- "$work"; then
+        printf 'Could not remove guest work directory %s\n' "$work" >&2
+        failed=1
+    fi
+    if [[ $status == 0 && $failed != 0 ]]; then status=1; fi
     exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+set -E
+trap 'rc=$?; printf "%s (exit %s)\n" "$gg_stage" "$rc" >&2; exit "$rc"' ERR
 export TMPDIR="$work/tmp"
 cache="$work/cache"
 mkdir -p "$TMPDIR" "$cache/sha256" "$work/patcher" "$work/bin"
@@ -328,19 +421,26 @@ fetch() {
 }
 fetch_checked() {
     fetch "$1" "$2"
-    printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
+    local observed
+    observed=$(shasum -a 256 "$2")
+    [[ ${observed%% *} == "$3" ]] ||
+        die "$gg_stage: $1 SHA-256 mismatch expected=$3 actual=${observed%% *}"
 }
 
+progress prepare 5 'Donor identity, Python 3.14 and sudo verified'
 progress download 5 'Downloading assembly inputs'
 fetch_checked hao-patcher "$work/patcher.tar.gz" "$patcher_hash"
 tar -xzf "$work/patcher.tar.gz" --strip-components 1 -C "$work/patcher"
 cd "$work/patcher"
+TOP=$(pwd -P)
 [[ $(cat pipeline/SOURCE_COMMIT) == "$patcher_commit" ]] || die "unexpected hao-patcher commit"
 printf '{"commit":"%s"}\n' "$patcher_commit" > .hao-source
 release="$work/release.json"
 fetch_checked hao-runtime "$cache/sha256/$runtime_hash" "$runtime_hash"
 fetch_checked ipsw "$cache/sha256/$ipsw_hash" "$ipsw_hash"
+gg_stage='GG_KDK_HASH: verifying donor KDK 25G342'
 fetch_checked kdk "$cache/sha256/$kdk_hash" "$kdk_hash"
+gg_stage='GG_REPAIR_INPUT: preparing assembly sources'
 restore=store/inputs/ipsw-27.2.1-26B131/UniversalMac_27.2.1_26B131_Restore.ipsw
 mkdir -p "$(dirname "$restore")"
 mkdir -p store
@@ -394,16 +494,29 @@ fi
 		for _, id := range []string{"opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "tahoe-installer"} {
 			fmt.Fprintf(&script, "fetch_checked %s \"$cache/sha256/%s\" %s\n", id, digests[id], digests[id])
 		}
-		for _, input := range sourceInputs {
-			fmt.Fprintf(&script, "fetch %s \"$work/%s\" || die %s\n", input.Key, input.Filename,
-				quote("provide "+input.Filename+" in the host Golden Gate cache (source-inputs/)"))
-		}
+		fixed, _ := json.Marshal(generationFixed())
+		pins, _ := json.Marshal(generatedPins)
+		fmt.Fprintf(&script, "printf '%%s' %s > \"$work/fixed.json\"\nprintf '%%s' %s > \"$work/pins.json\"\n", quote(string(fixed)), quote(string(pins)))
+		fmt.Fprintf(&script, "cat > \"$work/generated.py\" <<'GG_GENERATED_PY'\n%s\nGG_GENERATED_PY\n", guestGeneratedPython)
+		fmt.Fprintf(&script, "cat > \"$work/final.py\" <<'GG_FINAL_PY'\n%s\nGG_FINAL_PY\n", guestFinalPython)
+		fmt.Fprintf(&script, "gg_stage='GG_PSP_HASH: verifying PatcherSupportPkg 2.0.5'\nfetch_checked psp_2.0.5 \"$work/Universal-Binaries.dmg\" %s\n", digests[pspID])
+		script.WriteString("cp -R pipeline/inputs \"$work/lock-baseline\"\n")
 		script.WriteString(guestSourceInputs)
+		script.WriteString(guestGeneration)
+		script.WriteString(`
+fingerprint=
+gg_repair recipe
+choose_repairs
+`)
+		script.WriteString(guestFrozenTools)
 	}
 	script.WriteString(`
-progress prepare 25 'Preparing Golden Gate and Tahoe inputs'
+gg_stage='GG_REPAIR_INPUT: preparing the final generic inputs'
+progress prepare 95 'Preparing the final Golden Gate and Tahoe inputs'
 "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/prepare"
-
+`)
+	if opts.ReleaseManifestPath != "" {
+		script.WriteString(`
 fl_row=pipeline/inputs/common/fl
 fl=$(awk '!/^#/ && NF == 2 {print $2}' "$fl_row")
 fl_status=0
@@ -422,16 +535,51 @@ if [[ $fl_status != 2 ]]; then
     [[ $fl_status == 2 ]] || die "the newly signed fl returned $fl_status (expected 2)"
     shasum -a 256 "$fl" > "$fl_row"
 fi
-"$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
+`)
+	} else {
+		script.WriteString(`
+gg_stage='GG_TOOL_PIN: checking frozen fl and ripatch'
+fl=$("$python" -I -B pipeline/lock.py path pipeline/inputs/common fl)
+"$python" -I -B pipeline/lock.py path pipeline/inputs/common ripatch
+test_firmlink "$fl"
+gg_repair check-locks
+`)
+	}
+	script.WriteString(`
+HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
     --stage-kit --link-on-target --no-cryptex-cache --work "$work/stage" --record "$work/record"
 
-progress assemble 55 'Assembling the attached target disk'
+progress prepare 100 'Generic Golden Gate kit staged'
 kit="$work/stage/share"
 local_disk_work="$work/assembly"
+`)
+	if opts.ReleaseManifestPath == "" {
+		script.WriteString(`
+gg_repair check-locks
+gg_stage='GG_FINAL_BIND: assembling and linking the target Boot/System KC'
+progress assemble 5 'Assembling the target disk and linking Boot/System KC'
+assembly_rc=0
+sudo -n /usr/bin/env PYTHONDONTWRITEBYTECODE=1 /bin/sh "$kit/assembly-source/golden-assemble.sh" "$kit" "$local_disk_work" \
+    --disk "$target" --confirm-disk "$target" --no-cryptex-cache 2>&1 | tee "$work/assembly.log" || assembly_rc=$?
+if [[ $assembly_rc != 0 ]]; then
+    if ! sudo -n "$python" -I -B "$work/final.py" "$work" "$local_disk_work" "$kit" "$target" "$source_mode" "$fingerprint" failure; then
+        printf 'GG_FINAL_BIND: assembly diagnostics unavailable\n' >&2
+    fi
+    exit "$assembly_rc"
+fi
+progress assemble 80 'Checking reference or binder-only output and IntelCommpage signature'
+sudo -n "$python" -I -B "$work/final.py" "$work" "$local_disk_work" "$kit" "$target" "$source_mode" "$fingerprint" verify
+binding_mode=$("$python" -I -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["mode"])' "$work/final-proof.json")
+progress assemble 100 "Verified final BootKC binding ($binding_mode) and IntelCommpage signature"
+`)
+	} else {
+		script.WriteString(`
+progress assemble 55 'Assembling the attached target disk'
 sudo -n /usr/bin/env PYTHONDONTWRITEBYTECODE=1 /bin/sh "$kit/assembly-source/golden-assemble.sh" "$kit" "$local_disk_work" \
     --disk "$target" --confirm-disk "$target" --no-cryptex-cache
-
-progress upload 90 'Uploading the boot EFI'
+`)
+	}
+	script.WriteString(`
 oc="$local_disk_work/work/boot-efi/payload/EFI/OC"
 if [[ -f /usr/standalone/i386/apfs.efi ]] && sudo -n test ! -f "$oc/Drivers/apfs.efi"; then
     sudo -n mkdir -p "$oc/Drivers"
@@ -458,10 +606,24 @@ uefi["APFS"]["GlobalConnect"] = True
 path.write_bytes(plistlib.dumps(config, sort_keys=False))
 PY
 fi
+`)
+	if opts.ReleaseManifestPath == "" {
+		script.WriteString(`
+gg_stage='GG_FINAL_BIND: sending the final delivery record'
+sudo -n "$python" -I -B "$work/final.py" "$work" "$local_disk_work" "$kit" "$target" "$source_mode" "$fingerprint" record > "$work/EFI.tar.gz"
+gg_post final-binder-record application/json "$work/final-binder.json"
+`)
+	}
+	script.WriteString("\nprogress upload 90 'Uploading the verified boot EFI'\n")
+	if opts.ReleaseManifestPath != "" {
+		script.WriteString(`
 sudo -n tar -czf - -C "$local_disk_work/work/boot-efi/payload" EFI > "$work/EFI.tar.gz"
+`)
+	}
+	script.WriteString(`
 curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/gzip' \
     --data-binary @"$work/EFI.tar.gz" "$bridge/upload-efi"
-progress complete 100 'Assembly complete'
+progress upload 100 'EFI transfer complete'
 `)
 	return script.String()
 }
@@ -470,18 +632,17 @@ const ReleaseAssetKeyPrefix = "release-asset-"
 const PatcherSupportPkgFilename = "Universal-Binaries.dmg"
 
 const guestSourceInputs = `
+gg_stage='GG_IPSW_HASH: verifying the 26B131 restore IPSW'
 fetch_checked restore-ipsw "$restore" "$restore_hash"
-"$python" -I -B - "$work" "$cache" "$release" <<'PY'
+gg_stage='GG_REPAIR_INPUT: placing Apple inputs and preparing the bootstrap release'
+"$python" -I -B - "$cache" "$release" <<'PY'
 import json
 import os
 import runpy
-import shutil
-import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
-work, cache, release = (Path(arg) for arg in sys.argv[1:])
+cache, release = map(Path, sys.argv[1:])
 locks = [Path("pipeline/inputs") / name for name in ("golden/26B131", "25G342", "common")]
 lock = runpy.run_path("pipeline/lock.py")
 classes = json.loads(Path("pipeline/release-classes.json").read_text())["rows"]
@@ -495,23 +656,55 @@ def check(row):
     folder, _, _ = location(row)
     lock["path"](folder, row)
 
-for row in ("kernel_repair_efi", "kernel_repair_binding", "intel_commpage_abi"):
-    _, _, dest = location(row)
-    if row == "intel_commpage_abi":
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(work / "intel_commpage_abi.hpp", dest)
-    else:
-        dest.mkdir(parents=True)
-        with tarfile.open(work / (row + ".tar")) as archive:
-            archive.extractall(dest, filter="data")
-    check(row)
+_, digest, tool = location("ipsw_tool")
+tool.parent.mkdir(parents=True, exist_ok=True)
+os.link(cache / "sha256" / digest, tool)
+check("ipsw_tool")
+
+runtime = classes["hao_runtime"]
+made = ["golden_gate_userspace", "darwin27_kernel", "python_site", "qemu_reference_efi",
+        "tahoe_kmutil", "tahoe_basesystem", "tahoe_os_cache_x86_64h", "tahoe_native_donors",
+        "tahoe_extensions_donors", "tahoe_driverkit_donors", "tahoe_boot_donors",
+        "tahoe_recovery_donors", "tahoe_kc_builder", "hao_runtime"]
+release.write_text(json.dumps({
+    "assembly": "generic-26B131",
+    "assets": [{"row": "hao_runtime", "sha256": runtime["source_sha256"]}],
+    "made_on_mac": [{"row": row} for row in made],
+}))
+PY
+`
+
+const guestFrozenTools = `
+gg_stage='GG_TOOL_PIN: building frozen generic inputs'
+"$python" -I -B - "$work" "$cache" <<'PY'
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+work, cache = map(Path, sys.argv[1:])
+classes = json.loads(Path("pipeline/release-classes.json").read_text())["rows"]
+locks = [Path("pipeline/inputs") / name for name in ("golden/26B131", "25G342", "common")]
+lock = runpy.run_path("pipeline/lock.py")
+
+def location(row):
+    folder = next(p for p in locks if (p / row).is_file())
+    digest, path = lock["rows"](str(folder))[row]
+    return str(folder), digest, Path(path)
+
+def check(row):
+    folder, _, _ = location(row)
+    lock["path"](folder, row)
 
 _, _, psp = location("psp_2.0.5")
 psp.parent.mkdir(parents=True, exist_ok=True)
 os.link(work / "` + PatcherSupportPkgFilename + `", psp)
 check("psp_2.0.5")
 
-for row in ("installer", "kdk", "ipsw_tool", "opencore_release", "virtualsmc_release",
+for row in ("installer", "kdk", "opencore_release", "virtualsmc_release",
             "ocbinarydata_hfsplus", "python_arm64", "python_x86_64",
             *(name for name, entry in classes.items()
               if name.startswith("python_site_") and entry["class"] == "download")):
@@ -530,18 +723,25 @@ unpack = runpy.run_path("pipeline/place")["unpack_archive"]
 unpack(cache / "sha256" / runtime["source_sha256"], payload, runtime["unpack"])
 
 def build(row, producer=Path("tools/asset-build/asset-build"), args=()):
-    _, _, dest = location(row)
+    folder, expected, dest = location(row)
     out = work / row
-    subprocess.run([sys.executable, "-I", "-B", str(producer.resolve()), row, str(out), *args], check=True)
+    argv = [sys.executable, "-I", "-B", str(producer.resolve()), row, str(out), *args]
+    result = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode:
+        print(result.stdout[-8192:], file=sys.stderr)
+        artifact = out / dest.name if (out / dest.name).is_file() else out
+        actual = lock["row_hash"](folder, row, str(artifact)) if artifact.exists() else "unavailable"
+        sys.exit(f"GG_TOOL_PIN {row} expected={expected} actual={actual}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(out / dest.name if (out / dest.name).is_file() else out, dest)
     check(row)
 
 for row in ("oclp_source", "ripatch", "display_state_shim", "corewifi_compat",
-            "windowserver_filter_shim", "corespotlight_compat_shim"):
+            "windowserver_filter_shim", "corespotlight_compat_shim", "fl"):
     build(row)
-_, _, ripatch = location("ripatch")
-ripatch.chmod(0o755)
+for row in ("fl", "ripatch"):
+    _, _, tool = location(row)
+    tool.chmod(0o755)
 
 def checkout(name, revision):
     dest = work / name
@@ -553,18 +753,9 @@ def checkout(name, revision):
 
 patcher_checkout = checkout("hao-patcher", Path("pipeline/SOURCE_COMMIT").read_text().strip())
 producer = patcher_checkout / "tools/asset-build/asset-build"
-runtime_revision = runpy.run_path(str(producer))["HAO_RUNTIME_CODEID"]
+runtime_revision = "33a0a0404d3f5c3008c79e295026ea99bee563eb"
 runtime_checkout = checkout("hao-runtime", runtime_revision)
 build("codeid_carrier", producer, ("--hao-runtime", str(runtime_checkout)))
 
-made = ["golden_gate_userspace", "darwin27_kernel", "python_site", "qemu_reference_efi",
-        "tahoe_kmutil", "tahoe_basesystem", "tahoe_os_cache_x86_64h", "tahoe_native_donors",
-        "tahoe_extensions_donors", "tahoe_driverkit_donors", "tahoe_boot_donors",
-        "tahoe_recovery_donors", "tahoe_kc_builder", "hao_runtime"]
-release.write_text(json.dumps({
-    "assembly": "generic-26B131",
-    "assets": [{"row": "hao_runtime", "sha256": runtime["source_sha256"]}],
-    "made_on_mac": [{"row": row} for row in made],
-}))
 PY
 `

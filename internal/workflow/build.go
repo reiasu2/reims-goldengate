@@ -37,7 +37,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 		size = int64(*args.DiskSizeGiB)
 	}
 	opts := goldengate.BuildOptions{
-		Name: args.Name, Dir: req.TargetDir, WorkDir: args.WorkDir, DonorVM: args.DonorName,
+		Name: args.Name, Dir: req.TargetDir, WorkDir: args.WorkDir, CacheDir: cache, DonorVM: args.DonorName,
 		DownloadIPSW: bool(args.DownloadIPSW), IPSWPath: args.IPSWPath, KDKPath: args.KDKPath,
 		DiskSize: strconv.FormatInt(size, 10) + "G", AllowUnsignedRelease: bool(args.AllowUnsignedRelease),
 		ReleaseManifestPath: args.ReleaseManifestPath, ReleaseSignaturePath: args.ReleaseSignaturePath,
@@ -77,9 +77,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	if err != nil {
 		return result, err
 	}
-	if inputs.ReleaseRoot != nil {
-		defer inputs.ReleaseRoot.Close()
-	}
+	defer inputs.Close()
 	workspace, err := os.MkdirTemp(opts.WorkDir, "goldengate-")
 	if err != nil {
 		return result, err
@@ -99,17 +97,13 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 		return result, err
 	}
 	archive := filepath.Join(workspace, "EFI.tar.gz")
-	w.progress(op, goldengate.StepPrepare, 30, "Waiting for donor SSH")
-	assemblyErr := w.assembleEFI(session.Context, op, opts, session.SSH, workspace, archive, inputs)
-	if assemblyErr == nil {
-		w.progress(op, goldengate.StepUpload, 90, "Finalizing the donor disk and EFI")
-		assemblyErr = session.Finish(ctx)
-	}
-	if err := errors.Join(assemblyErr, session.Close()); err != nil {
-		return result, err
-	}
 	efi := filepath.Join(workspace, "boot")
-	if err := goldengate.ExtractEFI(ctx, archive, efi); err != nil {
+	w.progress(op, goldengate.StepPrepare, 30, "Waiting for donor SSH")
+	assemblyErr := w.assembleEFI(session.Context, op, opts, session.SSH, workspace, archive, efi, cache, inputs, func() error {
+		w.progress(op, goldengate.StepUpload, 90, "Finalizing the donor disk and EFI")
+		return session.Finish(ctx)
+	})
+	if err := errors.Join(assemblyErr, session.Close()); err != nil {
 		return result, err
 	}
 	req.DiskPath, req.EFIDir, req.DonorName, req.IPSWPath = session.Disk, efi, args.DonorName, inputs.Files["restore-ipsw"]
@@ -118,7 +112,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 }
 
 func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldengate.BuildOptions, ssh reimsenv.DonorSSH,
-	workspace, archive string, inputs goldengate.PreparedInputs,
+	workspace, archive, efi, cache string, inputs goldengate.PreparedInputs, finish func() error,
 ) (err error) {
 	files := inputs.Files
 	restoreByHash := make(map[string]string)
@@ -127,8 +121,14 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 			restoreByHash[asset.SHA256] = files[asset.ID]
 		}
 	}
-	bridge, err := goldengate.StartLoopbackBridge(goldengate.BridgeOptions{
-		Files: files, ReleaseRoot: inputs.ReleaseRoot, ReleaseMetadata: inputs.ReleaseMetadata,
+	generatedCache := ""
+	if opts.ReleaseManifestPath == "" {
+		generatedCache = cache
+	}
+	bridgeCtx, cancelBridge := context.WithCancel(ctx)
+	defer cancelBridge()
+	bridge, err := goldengate.StartLoopbackBridge(bridgeCtx, goldengate.BridgeOptions{
+		GeneratedCache: generatedCache, Files: files, PSP: inputs.PSP, ReleaseRoot: inputs.ReleaseRoot, ReleaseMetadata: inputs.ReleaseMetadata,
 		FilesBySHA256: restoreByHash, EFIDestPath: archive,
 		OnProgress: func(event goldengate.ProgressEvent) {
 			percent := clampPercent(event.Percent)
@@ -146,11 +146,9 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 		return err
 	}
 	defer func() {
-		closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if closeErr := bridge.Close(closeCtx); ctx.Err() == nil {
-			err = errors.Join(err, closeErr)
-		}
+		err = errors.Join(err, bridge.Close(closeCtx))
 	}()
 	var releaseAssets []string
 	for _, key := range slices.Sorted(maps.Keys(files)) {
@@ -158,15 +156,36 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 			releaseAssets = append(releaseAssets, name)
 		}
 	}
-	if err := w.assemble(ctx, ssh, workspace, goldengate.DonorAssemblyScript(bridge, opts, releaseAssets...)); err != nil {
-		return err
+	assemblyErr := w.assemble(ctx, ssh, workspace, goldengate.DonorAssemblyScript(bridge, opts, releaseAssets...))
+	if assemblyErr != nil {
+		cancelBridge()
+	}
+	if record := bridge.FinalBinder(); record != nil {
+		op.mu.Lock()
+		op.record.FinalBinder = record
+		recordErr := op.publish()
+		op.mu.Unlock()
+		assemblyErr = errors.Join(assemblyErr, recordErr)
+	}
+	if assemblyErr != nil {
+		return assemblyErr
 	}
 	select {
 	case <-bridge.Uploaded:
-		return nil
 	default:
 		return errors.New("donor assembly completed without uploading the EFI")
 	}
+	if err := goldengate.ExtractEFI(ctx, archive, efi); err != nil {
+		return err
+	}
+	if err := goldengate.ValidateEFITree(efi); err != nil {
+		return err
+	}
+	if err := finish(); err != nil {
+		return err
+	}
+	w.progress(op, goldengate.StepUpload, 92, "Checking the exported EFI and committing verified repair inputs")
+	return bridge.VerifyAndCommit(op.ctx, efi)
 }
 
 func clampPercent(percent int) int { return min(max(percent, 0), 100) }

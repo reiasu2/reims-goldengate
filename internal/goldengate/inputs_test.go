@@ -17,7 +17,7 @@ import (
 
 func TestInspectInputsReadOnly(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "plugin data")
-	manifest := Manifest{SystemAssets: []UpstreamAsset{{ID: "kdk", Name: "fixture KDK.dmg"}}}
+	manifest := Manifest{SystemAssets: []UpstreamAsset{{ID: "kdk", Name: "fixture KDK.dmg", SHA256: strings.Repeat("a", 64)}}}
 	full := []string{"kernel_repair_efi.tar", "kernel_repair_binding.tar", "intel_commpage_abi.hpp", PatcherSupportPkgFilename}
 	if empty := InspectInputs("", manifest); empty.SourceInputsDir != "" || empty.CachedKDKPath != "" ||
 		empty.SourceInputsMissing == nil || len(empty.SourceInputsMissing) != 0 || !strings.Contains(empty.SourceInputsError, "plugin data directory") {
@@ -43,9 +43,11 @@ func TestInspectInputsReadOnly(t *testing.T) {
 	if partial.CachedKDKPresent || !slices.Equal(partial.SourceInputsMissing, []string{full[0], full[2], full[3]}) || partial.SourceInputsError != "" {
 		t.Fatalf("partial cache: %+v", partial)
 	}
-	_, err := PrepareInputs(t.Context(), BuildOptions{}, filepath.Join(data, "cache"), manifest, nil)
-	if err == nil || !strings.Contains(err.Error(), partial.SourceInputsDir) || !strings.Contains(err.Error(), strings.Join(partial.SourceInputsMissing, ", ")) {
-		t.Fatalf("default build precheck: %v", err)
+	restore := makeIPSW(t, "Restore.plist", DefaultMacOSVersion, DefaultBuild)
+	prepared, err := PrepareInputs(t.Context(), BuildOptions{IPSWPath: restore}, filepath.Join(data, "cache"), Manifest{}, nil)
+	if err != nil || prepared.Files[full[1]] != filepath.Join(first.SourceInputsDir, full[1]) ||
+		prepared.Files[full[0]] != "" || partial.SourceInputsMode != "on-donor" {
+		t.Fatalf("manual files should be optional: %+v / %v", prepared.Files, err)
 	}
 
 	for _, name := range []string{filepath.Join(first.SourceInputsDir, full[2]), first.CachedKDKPath} {
@@ -59,7 +61,7 @@ func TestInspectInputsReadOnly(t *testing.T) {
 	putTestFile(t, first.CachedKDKPath, "wrong SHA-256")
 	complete := InspectInputs(data, manifest)
 	raw, err := json.Marshal(complete)
-	if err != nil || !strings.Contains(string(raw), `"sourceInputsMissing":[]`) || !complete.CachedKDKPresent || complete.SourceInputsError != "" {
+	if err != nil || !strings.Contains(string(raw), `"sourceInputsMissing":[]`) || !complete.CachedKDKPresent || complete.SourceInputsError != "" || complete.SourceInputsMode != "on-donor" {
 		t.Fatalf("complete cache: %s, %v", raw, err)
 	}
 	wrongKDK := filepath.Join(data, "explicit.dmg")
@@ -98,7 +100,7 @@ func TestReleaseAttachmentProjectionAndBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer prepared.ReleaseRoot.Close()
-	bridge, err := StartLoopbackBridge(BridgeOptions{
+	bridge, err := StartLoopbackBridge(t.Context(), BridgeOptions{
 		Files: prepared.Files, ReleaseRoot: prepared.ReleaseRoot, ReleaseMetadata: prepared.ReleaseMetadata,
 		EFIDestPath: filepath.Join(dir, "efi.tar"),
 	})

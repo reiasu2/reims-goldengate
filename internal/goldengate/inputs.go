@@ -21,6 +21,8 @@ type InputInspection struct {
 	SourceInputsMissing []string `json:"sourceInputsMissing"`
 	SourceInputsError   string   `json:"sourceInputsError"`
 	CachedKDKPresent    bool     `json:"cachedKDKPresent"`
+	SourceInputsMode    string   `json:"sourceInputsMode"`
+	CachedPSPReady      bool     `json:"cachedPSPReady"`
 	CachedKDKPath       string   `json:"cachedKDKPath"`
 }
 
@@ -42,21 +44,33 @@ func CachedKDKPath(cache string, manifest Manifest) string {
 
 func InspectInputs(dataDir string, manifest Manifest) InputInspection {
 	if dataDir == "" {
-		return InputInspection{SourceInputsMissing: []string{}, SourceInputsError: "the host did not provide the Golden Gate plugin data directory"}
+		return InputInspection{SourceInputsMode: "unknown", SourceInputsMissing: []string{}, SourceInputsError: "the host did not provide the Golden Gate plugin data directory"}
 	}
 	dataDir, err := filepath.Abs(dataDir)
 	if err != nil {
-		return InputInspection{SourceInputsMissing: []string{}, SourceInputsError: err.Error()}
+		return InputInspection{SourceInputsMode: "unknown", SourceInputsMissing: []string{}, SourceInputsError: err.Error()}
 	}
 	cache := filepath.Join(dataDir, "cache")
 	dir := filepath.Join(cache, "source-inputs")
 	missing, err := inspectSourceInputs(dir)
-	result := InputInspection{SourceInputsDir: dir, SourceInputsMissing: missing, CachedKDKPath: CachedKDKPath(cache, manifest)}
+	result := InputInspection{SourceInputsDir: dir, SourceInputsMissing: missing, CachedKDKPath: CachedKDKPath(cache, manifest), SourceInputsMode: "on-donor"}
 	if err != nil {
 		result.SourceInputsError = err.Error()
+		result.SourceInputsMode = "unknown"
 	}
 	if info, err := os.Stat(result.CachedKDKPath); err == nil {
 		result.CachedKDKPresent = info.Mode().IsRegular()
+	}
+	for _, asset := range slices.Concat(manifest.Assets, manifest.SystemAssets) {
+		if asset.ID == pspID {
+			result.CachedPSPReady = cachedPSPReady(cache, asset, false)
+			if len(missing) == 0 && err == nil && cachedPSPReady(cache, asset, true) && verifiedManualGroup(dir) {
+				result.SourceInputsMode = "manual-r44"
+			}
+		}
+	}
+	if result.SourceInputsMode != "manual-r44" && hasGeneratedCandidate(cache) {
+		result.SourceInputsMode = "generated-candidate"
 	}
 	return result
 }
@@ -94,8 +108,18 @@ func inspectSourceInputs(dir string) ([]string, error) {
 
 type PreparedInputs struct {
 	Files           map[string]string
+	PSP             *PreparedPSP
 	ReleaseRoot     *os.Root
 	ReleaseMetadata map[string][]byte
+}
+
+func (inputs PreparedInputs) Close() {
+	if inputs.PSP != nil {
+		inputs.PSP.root.Close()
+	}
+	if inputs.ReleaseRoot != nil {
+		inputs.ReleaseRoot.Close()
+	}
 }
 
 func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifest Manifest, progress func(ProgressEvent)) (_ PreparedInputs, err error) {
@@ -104,10 +128,17 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 		"restore-ipsw": opts.IPSWPath,
 	}
 	var releaseRoot *os.Root
+	var pspRoot *os.Root
+	var psp *PreparedPSP
 	var releaseMetadata map[string][]byte
 	defer func() {
-		if err != nil && releaseRoot != nil {
-			releaseRoot.Close()
+		if err != nil {
+			if pspRoot != nil {
+				pspRoot.Close()
+			}
+			if releaseRoot != nil {
+				releaseRoot.Close()
+			}
 		}
 	}()
 	if opts.ReleaseManifestPath != "" {
@@ -143,39 +174,35 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 		}
 	} else {
 		dir := filepath.Join(cache, "source-inputs")
-		missing, err := inspectSourceInputs(dir)
-		if err != nil || len(missing) != 0 {
-			var problems []string
-			if len(missing) != 0 {
-				problems = append(problems, "missing required Golden Gate source inputs: "+strings.Join(missing, ", "))
+		for _, input := range sourceInputs[:len(sourceInputs)-1] {
+			path := filepath.Join(dir, input.Filename)
+			if info, err := os.Lstat(path); err == nil && isRegularReleaseAsset(info) {
+				files[input.Key] = path
 			}
-			if err != nil {
-				problems = append(problems, err.Error())
-			}
-			return PreparedInputs{}, fmt.Errorf("%s in %s. Supply matching files, choose a Release Manifest with its assets, or import an existing disk", strings.Join(problems, "; "), dir)
-		}
-		for _, input := range sourceInputs {
-			files[input.Key] = filepath.Join(dir, input.Filename)
 		}
 	}
+	if progress == nil {
+		progress = func(ProgressEvent) {}
+	}
 	for _, asset := range manifest.SystemAssets {
-		if asset.ID != "kdk" {
+		if asset.ID != "kdk" || asset.SHA256 == "" {
 			continue
 		}
 		kdk, err := filepath.Abs(opts.KDKPath)
 		if err != nil {
 			return PreparedInputs{}, err
 		}
+		progress(ProgressEvent{StepDownload, 0, "Verifying the local Tahoe KDK"})
 		digest, err := fileSHA256(ctx, kdk)
 		if err != nil {
-			return PreparedInputs{}, fmt.Errorf("provide a valid local %s KDK: %w", DefaultDonorBuild, err)
+			return PreparedInputs{}, fmt.Errorf("GG_KDK_HASH: provide a valid local %s KDK: %w", DefaultDonorBuild, err)
 		}
 		if !strings.EqualFold(digest, asset.SHA256) {
-			err := fmt.Errorf("provide a valid local %s KDK: SHA-256 mismatch for %s", DefaultDonorBuild, opts.KDKPath)
+			role := "user file"
 			if relative, relErr := filepath.Rel(filepath.Join(cache, asset.Name), kdk); relErr == nil && relative == "." {
-				return PreparedInputs{}, errors.Join(err, os.Remove(kdk))
+				role = "plugin cache"
 			}
-			return PreparedInputs{}, err
+			return PreparedInputs{}, fmt.Errorf("GG_KDK_HASH: %s %s: SHA-256 mismatch for %s, expected=%s actual=%s", DefaultDonorBuild, role, opts.KDKPath, asset.SHA256, digest)
 		}
 	}
 	if err := os.MkdirAll(cache, 0o755); err != nil {
@@ -183,8 +210,32 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 	}
 	for _, asset := range slices.Concat(manifest.Assets, manifest.SystemAssets) {
 		switch asset.ID {
+		case pspID:
+			if opts.ReleaseManifestPath == "" {
+				pspRoot, err = os.OpenRoot(cache)
+				if err != nil {
+					return PreparedInputs{}, err
+				}
+				psp, err = preparePSP(ctx, pspRoot, asset, progress)
+				if err != nil {
+					return PreparedInputs{}, err
+				}
+				files[asset.ID] = filepath.Join(cache, PatcherSupportPkgFilename)
+			}
+			continue
 		case "restore-ipsw":
-			if !opts.DownloadIPSW && filepath.Clean(opts.IPSWPath) != filepath.Join(cache, path.Base(asset.URL)) {
+			if !opts.DownloadIPSW {
+				digest, err := fileSHA256(ctx, opts.IPSWPath)
+				if err != nil {
+					return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s local IPSW: %w", DefaultBuild, err)
+				}
+				if asset.SHA256 != "" && !strings.EqualFold(digest, asset.SHA256) {
+					role := "user file"
+					if filepath.Clean(opts.IPSWPath) == filepath.Join(cache, path.Base(asset.URL)) {
+						role = "plugin cache"
+					}
+					return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s %s: expected=%s actual=%s", DefaultBuild, role, asset.SHA256, digest)
+				}
 				continue
 			}
 		case "hao-patcher", "hao-runtime", "ipsw":
@@ -220,6 +271,9 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 				progress(ProgressEvent{StepDownload, int(float64(written) * 100 / float64(total)), ""})
 			}
 		}); err != nil {
+			if asset.ID == "restore-ipsw" {
+				return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s plugin cache: %w", DefaultBuild, err)
+			}
 			return PreparedInputs{}, fmt.Errorf("download %s: %w", asset.Name, err)
 		}
 	}
@@ -230,7 +284,10 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 	if !info.Supported {
 		return PreparedInputs{}, errors.New(info.Reason)
 	}
-	return PreparedInputs{Files: files, ReleaseRoot: releaseRoot, ReleaseMetadata: releaseMetadata}, nil
+	if opts.ReleaseManifestPath == "" && manifest.MacOSVersion != "" && info.ProductVersion != manifest.MacOSVersion {
+		return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: expected macOS %s build %s, got %s", manifest.MacOSVersion, manifest.Build, info.ProductVersion)
+	}
+	return PreparedInputs{Files: files, PSP: psp, ReleaseRoot: releaseRoot, ReleaseMetadata: releaseMetadata}, nil
 }
 
 func prepareReleaseAssets(data []byte, root *os.Root, files map[string]string) error {
@@ -326,7 +383,7 @@ func validReleaseFilename(name string) bool {
 		return false
 	}
 	for _, prefix := range []string{"COM", "LPT"} {
-		if suffix, found := strings.CutPrefix(base, prefix); found && slices.Contains([]string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"}, suffix) {
+		if suffix, found := strings.CutPrefix(base, prefix); found && slices.Contains([]string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00b9", "\u00b2", "\u00b3"}, suffix) {
 			return false
 		}
 	}
