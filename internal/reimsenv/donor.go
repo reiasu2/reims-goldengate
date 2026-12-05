@@ -165,16 +165,17 @@ func (r Runtime) StartDonor(ctx context.Context, settings Settings, name, sshUse
 	}()
 	ready, stop := context.WithTimeout(lifetime, 25*time.Second)
 	defer stop()
-	endpoint := lockedQMPEndpoint{"unix", s.socket}
-	if !endpoint.waitForGreeting(ready) {
-		return nil, fmt.Errorf("wait for donor QEMU: %w: %s", ready.Err(), donorLog(logPath))
+	session, err := s.openQMP(ready)
+	if err != nil {
+		return nil, fmt.Errorf("wait for donor QEMU: %w: %s", err, donorLog(logPath))
 	}
-	if err := s.verifyDrives(ready, vm, vars, openCore, scratch, size); err != nil {
-		return nil, err
+	defer session.close()
+	if err := s.verifyDrives(session, vm, vars, openCore, scratch, size); err != nil {
+		return nil, fmt.Errorf("verify donor QEMU drives: %w: %s", err, donorLog(logPath))
 	}
 	var usernet string
-	if err := s.qmp(ready, "human-monitor-command", map[string]string{"command-line": "info usernet"}, &usernet); err != nil {
-		return nil, err
+	if err := session.execute("human-monitor-command", map[string]string{"command-line": "info usernet"}, &usernet); err != nil {
+		return nil, fmt.Errorf("query donor QEMU usernet: %w: %s", err, donorLog(logPath))
 	}
 	for line := range strings.SplitSeq(usernet, "\n") {
 		fields := strings.Fields(line)
@@ -182,8 +183,8 @@ func (r Runtime) StartDonor(ctx context.Context, settings Settings, name, sshUse
 		if idx >= 0 && len(fields) >= idx+6 && fields[idx+2] == "127.0.0.1" &&
 			fields[idx+3] == strconv.Itoa(port) && fields[idx+5] == "22" {
 			s.SSH = DonorSSH{Host: "127.0.0.1", Port: port, User: user}
-			if err := s.qmp(ready, "cont", nil, nil); err != nil {
-				return nil, err
+			if err := session.execute("cont", nil, nil); err != nil {
+				return nil, fmt.Errorf("resume donor QEMU: %w: %s", err, donorLog(logPath))
 			}
 			return s, nil
 		}
@@ -191,7 +192,11 @@ func (r Runtime) StartDonor(ctx context.Context, settings Settings, name, sshUse
 	return nil, errors.New("QEMU did not bind the donor's loopback SSH forward")
 }
 
-func (s *Donor) verifyDrives(ctx context.Context, vm VMDetail, vars, openCore, scratch string, size int64) error {
+func qdevMatches(actual, expected string) bool {
+	return actual == expected || actual == "/machine/peripheral/"+expected
+}
+
+func (s *Donor) verifyDrives(session *donorQMPSession, vm VMDetail, vars, openCore, scratch string, size int64) error {
 	type image struct {
 		Filename string
 		Size     int64  `json:"virtual-size"`
@@ -204,7 +209,7 @@ func (s *Donor) verifyDrives(ctx context.Context, vm VMDetail, vars, openCore, s
 			RO    bool
 		}
 	}
-	if err := s.qmp(ctx, "query-block", nil, &drives); err != nil {
+	if err := session.execute("query-block", nil, &drives); err != nil {
 		return err
 	}
 	resolve := func(path string) string { return vmRelativePath(vm.Dir, path) }
@@ -221,9 +226,9 @@ func (s *Donor) verifyDrives(ctx context.Context, vm VMDetail, vars, openCore, s
 		case "opencore":
 			efiOK = sameFilePath(path, openCore) && image.Backing == nil
 		case donorScratchID:
-			scratchOK = drive.Qdev == donorScratchID+"-dev" && sameFilePath(path, scratch) && image.Size == int64(goldengate.DonorScratchGiB)<<30 && image.Backing == nil && !drive.Inserted.RO
+			scratchOK = qdevMatches(drive.Qdev, donorScratchID+"-dev") && sameFilePath(path, scratch) && image.Size == int64(goldengate.DonorScratchGiB)<<30 && image.Backing == nil && !drive.Inserted.RO
 		case donorTargetID:
-			targetOK = drive.Qdev == donorTargetID+"-dev" && sameFilePath(path, s.Disk) && image.Size == size<<30 && image.Backing == nil && !drive.Inserted.RO
+			targetOK = qdevMatches(drive.Qdev, donorTargetID+"-dev") && sameFilePath(path, s.Disk) && image.Size == size<<30 && image.Backing == nil && !drive.Inserted.RO
 		default:
 			codeOK = codeOK || sameFilePath(path, filepath.Join(vm.Dir, "OVMF_CODE.fd")) && drive.Inserted.RO
 			varsOK = varsOK || sameFilePath(path, vars) && image.Backing == nil && !drive.Inserted.RO
@@ -238,54 +243,109 @@ func (s *Donor) verifyDrives(ctx context.Context, vm VMDetail, vars, openCore, s
 	return nil
 }
 
-func (s *Donor) qmp(ctx context.Context, command string, args map[string]string, out any) error {
-	budget, stop := context.WithTimeout(ctx, 3*time.Second)
-	defer stop()
-	conn, err := (&net.Dialer{}).DialContext(budget, "unix", s.socket)
-	if err != nil {
-		return err
+type donorQMPSession struct {
+	conn       net.Conn
+	stopCancel func() bool
+	decoder    *json.Decoder
+	encoder    *json.Encoder
+}
+
+func (s *donorQMPSession) close() {
+	if s.stopCancel != nil {
+		s.stopCancel()
 	}
-	defer conn.Close()
-	closeOnCancel := context.AfterFunc(budget, func() { _ = conn.Close() })
-	defer closeOnCancel()
-	decoder := json.NewDecoder(io.LimitReader(conn, 1<<20))
-	encoder := json.NewEncoder(conn)
+	if s.conn != nil {
+		_ = s.conn.Close()
+	}
+}
+
+func (s *donorQMPSession) execute(command string, args map[string]string, out any) error {
+	req := struct {
+		Execute string            `json:"execute"`
+		Args    map[string]string `json:"arguments,omitempty"`
+	}{Execute: command, Args: args}
+	if err := s.encoder.Encode(req); err != nil {
+		return fmt.Errorf("donor QMP send %s: %w", command, err)
+	}
 	type reply struct {
-		QMP    json.RawMessage
 		Return json.RawMessage
 		Error  json.RawMessage
 	}
-	var greeting reply
-	if err := decoder.Decode(&greeting); err != nil {
+	for {
+		var response reply
+		if err := s.decoder.Decode(&response); err != nil {
+			return fmt.Errorf("donor QMP recv %s: %w", command, err)
+		}
+		if response.Error != nil {
+			return fmt.Errorf("donor QMP %s: %s", command, response.Error)
+		}
+		if response.Return != nil {
+			if out != nil {
+				return json.Unmarshal(response.Return, out)
+			}
+			return nil
+		}
+	}
+}
+
+func (s *Donor) openQMP(ctx context.Context) (*donorQMPSession, error) {
+	var lastErr error
+	for ctx.Err() == nil {
+		attemptCtx, cancelAttempt := context.WithTimeout(ctx, 5*time.Second)
+		conn, err := (&net.Dialer{}).DialContext(attemptCtx, "unix", s.socket)
+		if err != nil {
+			cancelAttempt()
+			lastErr = err
+			select {
+			case <-ctx.Done():
+				return nil, errors.Join(ctx.Err(), lastErr)
+			case <-time.After(150 * time.Millisecond):
+				continue
+			}
+		}
+		stopAttemptCancel := context.AfterFunc(attemptCtx, func() { _ = conn.Close() })
+		decoder := json.NewDecoder(io.LimitReader(conn, 1<<20))
+		encoder := json.NewEncoder(conn)
+		var greeting struct {
+			QMP json.RawMessage
+		}
+		err = decoder.Decode(&greeting)
+		stopAttemptCancel()
+		cancelAttempt()
+		if err != nil || greeting.QMP == nil {
+			_ = conn.Close()
+			if err != nil {
+				lastErr = err
+			} else {
+				lastErr = errors.New("missing donor QMP greeting")
+			}
+			select {
+			case <-ctx.Done():
+				return nil, errors.Join(ctx.Err(), lastErr)
+			case <-time.After(150 * time.Millisecond):
+				continue
+			}
+		}
+		stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		session := &donorQMPSession{conn: conn, stopCancel: stopCancel, decoder: decoder, encoder: encoder}
+		if err := session.execute("qmp_capabilities", nil, nil); err != nil {
+			session.close()
+			return nil, err
+		}
+		return session, nil
+	}
+	return nil, errors.Join(ctx.Err(), lastErr)
+}
+
+func (s *Donor) qmp(ctx context.Context, command string, args map[string]string, out any) error {
+	budget, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	session, err := s.openQMP(budget)
+	if err != nil {
 		return err
 	}
-	if greeting.QMP == nil {
-		return errors.New("missing donor QMP greeting")
-	}
-	for _, req := range []struct {
-		Execute string            `json:"execute"`
-		Args    map[string]string `json:"arguments,omitempty"`
-	}{{Execute: "qmp_capabilities"}, {Execute: command, Args: args}} {
-		if err := encoder.Encode(req); err != nil {
-			return err
-		}
-		for {
-			var response reply
-			if err := decoder.Decode(&response); err != nil {
-				return err
-			}
-			if response.Error != nil {
-				return fmt.Errorf("donor QMP %s: %s", req.Execute, response.Error)
-			}
-			if response.Return != nil {
-				if out != nil && req.Execute == command {
-					return json.Unmarshal(response.Return, out)
-				}
-				break
-			}
-		}
-	}
-	return nil
+	defer session.close()
+	return session.execute(command, args, out)
 }
 
 func (s *Donor) Finish(ctx context.Context) error {
