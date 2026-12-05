@@ -279,6 +279,66 @@ func TestDownloadFile(t *testing.T) {
 	}
 }
 
+func TestDownloadFileAutoResumeOnUnexpectedEOF(t *testing.T) {
+	prevDelay := downloadRetryBaseDelay
+	downloadRetryBaseDelay = time.Millisecond
+	t.Cleanup(func() { downloadRetryBaseDelay = prevDelay })
+
+	const payload = "0123456789abcdefGHIJKLMNOP"
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		switch calls {
+		case 1:
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(payload)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, payload[:8])
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+				}
+			}
+		case 2:
+			if r.Header.Get("Range") != "bytes=8-" {
+				t.Errorf("attempt 2 range = %q, want bytes=8-", r.Header.Get("Range"))
+			}
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 8-%d/%d", len(payload)-1, len(payload)))
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(payload)-8))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = io.WriteString(w, payload[8:16])
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+				}
+			}
+		default:
+			if r.Header.Get("Range") != "bytes=16-" {
+				t.Errorf("attempt %d range = %q, want bytes=16-", calls, r.Header.Get("Range"))
+			}
+			http.ServeContent(w, r, "InstallAssistant.pkg", time.Time{}, strings.NewReader(payload))
+		}
+	}))
+	defer server.Close()
+
+	path := filepath.Join(t.TempDir(), "InstallAssistant.pkg")
+	if err := DownloadFile(t.Context(), server.Client(), server.URL, path, digest, nil); err != nil {
+		t.Fatalf("DownloadFile failed to resume across unexpected EOF: %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("expected 3 attempts, got %d", calls)
+	}
+	if got := readTestFile(t, path); got != payload {
+		t.Fatalf("downloaded content: got %q, want %q", got, payload)
+	}
+}
+
 func TestLoopbackBridge(t *testing.T) {
 	if _, err := StartLoopbackBridge(t.Context(), BridgeOptions{}); err == nil {
 		t.Fatal("accepted an empty EFI destination")

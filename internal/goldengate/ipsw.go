@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type IPSWInfo struct {
@@ -95,10 +97,6 @@ func downloadFile(ctx context.Context, client *http.Client, rawURL string, root 
 			return nil, errors.New("invalid expected SHA-256")
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
 	partName := name + ".part"
 	part, info, err := openDownloadPart(root, partName)
 	if err != nil {
@@ -106,7 +104,7 @@ func downloadFile(ctx context.Context, client *http.Client, rawURL string, root 
 	}
 	offset, err := part.Seek(0, io.SeekEnd)
 	if err == nil {
-		err = transferDownload(client, req, part, offset, onProgress)
+		err = transferDownloadWithRetry(ctx, client, rawURL, part, offset, onProgress)
 	}
 	err = errors.Join(err, part.Close(), ctx.Err())
 	var verified os.FileInfo
@@ -188,6 +186,74 @@ func checkedDownloadPart(file *os.File, expected os.FileInfo) (os.FileInfo, erro
 	return info, nil
 }
 
+var (
+	errRetryableDownload   = errors.New("transient download error")
+	downloadRetryBaseDelay = time.Second
+)
+
+const (
+	maxDownloadAttempts    = 20
+	maxNoProgressDownload  = 5
+	maxDownloadRetryBackoff = 10 * time.Second
+)
+
+func isRetryableDownloadError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, errRetryableDownload) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
+
+func transferDownloadWithRetry(ctx context.Context, client *http.Client, rawURL string, part *os.File, offset int64, onProgress func(int64, int64)) error {
+	noProgress := 0
+	for attempt := 0; attempt < maxDownloadAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return err
+		}
+		before := offset
+		err = transferDownload(client, req, part, offset, onProgress)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil || !isRetryableDownloadError(err) {
+			return err
+		}
+		after, seekErr := part.Seek(0, io.SeekEnd)
+		if seekErr != nil {
+			return errors.Join(err, seekErr)
+		}
+		offset = after
+		if offset > before {
+			noProgress = 0
+		} else {
+			noProgress++
+			if noProgress >= maxNoProgressDownload {
+				return err
+			}
+		}
+		if attempt+1 == maxDownloadAttempts {
+			return err
+		}
+		delay := downloadRetryBaseDelay << min(noProgress, 4)
+		if delay > maxDownloadRetryBackoff {
+			delay = maxDownloadRetryBackoff
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(err, ctx.Err())
+		case <-timer.C:
+		}
+	}
+	return nil
+}
+
 func transferDownload(client *http.Client, req *http.Request, part *os.File, offset int64, onProgress func(int64, int64)) error {
 	req.Header.Set("User-Agent", "Reims-Go/GoldenGate")
 	req.Header.Set("Accept-Encoding", "identity")
@@ -228,6 +294,9 @@ func transferDownload(client *http.Client, req *http.Request, part *os.File, off
 		}
 		return fmt.Errorf("download failed: %s", resp.Status)
 	default:
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError {
+			return fmt.Errorf("%w: download failed: %s", errRetryableDownload, resp.Status)
+		}
 		return fmt.Errorf("download failed: %s", resp.Status)
 	}
 
