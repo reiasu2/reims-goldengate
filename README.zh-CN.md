@@ -5,14 +5,14 @@
 > [!WARNING]
 > **实验测试版（Alpha）· 当前可用性较低，仅供尝鲜与开发者测试，暂不建议用于日常使用或生产环境。**
 > - 本插件面向基于 x86-64 混合实验路线（Golden Gate `26B131` + Tahoe `25G342` 供体）的 macOS 27.2.1 预览环境，系统本身存在已知兼容性与显示瑕疵（例如「系统设置」侧边栏部分 SF Symbols 矢量图标可能缺失、部分应用/功能不稳定）。
-> - 构建流程对磁盘空间（目标/工作目录各需 `≥ 120 GiB`）、供体版本与运行时版本要求严格，随时可能因上游系统或 `reims-vgpu` 运行时更新发生破坏性变更。
+> - 构建流程对固定版本、Windows 宿主机工作目录与目标目录可用空间（`targetDir` 需 `≥ 120 GiB`；供体组装期间宿主 `workDir` 准入预算为 `260 GiB + diskSizeGiB + 8 GiB`，供体虚拟机自身根盘无需扩容）及 `reims-vgpu` 运行时版本要求严格，随时可能因上游系统或运行时更新发生破坏性变更。
 
 `reims.goldengate`（`0.1.0-alpha.4`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建、导入并安全启动 x86-64 macOS 27 Golden Gate 虚拟机。插件包含双入口原生 Windows 可执行文件（`bin/reims-goldengate.exe`，同时承担 Reims-Go JSON-RPC Sidecar 与终端前台直连 CLI）与沙箱侧边栏面板（`panel/index.html`），支持锁定 OpenCore 自动备份自愈、GPT EFI 系统分区封装以及随宿主运行时自动同步 Reims GPU 驱动，可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
 
 ## 定位与实验性边界
 
-- **固定构建版本与空间门槛**：当前 `alpha` 版本固定面向目标系统 macOS `27.2.1`（构建号 `26B131`）及 macOS 26 Tahoe 供体环境（构建号 `25G342`）。构建要求目标虚拟磁盘不小于 `80 GiB`（`minDiskSizeGiB: 80`），且目标目录、可选工作目录所在分区及供体工作区均至少具备 `120 GiB` 可用空间（`minFreeSpaceGiB: 120`，含缓存卷与临时 APFS scratch 预留）。
-- **独立 `pluginApi ^1.2.0` 架构（零主仓 PR 依赖）**：开箱兼容公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）。运行时能力探测、输入材料只读预检、Windows 原生文件与目录选择器（`pick-path`）、`BuildManifest` 校验、绑定 `26B131` 的 Golden Gate 补丁与资源清单（`hao-patcher`、`hao-runtime`、`OpenCore`、`Lilu`、`CryptexFixup`、`VirtualSMC`、`blacktop/ipsw`、`HfsPlus` EFI、Tahoe `InstallAssistant`、Dortania `PatcherSupportPkg 2.0.5`、Restore IPSW 与 KDK 处理、供体现场生成 `26B131` 内核修补材料与按指纹缓存复用，以及已签名/未签名发布清单本地附件桥接）、隔离供体会话生命周期管理、本机回环 HTTP 资源桥、客体 SSH 组装、OpenCore 镜像生成、`.reims-go-custom-opencore.json` 与 `.reims-go-custom-opencore.backup.qcow2` 注册、跨进程操作记录持久化、OpenCore 备份自愈修复（`repair-opencore`）以及锁定虚拟机安全启动（`launch-vm`）均自包含在本仓库内。
+- **固定构建版本与空间门槛**：当前 `alpha` 版本固定面向目标系统 macOS `27.2.1`（构建号 `26B131`）及 macOS 26 Tahoe 供体环境（构建号 `25G342`）。构建要求目标虚拟磁盘不小于 `80 GiB`（`minDiskSizeGiB: 80`），目标目录（`targetDir`）至少具备 `120 GiB` 可用空间（`minFreeSpaceGiB: 120`，含导入落盘副本空间），且 Windows 宿主机工作目录（`workDir`）在组装阶段采用保守准入预算 `260 GiB + diskSizeGiB + 8 GiB`（例如 `128 GiB` 目标盘对应 `396 GiB`；若 `<pluginDataDir>/cache/` 位于同一分区，下载前还会计入尚缺的缓存字节），用于承载临时稀疏工作盘（`scratch.qcow2`）与目标盘（`target.qcow2`）。全部临时构建磁盘均位于 Windows 宿主机 `workDir` 并在构建结束时自动清理；供体虚拟机自身根盘（如 `128 GiB` 盘剩余约 `50 GiB`）**无需扩容**。
+- **独立 `pluginApi ^1.2.0` 架构（零主仓 PR 依赖）**：开箱兼容公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）。运行时能力探测、输入材料只读预检、Windows 原生文件与目录选择器（`pick-path`）、`BuildManifest` 校验、绑定 `26B131` 的 Golden Gate 补丁与资源清单（`hao-patcher`、`hao-runtime`、`OpenCore`、`Lilu`、`CryptexFixup`、`VirtualSMC`、`blacktop/ipsw`、`HfsPlus` EFI、Tahoe `InstallAssistant`、Dortania `PatcherSupportPkg 2.0.5`、固定独立版供体 `CPython 3.14.10`、Restore IPSW 与 KDK 处理、同源开源辅助工具受控重封、供体现场生成 `26B131` 内核修补材料与按指纹缓存复用，以及已签名/未签名发布清单本地附件桥接）、一次性 `snapshot=on` 隔离供体会话管理（临时 `donor-opencore.qcow2` + 临时 `OVMF_VARS.fd` + 带扇区标记校验的双临时稀疏盘）、本机回环 HTTP 资源桥、客体 SSH 组装（支持可选单次 `sshKeyPath`）、OpenCore 镜像生成、`.reims-go-custom-opencore.json` 与 `.reims-go-custom-opencore.backup.qcow2` 注册、跨进程操作记录持久化、OpenCore 备份自愈修复（`repair-opencore`）以及锁定虚拟机安全启动（`launch-vm`）均自包含在本仓库内。
 - **不打包专有产物与本机许可边界**：插件分发包不包含任何 Apple 系统镜像、KDK、Apple kext、`BootKernelExtensions.kc`、Rosetta/dyld 缓存或专有密钥字面量；所有 Apple 输入与本机生成的内核修补缓存仅留存在用户本机，绝不进入插件发布包。Restore IPSW 可由用户提供本地文件或下载至 `<pluginDataDir>/cache/`；`PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）直接从 Dortania 官方发布源下载至用户本地 `<pluginDataDir>/cache/Universal-Binaries.dmg` 并遵循其原始发行许可；`IntelCommpage`（改编自 Apple XNU）在供体本机编译并在本地缓存 `provenance.json` 中保留 APSL 声明（`APPLE_LICENSE`）；Tahoe `25G342` 供体 KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`）不会自动下载，须在本地指定或预先放入 `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`。
 - **运行模型说明**：插件清单仅声明最小权限 `permissions: ["ui:slot"]`，面板仅通过标准 `bridgeApi ^1.0.0`（`hello`、`events.subscribe`、`command.invoke`）通信。由于 `reims.goldengate` 含有原生 L3 可执行程序（`bin/reims-goldengate.exe`），启用时需在 Reims-Go 中批准社区 L3 原生执行，且程序在操作系统层面以当前 Windows 登录账户权限运行。
 
@@ -22,35 +22,47 @@
 
 - Windows x64（`windows-x64`）。
 - 支持 `pluginApi ^1.2.0`、`uiApi ^2.1.0` 与 `bridgeApi ^1.0.0` 的公版 `Reims-Go` 客户端（无需额外主仓 PR），已配置内置 macOS 支持并激活支持 `reims-ctl create --opencore` 与 `reims-graphics-pci` 的 `reims-vgpu` 运行时（如需开启 Reims GPU 驱动注入，还需具备 `reims-vgpu-compile` 与预编译 Reims GPU kext）。
-- Windows `PATH` 中包含本地 `OpenSSH` 客户端（`ssh`，供体组装阶段通过 `BatchMode` 连接）。
-- 目标目录（及可选工作目录）所在磁盘至少有 `120 GiB` 可用空间，目标虚拟磁盘容量配置不小于 `80 GiB`。
+- Windows `PATH` 中包含本地 `OpenSSH` 客户端（`ssh`，供体组装阶段通过 `BatchMode` 连接）与 `git`（默认源码构建模式下用于在宿主准备固定提交的离线 Git 源码 bundle）。
+- 目标虚拟磁盘容量配置不小于 `80 GiB`；目标虚拟机目录（`targetDir`）所在磁盘至少有 `120 GiB` 可用空间（含导入注册副本空间）；Windows 宿主机工作目录（`workDir`）所在磁盘至少有 `260 GiB + diskSizeGiB + 8 GiB` 可用空间（例如 `128 GiB` 目标盘对应 `396 GiB` 保守准入预算，同分区时另加 `<pluginDataDir>/cache/` 尚缺的下载字节；`workDir` 与 `targetDir` 分处不同卷时独立核算）。
 
 ### 供体虚拟机（仅「从供体构建」模式需要）
 
 「导入已有磁盘」模式无需供体虚拟机。若要从供体虚拟机构建新镜像，请先准备一台满足以下全部条件的内置 x86-64 macOS 26 Tahoe 虚拟机（供体目标构建号 `25G342`）：
 
-1. **已安装 Apple Xcode Command Line Tools 与 Python 3.14**：在供体中安装匹配的 **Apple Xcode Command Line Tools**（执行 `xcode-select --install`，提供 `clang`、`clang++`、`ld`、`llvm-objdump`、`macosx` SDK、`codesign` 与 `git`）以及 **Python 3.14**（`python3.14`）。`python3.14` 与 CLT 工具**必须位于非交互 SSH 的 `PATH` 中**（仅在桌面终端交互登录配置文件中可见、而 `BatchMode` 非交互 SSH 无法解析则不满足要求）。
-2. **免交互 SSH 与免密 `sudo`**：客体 macOS 已开启「远程登录」（SSH），并为登录账户配置免密 `sudo`（`sudo -n true`），以便插件通过宿主分配的回环端口以非交互 `BatchMode` 执行组装脚本。可在插件逐虚拟机设置中配置默认 `ssh_user`，或在每次构建时传入 `sshUser`。关机前请使用**实际用于构建的同一免密非交互 SSH 账户**执行以下工具链预检命令：
+1. **已安装 Apple Xcode Command Line Tools（无需手动安装 Python 3.14）**：在供体中安装匹配的 **Apple Xcode Command Line Tools**（执行 `xcode-select --install`，提供 `clang`、`clang++`、`ld`、`llvm-objdump`、`macosx` SDK、`codesign` 与 `git`），确保 CLT 工具在非交互 SSH 的 `PATH` 中可解析。**无需**在供体手动安装 Python 3.14：构建期间插件会自动下载、校验 SHA-256 并桥接固定独立版 **CPython 3.14.10**（`cpython-3.14.10+20261201-x86_64-apple-darwin-install_only.tar.gz`，SHA-256 `a64526ad7a225fc47b48b299f537f9abccbc615709c6fa4eb0c4d97d4543af03`），直接在临时工作盘（`/Volumes/GGScratch`）解压运行，不依赖供体自身 `PATH`。
+2. **免交互 SSH 与免密 `sudo`**：客体 macOS 已开启「远程登录」（SSH），并为登录账户配置免密 `sudo`（`sudo -n true`），以便插件通过宿主分配的回环端口以非交互 `BatchMode` 执行组装脚本。可在插件逐虚拟机设置中配置默认 `ssh_user`，或在每次构建时传入 `sshUser`（及可选本机私钥文件路径 `sshKeyPath`；留空则沿用 OpenSSH 默认密钥/`ssh-agent`）。关机前请使用**实际用于构建的同一非交互 SSH 账户**执行以下工具链预检命令：
    ```sh
-   xcode-select -p && xcrun --find clang && xcrun --find clang++ && xcrun --find ld && xcrun --find llvm-objdump && xcrun --sdk macosx --show-sdk-path && command -v codesign && git --version && python3.14 --version
+   xcode-select -p && xcrun --find clang && xcrun --find clang++ && xcrun --find ld && xcrun --find llvm-objdump && xcrun --sdk macosx --show-sdk-path && command -v codesign && git --version
    ```
-   同时确认在同一非交互 SSH 会话下 `sudo -n true` 无需输入密码即可通过（例如 `ssh -o BatchMode=yes <ssh_user>@<donor_host> 'sudo -n true && ...'`）。
-3. **已弹出安装盘并开启网络**：已弹出安装介质，且虚拟机网络已启用。
-4. **正常关机（处于 `stopped` 状态）**：将供体虚拟机正常关机，确保状态为 `stopped`，无挂起状态（suspend），且自身未使用锁定的自定义 OpenCore 镜像。
+   同时确认在同一非交互 SSH 会话下 `sudo -n true` 无需输入密码即可通过（例如 `ssh -o BatchMode=yes <ssh_user>@<donor_host> 'sudo -n true && ...'`，使用显式私钥时附带 `-i <sshKeyPath> -o IdentitiesOnly=yes`）。
+3. **供体自身根盘无需扩容**：供体虚拟机自身根盘（例如 `128 GiB` 盘剩余约 `50 GiB`）仅承担正常的 macOS 开机开销，**无需扩容**；构建所需的临时工作盘与目标盘均挂载自 Windows 宿主机 `workDir`。
+4. **已弹出安装盘并开启网络**：已弹出安装介质，且虚拟机网络已启用。
+5. **正常关机（处于 `stopped` 状态）**：将供体虚拟机正常关机，确保状态为 `stopped`，无挂起状态（suspend），且自身未使用锁定的自定义 OpenCore 镜像。
 
 **推荐首次构建准备顺序**：
-1. 启动 Tahoe `25G342` 供体虚拟机，安装 **Xcode Command Line Tools**（`xcode-select --install`）与 **Python 3.14**（并开启远程登录与免密 `sudo`）。
-2. 通过**实际免密非交互 SSH 账户**执行上方预检命令（以及 `sudo -n true`）。
+1. 启动 Tahoe `25G342` 供体虚拟机，安装 **Xcode Command Line Tools**（`xcode-select --install`），并开启远程登录（SSH）与免密 `sudo`（无需手动安装 Python，也无需扩容供体根盘）。
+2. 通过**实际用于构建的 SSH 账户**（及可选 SSH 私钥）执行上方非交互预检命令（以及 `sudo -n true`）。
 3. 将供体虚拟机正常关机（`stopped`）。
-4. 选择已停机的供体虚拟机、Tahoe `25G342` KDK 与 `26B131` Restore IPSW（本地文件或开启在线下载 IPSW）。
-5. 发起构建并保持 **Golden Gate (macOS 27)** 面板打开直至完成，或使用前台直连 CLI（`reims-goldengate.exe`）运行。首次现场生成构建因需下载 `PatcherSupportPkg 2.0.5` 并在供体编译内核修补材料需要额外时间；后续使用同一供体再次构建时会自动复用本机缓存。
+4. 选择空间充足的 Windows 宿主机工作目录（`workDir`）与目标目录（`targetDir`），再选择已停机的供体虚拟机（含可选 `sshUser` / `sshKeyPath`）、Tahoe `25G342` KDK 与 `26B131` Restore IPSW（本地文件或开启在线下载 IPSW）。
+5. 发起构建并保持 **Golden Gate (macOS 27)** 面板打开直至完成，或使用前台直连 CLI（`reims-goldengate.exe`）运行。首次现场生成构建因需自动下载独立版 `CPython 3.14.10` 与 `PatcherSupportPkg 2.0.5`，并在临时工作卷编译开源辅助工具及内核修补材料需要额外时间；后续使用同一供体再次构建时会自动复用本机内核修补缓存。
+
+### 供体会话隔离、双临时稀疏盘与一次性快照 OpenCore
+
+- **双临时稀疏盘与 Windows 宿主工作卷（`scratch.qcow2` + `target.qcow2`）**：
+  - 每次构建会话启动时，插件会在两个空闲的 ICH9 AHCI SATA 端口（`REIMS-SCRATCH` 与 `REIMS-TARGET`）上新建两块独立稀疏盘：临时稀疏工作盘 `scratch.qcow2`（虚拟容量 `260 GiB`，格式化后严格挂载于 `/Volumes/GGScratch`）与目标盘 `target.qcow2`（`diskSizeGiB`，`>= 80 GiB`）。
+  - 启动 QEMU 前，宿主为两个磁盘角色分别在固定对齐扇区偏移写入定长标识头与每会话唯一的 256 位随机扇区标记，并与 QMP 块节点交叉核验；进入客体后先对内部物理整盘（`disk[0-9]+`）执行**纯只读**逐字节匹配，并显式排除当前启动系统与 Data 卷对应的全部 APFS physical store，确认唯一命中且无冲突后才格式化 `scratch.qcow2` 或分区擦写 `target.qcow2`（出现缺失、重复、冲突或无法排除启动盘时立即以 `GG_DISK_IDENTITY` 终止，保证零写入）。
+  - 由于独立版 CPython、`$work`、`$cache`、`$TOP`、`TMPDIR`、嵌套 APFS 暂存镜像与 stage-kit 装配均位于 `/Volumes/GGScratch`，供体自身根盘（如 `128 GiB` 盘剩余 `~50 GiB`）**无需扩容**；所需临时空间全部位于 Windows 宿主工作目录（`workDir`），构建完成、失败或取消后自动卸载并清理。
+- **一次性隔离快照 OpenCore（`donor-opencore.qcow2` 与 `OVMF_VARS.fd` —— 绝不修改供体原盘）**：
+  - 在 Tahoe 供体上装配 macOS 27 System/Data 卷组需要运行 APFS firmlink 装配工具 `fl`，其受限 entitlement 在默认 macOS SIP/AMFI 策略下会被 `amfid` 拒绝。
+  - 为透明、安全地放行 `fl`，插件以只读方式提取并校验供体 EFI，**仅在一次性无头只读快照（`snapshot=on`）的临时会话目录中**生成一份临时 GPT ESP 封装的 `donor-opencore.qcow2` 与临时 `OVMF_VARS.fd`，**仅为本次临时会话**向 NVRAM（`7C436110-AB2A-4BBB-A880-FE41995C9F82` 的 `Delete` + `Add`）注入 `csr-active-config=03080000` 和 `amfi_get_out_of_my_way=1`（同时保留供体原有启动参数、ACPI、SMBIOS、网卡与 Kernel/Add 配置）。
+  - 供体原系统盘全程运行于 `snapshot=on` 只读快照模式，固件代码只读；构建完成、失败或取消后专属 QEMU 进程立即结束，临时 `donor-opencore.qcow2`、临时 `OVMF_VARS.fd` 与 `scratch.qcow2` 全部销毁，**绝不修改供体原盘、原 `opencore.qcow2`、原 `OVMF_VARS.fd`、虚拟机注册信息或原始 SIP/AMFI 设置**。
 
 ### 各模式输入材料对照（默认构建 vs 发布清单 vs 导入磁盘）
 
 | 模式 | 内核修补材料与 `PatcherSupportPkg 2.0.5` | Tahoe `25G342` KDK | 供体虚拟机（`25G342`）与 `26B131` IPSW | 其他模式专属输入 |
 | :--- | :--- | :--- | :--- | :--- |
-| **从供体构建（默认模式，不选发布清单）** | **自动准备 —— 不再要求手工准备 `cache/source-inputs/`。** 自动从 Dortania 官方源下载 `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）缓存至 `<pluginDataDir>/cache/Universal-Binaries.dmg`（优先复用已验证的旧 `cache/source-inputs/Universal-Binaries.dmg`），在 Tahoe `25G342` 供体上从公开 `hao-patcher` 源码现场编译 3 项内核修补材料并原子缓存至 `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/`（复用优先级：已验证手工原版 `r44` > 匹配本机生成缓存组 > 供体现场生成） | **必需**（显式指定 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**（已安装 CLT + Python 3.14 + 免密 SSH/`sudo` 的停机 `25G342` 供体 + 本地/缓存 IPSW 或 `downloadIPSW=true`） | 无（其余固定版本公开归档与 Tahoe `InstallAssistant.pkg` 会自动下载至 `<pluginDataDir>/cache/`，首次冷构建总下载量大于单份 IPSW） |
-| **从供体构建（Release Manifest 发布清单模式）** | **按发布清单合同处理**（不使用 `cache/source-inputs/` 与 `generated-source-inputs/`；若清单 `downloads` 含 `row == "psp_2.0.5"`，仍须在清单同目录提供对应本地文件） | **必需**（显式指定 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**（停机供体 + 本地/缓存 IPSW 或 `downloadIPSW=true`） | `generic-26B131` 发布清单（`releaseManifestPath`）+ SSH 签名（`releaseSigPath`）或显式 `allowUnsignedRelease=true`，以及清单同目录引用的本地常规文件 |
+| **从供体构建（默认模式，不选发布清单）** | **自动准备 —— 不再要求手工准备 `cache/source-inputs/`。** 自动从 Dortania 官方源下载 `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）缓存至 `<pluginDataDir>/cache/Universal-Binaries.dmg`（优先复用已验证的旧 `cache/source-inputs/Universal-Binaries.dmg`），在临时构建树编译并核验同源开源辅助工具，在 Tahoe `25G342` 供体上从公开 `hao-patcher` 源码现场编译 3 项内核修补材料并原子缓存至 `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/`（复用优先级：已验证手工原版 `r44` > 匹配本机生成缓存组 > 供体现场生成） | **必需**（显式指定 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**（已安装 CLT + 免密 SSH/`sudo` 的停机 `25G342` 供体，可选 `sshKeyPath`，+ 本地/缓存 IPSW 或 `downloadIPSW=true`；供体根盘无需扩容） | 无（其余固定版本公开归档、独立版 `CPython 3.14.10` 与 Tahoe `InstallAssistant.pkg` 会自动下载至 `<pluginDataDir>/cache/`，首次冷构建总下载量大于单份 IPSW） |
+| **从供体构建（Release Manifest 发布清单模式）** | **按发布清单合同处理**（不使用 `cache/source-inputs/` 与 `generated-source-inputs/`；若清单 `downloads` 含 `row == "psp_2.0.5"`，仍须在清单同目录提供对应本地文件） | **必需**（显式指定 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**（停机供体，可选 `sshKeyPath`，+ 本地/缓存 IPSW 或 `downloadIPSW=true`） | `generic-26B131` 发布清单（`releaseManifestPath`）+ SSH 签名（`releaseSigPath`）或显式 `allowUnsignedRelease=true`，以及清单同目录引用的本地常规文件 |
 | **导入已有磁盘（Import Existing Disk）** | **不需要**（无需 `source-inputs`、生成缓存或 PSP） | **不需要**（跳过） | **不需要**（可选传 `ipswPath` 做版本校验） | 已有 Golden Gate 系统盘（`diskPath`）+ `openCorePath`（配对 `ovmfDir` / 同目录 `OVMF_CODE.fd` 与 `OVMF_VARS.fd`）或 `efiDir` |
 
 #### 1. Tahoe 供体 KDK（仅两种构建模式需要，须本地提供）
@@ -63,15 +75,20 @@
 
 - 本地提供 `UniversalMac_27.2.1_26B131_Restore.ipsw`（SHA-256 为 `233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f`，通过 `ipswPath=...` 指定）、预先放入 `<pluginDataDir>/cache/UniversalMac_27.2.1_26B131_Restore.ipsw`，或在构建模式下开启在线下载 IPSW（`downloadIPSW=true`）。
 
-#### 3. 默认构建模式（自动下载 PSP、供体现场生成与指纹缓存复用）
+#### 3. 默认构建模式（自动获取 PSP 与独立版 CPython、开源工具受控重封、供体现场生成与缓存复用）
 
-未指定 `releaseManifestPath` 时，**不再要求用户手工凑齐 `<pluginDataDir>/cache/source-inputs/`**——空插件缓存目录即可直接发起构建：
+未指定 `releaseManifestPath` 时，**不再要求手工凑齐 `<pluginDataDir>/cache/source-inputs/` 或预先在供体安装 Python**——空插件缓存目录即可直接发起构建：
 
+- **自动获取供体组装用独立版 `CPython 3.14.10`**：
+  - 自动下载并校验 `cpython-3.14.10+20261201-x86_64-apple-darwin-install_only.tar.gz`（`27,186,538` 字节，SHA-256 `a64526ad7a225fc47b48b299f537f9abccbc615709c6fa4eb0c4d97d4543af03`）至 `<pluginDataDir>/cache/`，经已认证回环路由桥接至供体并在 `/Volumes/GGScratch` 内解包，核验精确 `3.14.10`（`x86_64`）身份后固定调用 `python/bin/python3.14 -I -B`。
 - **自动获取 Dortania `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）**：
   - 官方下载地址：`https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg`
   - 必需校验的 SHA-256：`1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3`（`853,972,480` 字节）
   - 规范缓存位置：`<pluginDataDir>/cache/Universal-Binaries.dmg`
   - 解析顺序：优先检查旧路径 `<pluginDataDir>/cache/source-inputs/Universal-Binaries.dmg`（若大小与 SHA-256 校验通过，原子复制到规范位置 `<pluginDataDir>/cache/Universal-Binaries.dmg`，且原 `cache/source-inputs/` 保持只读不变）-> 否则校验规范位置 `<pluginDataDir>/cache/Universal-Binaries.dmg` -> 缺件或损坏时从 Dortania 官方源自动下载（支持 `.part` 断点续传与严格大小/SHA-256 校验）。
+- **外部下载锁严格冻结与同源开源编译工具受控重封**：
+  - 所有外部下载锁——官方 `hao-patcher`（`c2115965f3933a8ec0b4775d4beaac52564188ae98b1251dac571776b6e88e64`，`SOURCE_COMMIT=dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc`）、`hao-runtime`（`d5b3f8dddb30cb289810624240411ae6d6a28448ed3597404fb92edfaacfbdc2` 及固定 `codeid` 提交 `33a0a0404d3f5c3008c79e295026ea99bee563eb`）、Restore IPSW、Tahoe KDK、Tahoe `InstallAssistant.pkg`、Dortania `PatcherSupportPkg 2.0.5`、OpenCore、kexts（`Lilu`、`CryptexFixup`、`VirtualSMC`、`HfsPlus` EFI）、`blacktop/ipsw`、目标与供体 CPython 归档及 PyPI wheels——以及确定性源码归档 `common/oclp_source`（`ff509df01f179a2d4281372115d6e637a11fa76e2fb7cdb1c643b30f9fc91e08`）均保持**严格冻结**。
+  - 由于供体本机 CLT SDK 版本编译出的 Mach-O 字节与上游编译环境存在预期差异，默认源码构建**仅在 `/Volumes/GGScratch` 的临时构建树中**，对严格白名单内的 **7 项同源编译开源辅助工具**（`common/ripatch`、`golden/26B131/display_state_shim`、`golden/26B131/corewifi_compat`、`golden/26B131/windowserver_filter_shim`、`25G342/corespotlight_compat_shim`、`common/codeid_carrier` 与 `common/fl`）及 **3 项供体现场内核修补材料**（`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`）执行受控重封：逐件通过文件类型、Mach-O 架构/切片、导出符号或静态库对象、ad-hoc `codesign --verify --strict --all-architectures` 及功能探针校验（其中 `common/fl` 须通过私有 APFS 卷组的真实 firmlink `set`/`get` 读写试验）后，方可通过 `pipeline/lock.py` 更新对应锁行摘要并在宿主记录完整 provenance（绝不回写宿主下载锁或已签名发布清单；任何非白名单锁差异均会立即中止构建并丢弃整棵临时树）。
 - **供体现场编译 `26B131` 内核修补材料与原子 `<fingerprint>` 缓存**：
   - 首次冷构建时，插件在 Tahoe `25G342` 供体上基于已验证的 Apple 输入（`26B131` IPSW、`25G342` KDK 与供体系统卷 `System/Library/Extensions`）离线链接引导用 `BootKernelExtensions.kc`，并从固定版本的公开 `hao-patcher` 源码（`dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc`）现场编译并交叉验证三项内核修补材料（`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`）。
   - 验证通过（且本轮目标盘最终 `BootKernelExtensions.kc` 绑定与签名 EFI 校验全部通过）后，宿主将整组文件（`provenance.json`、`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`）原子提交至 `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/`，其中 `<fingerprint>` 是由宿主与供体系统/工具链固定身份计算出的 64 位小写十六进制 SHA-256。
@@ -125,8 +142,8 @@
 启用插件后，Reims-Go 侧边栏会显示 **Golden Gate (macOS 27)** 入口。打开面板时通过 `status` 查询宿主运行时兼容性、输入材料预检（`sourceInputs*`、`cachedKDK*`、`cachedPSPReady`）、预编译 GPU kext 就绪状态、宿主机硬件上限、停机供体列表（`donors`）、已登记的锁定 Golden Gate 虚拟机列表（`lockedVMs`）及当前面板 Sidecar 持有的活动任务（`activeOperation`）。
 
 - **从供体构建（Build from Donor）**：
-  - 默认构建模式（未选择发布清单）下，未准备 `cache/source-inputs/` **不再阻塞提交按钮**。表单内嵌提示条会根据 `sourceInputsMode` 与 `cachedPSPReady` 展示当前状态：手工原版 `r44` 已验证时标绿（`manual-r44`）；已有本机生成缓存组时提示构建时核对供体身份（`generated-candidate`）；首次冷构建时以普通信息样式提示首次构建会从 Dortania 下载 `PatcherSupportPkg 2.0.5` 并在 Tahoe 供体生成内核修补材料（提醒先在供体安装 Xcode Command Line Tools 和 Python 3.14，首次构建需要额外时间，同时保留「刷新」按钮与可展开的旧目录 I/O 诊断）。选取发布清单或切换到「导入已有磁盘」会隐藏默认提示条，并按对应模式的约束校验。
-  - 选择停机的 Tahoe 供体虚拟机及可选 SSH 用户名覆盖；开启在线下载 IPSW，或通过 `pick-path` 选取并通过 `inspect-ipsw` 检查本地 `27.2.1`（`26B131`）Restore IPSW；选取本地 Tahoe `25G342` KDK DMG（当 `cachedKDKPresent` 为 `true` 时可直接使用缓存路径 `cachedKDKPath`）；按需选择已签名（或显式允许未签名的）发布清单。
+  - 默认构建模式（未选择发布清单）下，未准备 `cache/source-inputs/` **不再阻塞提交按钮**。表单内嵌提示条会根据 `sourceInputsMode` 与 `cachedPSPReady` 展示当前状态：手工原版 `r44` 已验证时标绿（`manual-r44`）；已有本机生成缓存组时提示构建时核对供体身份（`generated-candidate`）；首次冷构建时以普通信息样式提示首次构建会自动获取独立版 `CPython 3.14.10` 与 `PatcherSupportPkg 2.0.5` 并在 `/Volumes/GGScratch` 编译开源辅助工具与内核修补材料（提醒先在供体安装 Xcode Command Line Tools、配置免交互 SSH / 免密 `sudo`、正常关机并选择空间充足的宿主工作目录 `workDir`，同时保留「刷新」按钮与可展开的旧目录 I/O 诊断）。选取发布清单或切换到「导入已有磁盘」会隐藏默认提示条，并按对应模式的约束校验。
+  - 选择停机的 Tahoe 供体虚拟机、可选 SSH 用户名覆盖（`sshUser`）及可选**本机 SSH 私钥路径**（`sshKeyPath`，例如 `C:\Users\Rei\.ssh\id_ed25519_spark`，可通过 `pick-path` 选取；留空则沿用 Windows OpenSSH 默认密钥/`ssh-agent`；宿主仅校验本机常规文件元数据并以 `-i <path> -o IdentitiesOnly=yes` 传入，私钥内容不会读入内存、写入日志或落盘保存）；开启在线下载 IPSW，或通过 `pick-path` 选取并通过 `inspect-ipsw` 检查本地 `27.2.1`（`26B131`）Restore IPSW；选取本地 Tahoe `25G342` KDK DMG（当 `cachedKDKPresent` 为 `true` 时可直接使用缓存路径 `cachedKDKPath`）；按需选择已签名（或显式允许未签名的）发布清单。
   - 填写虚拟机名称（`1–64` 字符，默认 `macos-goldengate`，不可与供体同名）、可选 `targetDir` 与 `workDir`、目标磁盘大小（`>= 80 GiB`）、CPU 核数、内存、分辨率、GPU（`auto` 或物理显卡）、Reims GPU kext 注入开关及注册后立即启动开关（`start`）。
   - `build` 会在 `< 100ms` 内返回 `operationId`；面板按 `download -> prepare -> assemble -> upload -> complete` 轮询进度，并支持协作取消（**取消**）。
 - **导入已有磁盘（Import Existing Disk）**：
@@ -147,14 +164,14 @@
 
 #### 1. 终端前台直连 CLI（`reims-goldengate.exe` —— 推荐用于 `build` 与 `import`）
 
-请将下方 PowerShell 示例中的 Reims-Go 数据根目录（`$root`）、供体虚拟机名（`Tahoe`）、SSH 用户名（`rei`）、本地输入文件/目录路径与 `operationId` 替换为你的实际值；后续查询 `operation-status` 时须指定与启动时相同的 `--data-dir`（`<pluginDataDir>`）：
+请将下方 PowerShell 示例中的 Reims-Go 数据根目录（`$root`）、供体虚拟机名（`Tahoe`）、SSH 用户名（`rei`）、可选本机 SSH 私钥路径（`sshKeyPath`，留空沿用 OpenSSH 默认密钥/`ssh-agent`，私钥内容不会读入日志或落盘）、本地输入文件/目录路径与 `operationId` 替换为你的实际值；后续查询 `operation-status` 时须指定与启动时相同的 `--data-dir`（`<pluginDataDir>`）：
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
 $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.4\bin\reims-goldengate.exe'
 & $gg --data-dir $dir status
-& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=rei downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
+& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=rei 'sshKeyPath=C:\Users\Rei\.ssh\id_ed25519_spark' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
 & $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files\EFI'
 & $gg --data-dir $dir operation-status operationId=import-01
 ```
@@ -258,7 +275,7 @@ reims-go plugin run reims.goldengate repair-opencore `
 | `status` | 同步 | 返回运行时兼容性（`supported`、`runtimeCommit`）、输入材料预检七字段（`sourceInputsDir`、`sourceInputsMissing`、`sourceInputsError`、`cachedKDKPresent`、`cachedKDKPath`、`sourceInputsMode`、`cachedPSPReady`）、`prebuiltKextsReady`、`27.2.1` / `26B131` / `25G342` 目标版本信息、空间门槛、宿主机硬件摘要、停机供体 `donors`、锁定虚拟机 `lockedVMs`（含逐虚拟机的 `backupReady` 与 `opencoreTampered`）以及当前进程自身的 `activeOperation`（可选 `dataRoot`）。 |
 | `pick-path` | 同步 | 打开 Windows 原生文件或目录选择框（`kind` = `file` 或 `dir`，可选 `title`、`filter`、`initialPath`），返回 `path`、`name` 与 `canceled`。 |
 | `inspect-ipsw` | 同步 | 检查本地 Restore IPSW（`ipswPath`），返回 `name`、`sizeBytes`、`version`、`build`、`supported` 与 `reason`。 |
-| `build` | RPC 异步 / `wait=true` 同步 | 从停机的 Tahoe 供体组装并注册 Golden Gate 虚拟机（`name`、`donorName`、`sshUser`、`downloadIPSW`、`ipswPath`、`kdkPath`、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`、`diskSizeGiB`、`workDir`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
+| `build` | RPC 异步 / `wait=true` 同步 | 从停机的 Tahoe 供体组装并注册 Golden Gate 虚拟机（`name`、`donorName`、`sshUser`、可选 `sshKeyPath`［本机 SSH 私钥文件，如 `C:\Users\Rei\.ssh\id_ed25519_spark`；留空沿用 OpenSSH 默认密钥/`ssh-agent`，私钥内容不会读入日志或落盘］、`downloadIPSW`、`ipswPath`、`kdkPath`、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`、`diskSizeGiB`、`workDir`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
 | `import` | RPC 异步 / `wait=true` 同步 | 导入已有 Golden Gate 磁盘并注册虚拟机（`name`、`diskPath`、`openCorePath`、`efiDir`、`ovmfDir`、`ipswPath`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
 | `operation-status` | 同步 | 传入显式 `operationId` 时跨进程读取内存或 `<pluginDataDir>/operations/<id>.json` 快照（未找到返回 `-32004` `GG_OPERATION_NOT_FOUND`）；省略或传空 `operationId` 时仅返回当前 Sidecar 持有的 `running`/`canceling` 活动任务（否则为 `{"operation": null}`），并重置宿主 5 分钟 Sidecar 空闲计时器。 |
 | `cancel` | 同步（仅限持有者） | 在发起该任务的 Sidecar/进程内请求协作取消（`operationId`）并回收供体会话与临时文件；外部进程调用时提示回原面板取消或在原终端按 `Ctrl+C`。 |
@@ -271,15 +288,16 @@ reims-go plugin run reims.goldengate repair-opencore `
 
 | 错误码 | 含义说明 | 处理方法 |
 | :--- | :--- | :--- |
-| `GG_DONOR_PYTHON` | 非交互 SSH `BatchMode` 会话在供体 `PATH` 中找不到 `python3.14`（在查找目标磁盘前即检查；仅在桌面交互终端配置文件中生效的 `PATH` 未必对非交互 SSH 可见）。 | 启动 Tahoe `25G342` 供体，将 Python 3.14 安装至非交互 SSH 可解析的路径，使用实际构建所用的同一 SSH 账户执行 `python3.14 --version` 验证通过后正常关机重试。 |
+| `GG_DISK_IDENTITY` | 格式化或分区前的每会话 256 位磁盘扇区标记校验失败：`scratch.qcow2` 或 `target.qcow2` 未能在客体内部物理整盘（`disk[0-9]+`）上唯一命中、标记或 ATA 序列号冲突、`/Volumes/GGScratch` 与已有卷/挂载点重名，或无法确切排除供体当前启动系统与 Data 卷对应的 APFS physical store（在**零磁盘写入**状态下立即中止）。 | 确认已停机的供体虚拟机至少保留两个空闲 ICH9 AHCI SATA 端口（未额外手挂空白 SATA 盘或同名 `/Volumes/GGScratch` 卷），构建期间切勿热插拔磁盘，查看 `operation.errorDetail` 中的 QMP/BSD 盘映射诊断并使用干净 `workDir` 重试。 |
+| `GG_DONOR_PYTHON` | 固定独立版 **CPython 3.14.10**（`cpython-3.14.10+20261201-x86_64-apple-darwin-install_only.tar.gz`，SHA-256 `a64526ad7a225fc47b48b299f537f9abccbc615709c6fa4eb0c4d97d4543af03`）下载/桥接 SHA-256 校验失败、在 `/Volumes/GGScratch` 解包失败，或 `python/bin/python3.14 -I -B` 返回的版本/架构异常（现已不再要求或读取供体 `PATH` 上的手装 Python）。 | 若归档下载失败请检查 GitHub Releases 网络连通性，删除 `<pluginDataDir>/cache/` 下可能损坏的 CPython 归档，确认承载 `/Volumes/GGScratch` 的 Windows 宿主 `workDir` 可用空间充足且磁盘 I/O 正常后重试。 |
 | `GG_DONOR_CLT` | 供体缺少 Apple Xcode Command Line Tools（`xcode-select`、`clang`、`clang++`、`ld`、`llvm-objdump`、`macosx` SDK、`codesign` 或 `git`），或 x86-64 编译/链接/`codesign` 冒烟探测失败。 | 启动 Tahoe `25G342` 供体，安装匹配的 Command Line Tools（`xcode-select --install`），使用同一免密 SSH 用户跑通完整非交互预检命令后正常关机重试。 |
 | `GG_PSP_DOWNLOAD` / `GG_PSP_HASH` | 从 Dortania 下载 `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）中断或 HTTP 失败（`GG_PSP_DOWNLOAD`），或文件大小/SHA-256 校验未通过（`GG_PSP_HASH`，期望 `853,972,480` 字节与 SHA-256 `1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3`）。 | 检查访问 GitHub Releases 的网络连通性后重试（中断的 `.part` 会自动断点续传，校验失败的 `.part` 会自动清理），或将校验无误的 `Universal-Binaries.dmg` 放入 `<pluginDataDir>/cache/Universal-Binaries.dmg`（若旧目录 `cache/source-inputs/` 中存在损坏副本，请替换或移除）。 |
 | `GG_BOOTSTRAP_KC` | 离线引导用 `BootKernelExtensions.kc` 链接（`kmutil create`）退出码非零、缺少必需的 kext 成员（如 `com.apple.kernel` 或 `com.apple.iokit.IOSurface`）或内层内核 UUID/架构不符。 | 查看 `operation.errorDetail` 中的 `kmutil` stderr、root 构建号与缺失 bundle ID；确认供体为未修改的 x86-64 Tahoe `25G342` 系统，且 `25G342` KDK 与 `26B131` Restore IPSW 完整无损。 |
 | `GG_FINAL_BIND` | 目标盘最终 `BootKernelExtensions.kc` 绑定失败（`kc_bind.py` 既未能与参考绑定核对出 `mode=binder`，也未能完成通过验证的 `26B131` `mode=binder-only` 绑定）。 | 查看 `operation.errorDetail` 报告的两个 KC SHA-256、绑定模式与原始拒绝理由或失败 `CODE_LINES`；确认供体系统卷、`25G342` KDK 与 `26B131` IPSW 未经篡改且与固定构建号一致，清理目标目录后重试。 |
 | `GG_KEXT_SIGNATURE` | 交付副本 `IntelCommpage.kext` 或导出 EFI 内 kext 的临时签名（`codesign`）及签后 `__DATA,__ic_table` 地址表/bundle 完整性核验未通过（在注册虚拟机前中止交付）。 | 检查供体 `codesign` 是否工作正常、确认供体/宿主临时工作区与目标盘剩余空间充足且无外部进程篡改暂存文件后重试。 |
-| `GG_FIRMLINK_TOOL` | firmlink 辅助工具（`common/fl`）缺少所需权限/entitlement，或无法在 Tahoe 供体上运行并建立/读回 APFS firmlink（`GG_FIRMLINK_TOOL rc=...`；配套 `GG_TOOL_PIN` 表示固定辅助工具哈希不匹配）。 | **请勿**去寻找已 `404` 的 `lythka/hao-assets` 旧附件；核对 `operation.errorDetail` 记录的供体构建号（`25G342`）、CLT 工具链与测试卷诊断信息，确认使用的是完整官方发布的 `reims.goldengate` 安装包（反馈问题时请附上该诊断记录）。 |
+| `GG_FIRMLINK_TOOL` | APFS firmlink 辅助工具（`common/fl`，按 `x86_64` 与 `-mmacosx-version-min=26.0` 编译）编译、ad-hoc 签名或执行失败，或在一次性隔离快照供体会话中的私有 1 GiB APFS System/Data 卷组 `set`/`get` firmlink 读写探针未通过（`GG_FIRMLINK_TOOL rc=...`；例如临时 `donor-opencore.qcow2` 注入的 `csr-active-config=03080000` 与 `amfi_get_out_of_my_way=1` 未生效时触发 `rc=137` / `amfid` 拒绝；配套 `GG_TOOL_PIN` 表示辅助工具校验或受控重封未通过）。 | **请勿**去寻找已 `404` 的 `lythka/hao-assets` 旧附件，也**无需**手工关闭供体原盘 SIP；确认供体为正常关机的公版 Reims-Go x86-64 Tahoe `25G342` 虚拟机（带完整非 Vault 的 `opencore.qcow2` 以便生成临时隔离 EFI）且已安装匹配的 CLT（`xcode-select --install`），并查看 `operation.errorDetail` 诊断信息（反馈问题时请附上该记录）。 |
 
-配套预检诊断码——如 `GG_DONOR_IDENTITY` / `GG_DONOR_ACCESS`（供体 CPU/构建号不符，或免交互 SSH / `sudo -n true` 失败）、`GG_KDK_HASH` / `GG_IPSW_HASH` / `GG_KDK_PAYLOAD`（KDK 或 IPSW DMG 损坏）、`GG_SPACE`（宿主、供体工作区、缓存卷或临时 scratch 可用 GiB 不足）以及 `GG_REPAIR_INPUT` / `GG_GENERATED_UPLOAD`（修补材料交叉校验或缓存回传校验失败）——均会保留已有有效缓存并在 `operation.errorDetail` 中指出具体失败项。
+配套预检诊断码——如 `GG_DONOR_IDENTITY` / `GG_DONOR_ACCESS`（供体 CPU/构建号不符、免交互 SSH / `sudo -n true` 失败，或显式 `sshKeyPath` 认证被拒 / 加密私钥未解锁到 `ssh-agent`）、`GG_KDK_HASH` / `GG_IPSW_HASH` / `GG_KDK_PAYLOAD`（KDK 或 IPSW DMG 损坏）、`GG_SPACE`（宿主 `workDir`、`targetDir`、缓存卷或 `/Volumes/GGScratch` 可用 GiB 不足）、`GG_TOOL_SOURCE` / `GG_TOOL_PIN`（宿主固定 Git 源码 bundle 准备失败、辅助工具校验未通过或非白名单锁差异）以及 `GG_REPAIR_INPUT` / `GG_GENERATED_UPLOAD`（修补材料交叉校验或缓存回传校验失败）——均会保留已有有效缓存并在 `operation.errorDetail` 中指出具体失败项。
 
 ## 权限清单与插件设置
 
@@ -294,7 +312,7 @@ reims-go plugin run reims.goldengate repair-opencore `
 ### 插件设置
 
 - `data_root`（`string`，默认 `""`，应用级）：可选覆盖 Reims-Go 便携运行时与虚拟机目录位置；留空时由插件从 `<pluginDataDir>` 自动向上定位（不会改变 `<pluginDataDir>/cache/` 或 `<pluginDataDir>/operations/` 的位置）。
-- `ssh_user`（`string`，默认 `""`，`x-scope: "vm"`）：连接指定供体虚拟机时默认使用的客体 SSH 用户名。
+- `ssh_user`（`string`，默认 `""`，`x-scope: "vm"`）：连接指定供体虚拟机时默认使用的客体 SSH 用户名（可选本机私钥路径通过单次构建参数 `sshKeyPath` 传入，不写入全局持久化设置）。
 
 ## 锁定 OpenCore 与安全启动
 

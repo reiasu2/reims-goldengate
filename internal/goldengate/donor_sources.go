@@ -1,0 +1,140 @@
+package goldengate
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+const oclpCommit = "e2107e05d9ce574e9ac3fd8b223e20a2edb7ba53"
+const codeidRuntimeCommit = "33a0a0404d3f5c3008c79e295026ea99bee563eb"
+
+var donorSources = [...]struct{ ID, Repo, Commit string }{
+	{"donor-oclp-source", "dortania/OpenCore-Legacy-Patcher", oclpCommit},
+	{"donor-codeid-source", "lythka/hao-runtime", codeidRuntimeCommit},
+}
+
+type DonorAsset struct {
+	name string
+	info os.FileInfo
+	sha  string
+}
+
+func (a DonorAsset) open(root *os.Root) (*os.File, error) {
+	file, err := openLocalReleaseAsset(root, a.name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && (!os.SameFile(a.info, info) || stamp(a.info) != stamp(info)) {
+		err = errors.New("donor cache asset changed after verification")
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+func inspectDonorAsset(ctx context.Context, root *os.Root, name string) (DonorAsset, error) {
+	file, err := openLocalReleaseAsset(root, name)
+	if err != nil {
+		return DonorAsset{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return DonorAsset{}, err
+	}
+	digest := sha256.New()
+	if _, err := io.Copy(digest, downloadReader{ctx, file}); err != nil {
+		return DonorAsset{}, err
+	}
+	asset := DonorAsset{name, info, hex.EncodeToString(digest.Sum(nil))}
+	verified, err := asset.open(root)
+	if err != nil {
+		return DonorAsset{}, err
+	}
+	return asset, verified.Close()
+}
+
+func prepareDonorBundles(ctx context.Context, root *os.Root, assets map[string]DonorAsset, progress func(ProgressEvent)) error {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return errors.New("GG_TOOL_SOURCE: Git is required on the host to prepare pinned donor source bundles")
+	}
+	work, err := os.MkdirTemp(root.Name(), ".donor-bundles-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	gitRun := func(dir string, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, git, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	const ref = "refs/heads/goldengate"
+	for _, source := range donorSources {
+		name := source.ID + "-" + source.Commit + ".bundle"
+		path := filepath.Join(root.Name(), name)
+		verify := filepath.Join(work, source.ID+"-verify")
+		if _, err := gitRun(work, "init", "--bare", "--quiet", verify); err != nil {
+			return err
+		}
+		check := func(path string) error {
+			heads, err := gitRun(verify, "bundle", "list-heads", path)
+			if err != nil {
+				return err
+			}
+			if heads != source.Commit+" "+ref {
+				return errors.New("unexpected pinned source bundle ref")
+			}
+			_, err = gitRun(verify, "bundle", "verify", path)
+			return err
+		}
+		asset, err := inspectDonorAsset(ctx, root, name)
+		if err == nil {
+			err = check(path)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			progress(ProgressEvent{StepDownload, 0, "Preparing pinned Git source for " + source.Repo})
+			repo := filepath.Join(work, source.ID)
+			if _, err := gitRun(work, "init", "--bare", "--quiet", repo); err != nil {
+				return err
+			}
+			if _, err := gitRun(repo, "fetch", "--no-tags", "https://github.com/"+source.Repo+".git", source.Commit+":"+ref); err != nil {
+				return fmt.Errorf("GG_TOOL_SOURCE: %s: %w", source.Repo, err)
+			}
+			staged := filepath.Join(work, name)
+			if _, err := gitRun(repo, "bundle", "create", staged, ref); err != nil {
+				return err
+			}
+			if err := check(staged); err != nil {
+				return err
+			}
+			if err := os.Rename(staged, path); err != nil {
+				return err
+			}
+			asset, err = inspectDonorAsset(ctx, root, name)
+			if err != nil {
+				return err
+			}
+		}
+		assets[source.ID] = asset
+	}
+	return nil
+}

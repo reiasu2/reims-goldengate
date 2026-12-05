@@ -1,9 +1,21 @@
 package goldengate
 
 import (
+	"os"
 	"syscall"
 	"unsafe"
 )
+
+func volumeID(dir string) (uint64, error) {
+	file, err := os.Open(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	var info syscall.ByHandleFileInformation
+	err = syscall.GetFileInformationByHandle(syscall.Handle(file.Fd()), &info)
+	return uint64(info.VolumeSerialNumber), err
+}
 
 var getDiskFreeSpaceEx = syscall.NewLazyDLL("kernel32.dll").NewProc("GetDiskFreeSpaceExW")
 

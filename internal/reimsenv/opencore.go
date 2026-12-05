@@ -239,31 +239,42 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		}
 		return boot, efi, r.convertDisk(ctx, source, boot, true)
 	}
+	return boot, efi, r.packOpenCoreEFI(ctx, stage, efi, boot, false)
+}
+
+func (r Runtime) packOpenCoreEFI(ctx context.Context, stage, efi, boot string, requireESP bool) error {
 	rawPath := filepath.Join(stage, "efi.img")
 	if _, err := r.Tool(ctx, stage, r.QemuImg, "convert", "-O", "raw", "fat:"+filepath.ToSlash(efi), rawPath); err != nil {
-		return "", "", err
+		return err
 	}
 	gptPath := filepath.Join(stage, "efi-gpt.img")
 	wrapped, err := goldengate.WrapMBRFATAsGPTESP(rawPath, gptPath)
 	if err != nil {
-		return "", "", fmt.Errorf("wrap OpenCore EFI partition: %w", err)
+		return fmt.Errorf("wrap OpenCore EFI partition: %w", err)
 	}
 	if wrapped {
-		return boot, efi, r.convertDisk(ctx, gptPath, boot, true)
+		return r.convertDisk(ctx, gptPath, boot, true)
+	}
+	if requireESP {
+		return errors.New("temporary donor OpenCore must contain a GPT EFI System Partition")
 	}
 	raw, err := os.OpenFile(rawPath, os.O_RDWR, 0)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	// Keep the legacy conversion for synthetic images from the test tool.
 	_, err = raw.WriteAt([]byte{0xef}, 446+4)
 	if err := errors.Join(err, raw.Close()); err != nil {
-		return "", "", err
+		return err
 	}
-	return boot, efi, r.convertDisk(ctx, rawPath, boot, true)
+	return r.convertDisk(ctx, rawPath, boot, true)
 }
 
 func (r Runtime) extractOpenCoreEFI(ctx context.Context, imagePath, stage string) (string, error) {
+	return r.extractEFI(ctx, imagePath, stage, goldengate.ExtractEFIFromRawImage)
+}
+
+func (r Runtime) extractEFI(ctx context.Context, imagePath, stage string, extract func(string, string) error) (string, error) {
 	format, err := inspectDisk(ctx, r, imagePath, true)
 	if err != nil {
 		return "", err
@@ -276,7 +287,7 @@ func (r Runtime) extractOpenCoreEFI(ctx context.Context, imagePath, stage string
 		}
 	}
 	efi := filepath.Join(stage, "boot")
-	if err := goldengate.ExtractEFIFromRawImage(raw, efi); err != nil {
+	if err := extract(raw, efi); err != nil {
 		return "", fmt.Errorf("extract EFI from %s: %w", imagePath, err)
 	}
 	return efi, nil

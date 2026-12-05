@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import uuid
 
 work, assembly, kit = map(Path, sys.argv[1:4])
 target, mode, fingerprint, action = sys.argv[4:]
@@ -185,18 +186,35 @@ def assemble_record():
     volumes = build["volumes"]
     require(re.fullmatch(r"disk[0-9]+", target) and volumes["esp"] in (target + "s1", "/dev/" + target + "s1"),
             "unexpected EFI partition")
+    disk = plist("info", "-plist", target)
+    block_size = disk["DeviceBlockSize"]
+    require(disk["WholeDisk"] and disk["Internal"] and block_size in (512, 4096), "invalid target whole disk")
+    fd = os.open("/dev/r" + target, os.O_RDONLY)
+    try:
+        gpt = os.pread(fd, block_size, block_size)
+    finally:
+        os.close(fd)
+    require(len(gpt) == block_size and gpt[:8] == b"EFI PART", "missing target GPT header")
+    disk_uuid = uuid.UUID(bytes_le=gpt[56:72])
+    require(disk_uuid.int != 0, "empty target GPT disk UUID")
     containers = plist("apfs", "list", "-plist")["Containers"]
     stores = [item for item in containers
               if [store["DeviceIdentifier"] for store in item["PhysicalStores"]] == [target + "s2"]]
     require(len(stores) == 1, "missing target APFS container")
-    assert_volumes = {item["DeviceIdentifier"] for item in stores[0]["Volumes"]}
-    require({volumes["system"], volumes["preboot"]} <= assert_volumes, "System/Preboot lies outside the target disk")
+    roles = {item["DeviceIdentifier"]: set(item["Roles"]) for item in stores[0]["Volumes"]}
+    group = uuid.UUID(build["group_uuid"])
+    require(group.int != 0, "empty target APFS volume group UUID")
+    for name in ("system", "data", "preboot"):
+        device = volumes[name]
+        require(roles.get(device) == {name.title()},
+                name + " lies outside the target APFS container or has the wrong role")
+        if name != "preboot":
+            info = plist("info", "-plist", device)
+            require(uuid.UUID(info["APFSVolumeGroupID"]) == group, name + " disagrees with the assembled APFS volume group")
     with mount(volumes["system"], "system") as system:
         require(sha(system / kc_rel) == kc_hash, "target System BootKC SHA mismatch")
     with mount(volumes["preboot"], "preboot") as preboot:
-        group = build["group_uuid"]
-        require(re.fullmatch(r"[A-Fa-f0-9-]{36}", group), "invalid APFS volume group")
-        require(sha(preboot / group / "boot" / kc_rel) == kc_hash, "target Preboot BootKC SHA mismatch")
+        require(sha(preboot / build["group_uuid"] / "boot" / kc_rel) == kc_hash, "target Preboot BootKC SHA mismatch")
 
     payload = export / "payload"
     require(hashes(payload, Path("EFI")) == {name: digest for name, digest in upstream["files"].items() if name.startswith("EFI/")},
@@ -258,6 +276,7 @@ def assemble_record():
                         "GG_KEXT_SIGNATURE")
     record = dict(schema=1, source_mode=mode, fingerprint=fingerprint, boot_kc_sha256=kc_hash,
                   boot_kc_uuid=boot_uuid, kernel_uuid=kernel_uuid, reference_mode=reference_mode,
+                  target_disk_uuid=str(disk_uuid), target_volume_group_uuid=str(group),
                   reference_reason=reference_reason, mode=rec["mode"], recipe=recipe,
                   restamped=table["restamped"], table_sha256=table["sha256"] or "",
                   pre_signature_kext_sha256=before_sha, signed_kext_sha256=after_sha,

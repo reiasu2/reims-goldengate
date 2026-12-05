@@ -76,9 +76,10 @@
       guideTitle: '快速上手教程',
       guideSubtitle: '3 步完成构建、导入与安全启动',
       guideStep1Title: '准备供体与环境',
-      guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间。',
-      guideStep1Line2: '在 macOS 26 Tahoe（25G342）供体安装 Xcode Command Line Tools（xcode-select --install）与 Python 3.14，配置免密 SSH 与 sudo，用实际免密 SSH 账户跑完下方预检命令后正常关机；并准备好本地 25G342 KDK。',
-      guideStep1Line3: '默认构建首次会自动从 Dortania 下载 PatcherSupportPkg 2.0.5 并在供体现场生成内核修补材料（首次需要额外时间），后续构建自动复用本机生成缓存或已验证的手工 r44 缓存；选择 Release Manifest 时仅使用清单声明的附件。',
+      guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间；构建会在宿主工作目录挂载临时稀疏工作盘，无需把供体自身虚拟盘扩到 200+ GB。',
+      guideStep1Line2: '在 macOS 26 Tahoe（25G342）供体安装 Xcode Command Line Tools（xcode-select --install），配置免密 SSH 与 sudo（如需自定义私钥可在下方填写本机私钥路径），用实际免密 SSH 账户跑完下方预检命令后正常关机；并准备好本地 25G342 KDK。',
+      guideStep1Line3: '默认构建会自动获取固定独立版 CPython 3.14.10 与 Dortania PatcherSupportPkg 2.0.5 并在供体现场生成内核修补材料（无需在供体手动安装 Python，首次需要额外时间），后续构建自动复用本机生成缓存或已验证的手工 r44 缓存；选择 Release Manifest 时仅使用清单声明的附件。',
+      guideStep1Line4: '构建期间仅在一次性隔离快照中使用临时 OpenCore 放宽 SIP/AMFI 权限以完成目标盘 firmlink 装配，结束后立即销毁，不会改动供体原盘、原 OpenCore 或原始 SIP 设置。',
       guideStep2Title: '构建或导入',
       guideStep2BuildLabel: '从供体构建：',
       guideStep2BuildDesc: '选择供体、本地 KDK（或复用缓存）与自动下载或本地 26B131 IPSW → 填名称 → 点「开始构建」并保持面板打开；也可在终端前台直接运行 reims-goldengate.exe。',
@@ -109,12 +110,12 @@
       guideSshStep3Post: '，并在供体终端执行：',
       guideSshStep4Lead: '配置免密 sudo：',
       guideSshStep4Pre: '在供体 macOS 终端执行以下命令：',
-      guideSshStep5Lead: '安装 Xcode CLT 与 Python 3.14：',
-      guideSshStep5Desc: '在供体安装 Xcode Command Line Tools 及 Python 3.14（确认 python3.14 在非交互 SSH PATH 中可用）：',
+      guideSshStep5Lead: '安装 Xcode Command Line Tools：',
+      guideSshStep5Desc: '只需在供体安装 Xcode Command Line Tools（插件会自动获取固定独立版 CPython 3.14.10，无需手动安装 Python）：',
       guideSshStep6Lead: 'SSH 预检后正常关机：',
       guideSshStep6Pre: '用实际免密 SSH 账户运行下列检查命令并确认全部通过，随后将供体',
       guideSshStep6Strong: '正常关机',
-      guideSshStep6Post: '（不要挂起，且弹出安装盘）：',
+      guideSshStep6Post: '（不要挂起，且弹出安装盘；构建仅在一次性隔离快照中运行，不会改动供体原盘、原 OpenCore 或原始 SIP 设置）：',
       guideFootnote: '提示：当前为实验测试版，macOS 27 混合环境存在已知小瑕疵（如「系统设置」侧边栏部分图标缺失），仅供尝鲜与测试。',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
@@ -171,6 +172,9 @@
       fieldSSHUserDescDefault: '留空将使用供体已保存的默认 SSH 用户名。',
       fieldSSHUserDescSaved: '留空将使用供体已保存用户名：{user}',
       errSSHUserInvalid: 'SSH 用户名仅支持字母、数字、点、下划线或连字符。',
+      fieldSSHKeyPath: '本机 SSH 私钥路径（可选）',
+      fieldSSHKeyPathDesc: '留空则使用 OpenSSH 默认密钥或 ssh-agent；仅传入本地文件路径，不会读取私钥内容。',
+      fieldSSHKeyPathPlaceholder: 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark',
       fieldDownloadIPSW: '自动下载 macOS 27 IPSW',
       fieldDownloadIPSWDesc: '开启后由构建流程自动下载并校验所需 IPSW，否则使用下方选择的本地 IPSW。',
       fieldIPSW: '本地 IPSW 固件',
@@ -190,7 +194,7 @@
       sourceInputsGeneratedTitle: '本机生成缓存已就绪',
       sourceInputsGeneratedBody: '本机已有完整生成缓存组，已就绪，构建时将核对所选供体身份后复用。',
       sourceInputsOnDonorTitle: '将由 Tahoe 供体自动生成修补材料',
-      sourceInputsOnDonorBody: '首次构建会从 Dortania 下载 PatcherSupportPkg 2.0.5，并在 Tahoe 供体生成内核修补材料。请先安装 Xcode Command Line Tools 和 Python 3.14。首次构建需要额外时间。',
+      sourceInputsOnDonorBody: '首次构建会自动获取固定独立版 CPython 3.14.10 与 Dortania PatcherSupportPkg 2.0.5，并在 Tahoe 供体一次性隔离快照中生成内核修补材料（不改动供体原盘与原始 SIP 设置）。请先在供体安装 Xcode Command Line Tools。首次构建需要额外时间。',
       sourceInputsUnknownTitle: '尚未完成源材料检查',
       sourceInputsUnknownBody: '插件数据目录暂不可用或尚未完成检查，请确认宿主数据目录配置后点刷新；实际构建时将再次核验。',
       sourceInputsLegacyTitle: '当前后端未报告生成能力',
@@ -289,6 +293,7 @@
       footerKDKRequired: '未检测到缓存 KDK，请先选择本地 Tahoe {donorBuild} KDK (.dmg)。',
       footerBlocked: '请先完善上方必填项或修复校验错误。',
       pickTargetDirTitle: '选择虚拟机目标目录',
+      pickSSHKeyTitle: '选择本机 SSH 私钥文件',
       pickWorkDirTitle: '选择构建临时工作目录',
       pickIPSWTitle: '选择 macOS 27 IPSW 文件',
       pickKDKTitle: '选择本地 KDK 镜像 (.dmg)',
@@ -348,9 +353,10 @@
       guideTitle: 'Quick Start Guide',
       guideSubtitle: '3 steps to build, import & launch',
       guideStep1Title: 'Prepare Donor & Environment',
-      guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, with at least 120 GiB free space.',
-      guideStep1Line2: 'On your macOS 26 Tahoe (25G342) donor, install Xcode Command Line Tools (xcode-select --install) and Python 3.14, configure passwordless SSH & sudo, run the precheck command below via the actual SSH account, then shut down cleanly; also prepare the local 25G342 KDK.',
-      guideStep1Line3: 'The first default build automatically downloads PatcherSupportPkg 2.0.5 from Dortania and builds kernel repairs on the donor (takes longer); subsequent builds reuse the local generated cache or verified manual r44 cache. A Release Manifest uses only its declared assets.',
+      guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, with at least 120 GiB free space on the target drive; builds attach a temporary sparse scratch disk in the host work directory, so you do not need to expand the donor VM disk to 200+ GB.',
+      guideStep1Line2: 'On your macOS 26 Tahoe (25G342) donor, install Xcode Command Line Tools (xcode-select --install), configure passwordless SSH & sudo (optionally specify a local SSH private key path below), run the precheck command below via the actual SSH account, then shut down cleanly; also prepare the local 25G342 KDK.',
+      guideStep1Line3: 'Default builds automatically fetch pinned standalone CPython 3.14.10 and Dortania PatcherSupportPkg 2.0.5 to build kernel repairs on the donor (no manual Python install on the donor required; first build takes longer), and reuse the local generated cache or verified manual r44 cache on subsequent runs. A Release Manifest uses only its declared assets.',
+      guideStep1Line4: 'During build, a one-time isolated snapshot boots with a temporary OpenCore to relax SIP/AMFI only for target disk firmlink assembly and is destroyed immediately afterward — your original donor disk, OpenCore image, and SIP settings are never modified.',
       guideStep2Title: 'Build or Import',
       guideStep2BuildLabel: 'Build from Donor: ',
       guideStep2BuildDesc: 'pick your stopped donor, local KDK (or cached), and auto-download or local 26B131 IPSW → enter a name → click Build and keep this panel open, or run reims-goldengate.exe in a foreground terminal.',
@@ -381,12 +387,12 @@
       guideSshStep3Post: ' inside macOS, then run:',
       guideSshStep4Lead: 'Allow passwordless sudo: ',
       guideSshStep4Pre: 'Run this in donor macOS Terminal:',
-      guideSshStep5Lead: 'Install Xcode CLT & Python 3.14: ',
-      guideSshStep5Desc: 'Install Xcode Command Line Tools and Python 3.14 on the donor (ensure python3.14 is on the non-interactive SSH PATH):',
+      guideSshStep5Lead: 'Install Xcode Command Line Tools: ',
+      guideSshStep5Desc: 'Install only Xcode Command Line Tools on the donor (the plugin automatically fetches pinned standalone CPython 3.14.10; no manual Python install needed):',
       guideSshStep6Lead: 'Verify over SSH & shut down cleanly: ',
       guideSshStep6Pre: 'Run this precheck using the actual passwordless SSH account, then ',
       guideSshStep6Strong: 'shut down',
-      guideSshStep6Post: ' cleanly (no suspend state, installer ejected):',
+      guideSshStep6Post: ' cleanly (no suspend state, installer ejected; builds run only in a one-time isolated snapshot and never modify the original donor disk, OpenCore, or SIP settings):',
       guideFootnote: 'Note: Experimental alpha — macOS 27 hybrid guest has known quirks (e.g., missing System Settings sidebar icons). For testing only.',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
@@ -443,6 +449,9 @@
       fieldSSHUserDescDefault: 'Leave blank to use the donor VM’s saved SSH username.',
       fieldSSHUserDescSaved: 'Leave blank to use saved donor username: {user}',
       errSSHUserInvalid: 'SSH username may only contain letters, digits, dots, underscores, or hyphens.',
+      fieldSSHKeyPath: 'Local SSH Private Key Path (Optional)',
+      fieldSSHKeyPathDesc: 'Leave blank to use OpenSSH default identities or ssh-agent; only the local file path is passed, never the key contents.',
+      fieldSSHKeyPathPlaceholder: 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark',
       fieldDownloadIPSW: 'Download macOS 27 IPSW Automatically',
       fieldDownloadIPSWDesc: 'Download and verify the required IPSW automatically, or turn off to pick a local IPSW.',
       fieldIPSW: 'Local IPSW Firmware',
@@ -462,7 +471,7 @@
       sourceInputsGeneratedTitle: 'Local generated cache ready',
       sourceInputsGeneratedBody: 'A complete locally generated repair set is ready. The build will verify your selected donor identity and reuse it.',
       sourceInputsOnDonorTitle: 'Kernel repairs will be built on your Tahoe donor',
-      sourceInputsOnDonorBody: 'The first build downloads PatcherSupportPkg 2.0.5 from Dortania and builds the kernel repairs on your Tahoe donor. Install Xcode Command Line Tools and Python 3.14 on the donor first. The first build takes longer.',
+      sourceInputsOnDonorBody: 'The first build automatically fetches pinned standalone CPython 3.14.10 and Dortania PatcherSupportPkg 2.0.5, and builds kernel repairs in a one-time isolated snapshot of your Tahoe donor (without modifying the original donor disk or SIP settings). Install Xcode Command Line Tools on the donor first. The first build takes longer.',
       sourceInputsUnknownTitle: 'Source inputs check pending',
       sourceInputsUnknownBody: 'The plugin data directory is unavailable or has not been checked yet. Refresh after checking host data directory settings; the build will verify again.',
       sourceInputsLegacyTitle: 'Backend generation support not reported',
@@ -561,6 +570,7 @@
       footerKDKRequired: 'No cached KDK found. Select a local Tahoe {donorBuild} KDK (.dmg) file first.',
       footerBlocked: 'Complete required fields or resolve validation errors above.',
       pickTargetDirTitle: 'Choose VM Target Directory',
+      pickSSHKeyTitle: 'Choose Local SSH Private Key File',
       pickWorkDirTitle: 'Choose Build Work Directory',
       pickIPSWTitle: 'Choose macOS 27 IPSW File',
       pickKDKTitle: 'Choose Local KDK Image (.dmg)',
@@ -799,7 +809,8 @@
 
     if (state.mode === 'build') {
       const hasManifest = Boolean(trimPath(state.releaseManifestPath));
-      return Object.assign(shared, {
+      const sshKeyPath = trimPath(state.sshKeyPath);
+      const buildArgs = Object.assign(shared, {
         donorName: state.donorName || '',
         sshUser: String(state.sshUser || '').trim(),
         downloadIPSW: Boolean(state.downloadIPSW),
@@ -812,6 +823,10 @@
         workDir: trimPath(state.workDir),
         injectReimsGPU: Boolean(state.buildInjectGPU && kextsReady),
       });
+      if (sshKeyPath) {
+        buildArgs.sshKeyPath = sshKeyPath;
+      }
+      return buildArgs;
     }
 
     const openCorePath = trimPath(state.openCorePath);
@@ -975,6 +990,7 @@
       // Build mode
       donorName: '',
       sshUser: '',
+      sshKeyPath: '',
       downloadIPSW: false,
       ipswPath: '',
       ipswInspecting: false,
@@ -1315,6 +1331,8 @@
       const next = String(value ?? '');
       if (field === 'targetDir') {
         state.targetDir = next;
+      } else if (field === 'sshKeyPath') {
+        state.sshKeyPath = next;
       } else if (field === 'ipswPath') {
         state.ipswPath = next;
         invalidateIpswInspection();
@@ -2034,6 +2052,10 @@
         state.sshUser = e.target.value;
         notify();
       });
+
+      on('build-ssh-key-path', 'input', (e) => { setPath('sshKeyPath', e.target.value); });
+      on('btn-pick-ssh-key', 'click', () => { void pickPath('sshKeyPath', 'file', 'pickSSHKeyTitle'); });
+      on('btn-clear-ssh-key', 'click', () => { setPath('sshKeyPath', ''); });
 
       on('toggle-download-ipsw', 'change', (e) => {
         state.downloadIPSW = Boolean(e.target.checked);
@@ -2992,6 +3014,15 @@
       }
       setHidden(el('err-ssh-user'), !v.sshUserError);
       setText(el('err-ssh-user'), v.sshUserError ? t('errSSHUserInvalid') : '');
+
+      syncPathInput(
+        'build-ssh-key-path',
+        'btn-clear-ssh-key',
+        'btn-pick-ssh-key',
+        state.sshKeyPath,
+        t('fieldSSHKeyPathPlaceholder'),
+        locked,
+      );
 
       const dlToggle = el('toggle-download-ipsw');
       if (dlToggle) {

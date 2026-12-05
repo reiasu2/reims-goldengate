@@ -24,14 +24,18 @@ import (
 const maxEFIUploadBytes = 256 << 20
 
 type BridgeOptions struct {
-	GeneratedCache  string
-	Files           map[string]string
-	PSP             *PreparedPSP
-	ReleaseRoot     *os.Root
-	ReleaseMetadata map[string][]byte
-	FilesBySHA256   map[string]string
-	EFIDestPath     string
-	OnProgress      func(ProgressEvent)
+	GeneratedCache   string
+	Files            map[string]string
+	PSP              *PreparedPSP
+	ReleaseRoot      *os.Root
+	ReleaseMetadata  map[string][]byte
+	FilesBySHA256    map[string]string
+	EFIDestPath      string
+	OnProgress       func(ProgressEvent)
+	DonorCache       *os.Root
+	DonorAssets      map[string]DonorAsset
+	OperationID      string
+	OnToolProvenance func(ToolProvenance) error
 }
 
 type LoopbackBridge struct {
@@ -39,11 +43,12 @@ type LoopbackBridge struct {
 	Token    string
 	Uploaded <-chan struct{}
 
-	generated *generatedSession
-	server    *http.Server
-	cancel    context.CancelFunc
-	done      chan struct{}
-	serveErr  error
+	generated   *generatedSession
+	donorAssets map[string]DonorAsset
+	server      *http.Server
+	cancel      context.CancelFunc
+	done        chan struct{}
+	serveErr    error
 }
 
 func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBridge, error) {
@@ -61,10 +66,13 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 	token := hex.EncodeToString(tokenBytes[:])
 	auth := []byte("Bearer " + token)
 	files := maps.Clone(opts.Files)
+	donorAssets := maps.Clone(opts.DonorAssets)
 	releaseMetadata := maps.Clone(opts.ReleaseMetadata)
 	mirrored := maps.Clone(opts.FilesBySHA256)
 	uploaded := make(chan struct{})
 	var uploadMu sync.Mutex
+	var toolMu sync.Mutex
+	var toolsPosted bool
 
 	mux := http.NewServeMux()
 	var generated *generatedSession
@@ -78,6 +86,31 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 		mux.HandleFunc("GET /generated-inputs/{name}", generated.get)
 		mux.HandleFunc("POST /generated-inputs", generated.upload)
 		mux.HandleFunc("POST /final-binder-record", generated.finalBinder)
+		if opts.OnToolProvenance != nil {
+			mux.HandleFunc("POST /tool-provenance", func(w http.ResponseWriter, r *http.Request) {
+				var record ToolProvenance
+				if err := readGeneratedJSON(w, r, 256<<10, &record); err != nil {
+					generatedHTTPError(w, err)
+					return
+				}
+				if err := record.validate(opts.OperationID); err != nil {
+					http.Error(w, "GG_TOOL_PIN: "+err.Error(), http.StatusBadRequest)
+					return
+				}
+				toolMu.Lock()
+				defer toolMu.Unlock()
+				if toolsPosted {
+					http.Error(w, "tool provenance already recorded", http.StatusConflict)
+					return
+				}
+				if err := opts.OnToolProvenance(record); err != nil {
+					http.Error(w, "could not persist tool provenance", http.StatusInternalServerError)
+					return
+				}
+				toolsPosted = true
+				w.WriteHeader(http.StatusNoContent)
+			})
+		}
 	}
 	serveFile := func(w http.ResponseWriter, r *http.Request, path string, ok bool, releaseName string) {
 		if !ok {
@@ -123,6 +156,16 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 	}
 	mux.HandleFunc("GET /files/{key}", func(w http.ResponseWriter, r *http.Request) {
 		key := r.PathValue("key")
+		if asset, ok := donorAssets[key]; ok {
+			file, err := asset.open(opts.DonorCache)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			defer file.Close()
+			http.ServeContent(w, r, asset.name, asset.info.ModTime(), file)
+			return
+		}
 		path, ok := files[key]
 		if raw, exists := releaseMetadata[key]; exists && ok && key != pspID {
 			http.ServeContent(w, r, filepath.Base(path), time.Time{}, bytes.NewReader(raw))
@@ -164,8 +207,18 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET /session-lifetime", func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
 	mux.HandleFunc("POST /upload-efi", func(w http.ResponseWriter, r *http.Request) {
 		if generated != nil {
+			toolMu.Lock()
+			toolReady := opts.OnToolProvenance == nil || toolsPosted
+			toolMu.Unlock()
+			if !toolReady {
+				http.Error(w, "GG_TOOL_PIN: tool provenance required before EFI", http.StatusConflict)
+				return
+			}
 			generated.mu.Lock()
 			ready := generated.final != nil
 			generated.mu.Unlock()
@@ -237,7 +290,7 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 	}
 	bridge := &LoopbackBridge{
 		Addr: listener.Addr().String(), Token: token, Uploaded: uploaded,
-		generated: generated, server: server, cancel: cancel, done: make(chan struct{}),
+		generated: generated, donorAssets: donorAssets, server: server, cancel: cancel, done: make(chan struct{}),
 	}
 	go func() {
 		defer close(bridge.done)

@@ -21,6 +21,14 @@ var efiPartitionGUID = [16]byte{0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 
 
 // ExtractEFIFromRawImage copies the EFI directory of a FAT16 or FAT32 disk to destDir.
 func ExtractEFIFromRawImage(rawPath, destDir string) error {
+	return extractEFIFromRawImage(rawPath, destDir, false)
+}
+
+func ExtractDonorEFIFromRawImage(rawPath, destDir string) error {
+	return extractEFIFromRawImage(rawPath, destDir, true)
+}
+
+func extractEFIFromRawImage(rawPath, destDir string, donor bool) error {
 	disk, err := os.Open(rawPath)
 	if err != nil {
 		return err
@@ -34,6 +42,9 @@ func ExtractEFIFromRawImage(rawPath, destDir string) error {
 	if err != nil {
 		return err
 	}
+	if donor && !fat.isOnlyPartition() {
+		return errors.New("donor OpenCore contains additional or unsupported partitions")
+	}
 	var efi uint32
 	if err := fat.readDir(fat.rootCluster, func(entry fatEntry) error {
 		if entry.dir && strings.EqualFold(entry.name, "EFI") {
@@ -41,6 +52,8 @@ func ExtractEFIFromRawImage(rawPath, destDir string) error {
 				return errors.New("invalid or duplicate EFI directory")
 			}
 			efi = entry.cluster
+		} else if donor {
+			return fmt.Errorf("donor OpenCore contains unsupported content outside EFI: %s", entry.name)
 		}
 		return nil
 	}); err != nil {
@@ -58,6 +71,50 @@ func ExtractEFIFromRawImage(rawPath, destDir string) error {
 	}
 	defer dest.Close()
 	return fat.extractDir(dest, "EFI", efi, 1)
+}
+
+func (fat *fatVolume) isOnlyPartition() bool {
+	if fat.offset == 0 {
+		return true
+	}
+	var sector [fatSectorSize]byte
+	if _, err := fat.disk.ReadAt(sector[:], 0); err != nil {
+		return false
+	}
+	var kinds []byte
+	for n := range 4 {
+		if kind := sector[446+n*16+4]; kind != 0 {
+			kinds = append(kinds, kind)
+		}
+	}
+	if len(kinds) != 1 {
+		return false
+	}
+	if kinds[0] != 0xee {
+		return true
+	}
+	if _, err := fat.disk.ReadAt(sector[:], fatSectorSize); err != nil {
+		return false
+	}
+	// findGPTFAT has already validated the primary table's bounds.
+	table := binary.LittleEndian.Uint64(sector[72:80]) * fatSectorSize
+	count := binary.LittleEndian.Uint32(sector[80:84])
+	size := uint64(binary.LittleEndian.Uint32(sector[84:88]))
+	var found bool
+	for i := range count {
+		var entry [48]byte
+		if _, err := fat.disk.ReadAt(entry[:], int64(table+uint64(i)*size)); err != nil {
+			return false
+		}
+		if [16]byte(entry[:16]) == [16]byte{} {
+			continue
+		}
+		if found || binary.LittleEndian.Uint64(entry[32:40])*fatSectorSize != uint64(fat.offset) {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func findFAT(disk *os.File, size int64) (*fatVolume, error) {
@@ -148,6 +205,7 @@ func findGPTFAT(disk *os.File, sectors uint64) *fatVolume {
 
 type fatVolume struct {
 	disk        *os.File
+	offset      int64
 	fat, data   int64
 	root        int64
 	rootSize    int
@@ -224,7 +282,7 @@ func readFATVolume(disk *os.File, offset, length int64) *fatVolume {
 		return nil
 	}
 	return &fatVolume{
-		disk: disk, fat: offset + (reserved+activeTable*tableSectors)*sectorSize,
+		disk: disk, offset: offset, fat: offset + (reserved+activeTable*tableSectors)*sectorSize,
 		data: offset + dataStart*sectorSize, root: offset + rootStart*sectorSize, rootSize: int(rootEntries * 32),
 		rootCluster: rootCluster, clusterSize: int(sectorsPerCluster * sectorSize), lastCluster: uint32(clusters + 1),
 		entrySize: entrySize, visited: make(map[uint32]struct{}),

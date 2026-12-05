@@ -19,11 +19,17 @@ type DonorSessionOpts struct {
 	QMPSocketPath    string
 	TempOVMFVarsPath string
 	TempOpenCorePath string
+	ScratchDiskPath  string
 	TargetDiskPath   string
 	TargetDiskFormat string
 	SSHHostPort      int
 	Headless         bool
 }
+
+const (
+	donorScratchID = "reimsdonorscratch"
+	donorTargetID  = "reimsdonortarget"
+)
 
 // DonorQMPSocketPath returns the path used when no short override is supplied.
 func DonorQMPSocketPath(sessionDir string) (string, error) {
@@ -79,8 +85,8 @@ func PrepareDonorTempOVMFVars(donorVMDir, sessionDir string) (string, error) {
 // BuildDonorSessionCommand adapts reims-ctl's x86-64 QEMU invocation for a
 // temporary donor session with a persistent target disk.
 func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (qemuExe string, args []string, envOverrides map[string]string, unsetEnv []string, err error) {
-	if opts.SessionDir == "" || opts.TempOVMFVarsPath == "" || opts.TargetDiskPath == "" {
-		return "", nil, nil, nil, fmt.Errorf("session directory, temporary OVMF_VARS path and target disk path are required")
+	if opts.SessionDir == "" || opts.TempOVMFVarsPath == "" || opts.TempOpenCorePath == "" || opts.ScratchDiskPath == "" || opts.TargetDiskPath == "" {
+		return "", nil, nil, nil, errors.New("session directory, temporary OpenCore and VARS, scratch disk and target disk are required")
 	}
 	if opts.SSHHostPort < 0 || opts.SSHHostPort > 65535 {
 		return "", nil, nil, nil, fmt.Errorf("invalid SSH host port %d", opts.SSHHostPort)
@@ -88,8 +94,13 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 	if sameDonorPath(opts.TargetDiskPath, opts.TempOVMFVarsPath) {
 		return "", nil, nil, nil, fmt.Errorf("target disk and temporary OVMF_VARS paths must differ")
 	}
-	if opts.TempOpenCorePath != "" && (sameDonorPath(opts.TempOpenCorePath, opts.TargetDiskPath) || sameDonorPath(opts.TempOpenCorePath, opts.TempOVMFVarsPath)) {
+	if sameDonorPath(opts.TempOpenCorePath, opts.TargetDiskPath) || sameDonorPath(opts.TempOpenCorePath, opts.TempOVMFVarsPath) {
 		return "", nil, nil, nil, fmt.Errorf("temporary OpenCore path must differ from the target disk and temporary OVMF_VARS paths")
+	}
+	for _, path := range []string{opts.TargetDiskPath, opts.TempOVMFVarsPath, opts.TempOpenCorePath} {
+		if sameDonorPath(opts.ScratchDiskPath, path) {
+			return "", nil, nil, nil, errors.New("scratch must use a distinct disk image")
+		}
 	}
 	command, env, unsetEnv, err := ParseCommandScript(ctlCommandScript)
 	if err != nil {
@@ -154,7 +165,7 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 			id, _ := donorOption(options, "id")
 			file, fileIndex := donorOption(options, "file")
 			file = strings.ReplaceAll(file, ",,", ",")
-			if opts.TempOpenCorePath != "" && file != "" && sameDonorPath(opts.TempOpenCorePath, file) {
+			if file != "" && sameDonorPath(opts.TempOpenCorePath, file) {
 				return "", nil, nil, nil, fmt.Errorf("temporary OpenCore path must differ from donor drive %q", file)
 			}
 			if id == "reimstools" || id == "reimshelp" {
@@ -163,11 +174,11 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 			if id == "installer" {
 				return "", nil, nil, nil, fmt.Errorf("donor command has an attached installer")
 			}
-			if id == "reimsdonortarget" {
-				return "", nil, nil, nil, fmt.Errorf("donor command already uses drive id reimsdonortarget")
+			if id == donorTargetID || id == donorScratchID {
+				return "", nil, nil, nil, fmt.Errorf("donor command already uses drive id %s", id)
 			}
 			if file != "" {
-				if sameDonorPath(opts.TargetDiskPath, file) || sameDonorPath(opts.TempOVMFVarsPath, file) {
+				if sameDonorPath(opts.TargetDiskPath, file) || sameDonorPath(opts.TempOVMFVarsPath, file) || sameDonorPath(opts.ScratchDiskPath, file) {
 					return "", nil, nil, nil, fmt.Errorf("session paths must differ from donor drive %q", file)
 				}
 			}
@@ -179,14 +190,19 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 			}
 			hasDisk = hasDisk || id == "disk"
 			hasOpenCore = hasOpenCore || id == "opencore"
-			if id == "opencore" && opts.TempOpenCorePath != "" {
+			if id == "opencore" {
 				if file == "" {
 					return "", nil, nil, nil, fmt.Errorf("donor OpenCore drive must specify a file")
 				}
 				options[fileIndex] = "file=" + escapeDonorOption(opts.TempOpenCorePath)
+				options = slices.DeleteFunc(options, func(option string) bool { return strings.HasPrefix(option, "format=") })
+				options = append(options, "format=qcow2")
 			}
 			readonly, _ := donorOption(options, "readonly")
-			if readonly != "on" && !tempVars {
+			if bus == "pflash" && !tempVars && readonly != "on" {
+				return "", nil, nil, nil, errors.New("donor firmware code drive must be read-only")
+			}
+			if readonly != "on" && !tempVars && id != "opencore" {
 				options = slices.DeleteFunc(options, func(option string) bool {
 					return strings.HasPrefix(option, "snapshot=")
 				})
@@ -201,6 +217,9 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 			}
 			if id == "reimstools-dev" || id == "reimshelp-dev" {
 				continue
+			}
+			if id == donorTargetID+"-dev" || id == donorScratchID+"-dev" {
+				return "", nil, nil, nil, fmt.Errorf("donor command already uses device id %s", id)
 			}
 			bus, _ := donorOption(options, "bus")
 			if port, ok := strings.CutPrefix(bus, "sata."); ok {
@@ -231,14 +250,14 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 	if opts.SSHHostPort > 0 && !hasSSH {
 		return "", nil, nil, nil, fmt.Errorf("donor command has no user-mode net0 for SSH forwarding")
 	}
-	port := slices.Index(occupied[3:], false)
-	if port >= 0 {
-		port += 3
-	} else {
-		port = slices.Index(occupied[:3], false)
-		if port < 0 {
-			return "", nil, nil, nil, fmt.Errorf("donor command has no unused SATA port")
+	var ports []int
+	for _, port := range []int{3, 4, 5, 0, 1, 2} {
+		if !occupied[port] {
+			ports = append(ports, port)
 		}
+	}
+	if len(ports) < 2 {
+		return "", nil, nil, nil, errors.New("donor command has insufficient unused SATA ports")
 	}
 	format := opts.TargetDiskFormat
 	if format == "" {
@@ -248,9 +267,10 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 		"-pidfile", filepath.Join(opts.SessionDir, "qemu.pid"),
 		"-qmp", "unix:"+escapeDonorOption(socket)+",server=on,wait=off",
 		"-serial", "file:"+filepath.Join(opts.SessionDir, "serial.log"),
-		"-drive", fmt.Sprintf("id=reimsdonortarget,if=none,format=%s,file=%s,snapshot=off", escapeDonorOption(format), escapeDonorOption(opts.TargetDiskPath)),
-		"-device", fmt.Sprintf("ide-hd,bus=sata.%d,drive=reimsdonortarget", port),
 	)
+	result = appendDonorDisk(result, donorTargetID, "REIMS-TARGET", opts.TargetDiskPath, format, ports[0])
+	result = appendDonorDisk(result, donorScratchID, "REIMS-SCRATCH", opts.ScratchDiskPath, "qcow2", ports[1])
+	result = append(result, "-S")
 	if opts.Headless {
 		result = append(result, "-display", "none")
 		const window = "REIMS_VGPU_WINDOW"
@@ -259,6 +279,13 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 		env[window] = "0"
 	}
 	return command[0], result, env, unsetEnv, nil
+}
+
+func appendDonorDisk(args []string, id, serial, path, format string, port int) []string {
+	return append(args,
+		"-drive", fmt.Sprintf("id=%s,if=none,format=%s,file=%s,snapshot=off,discard=unmap", id, escapeDonorOption(format), escapeDonorOption(path)),
+		"-device", fmt.Sprintf("ide-hd,bus=sata.%d,drive=%s,id=%s-dev,serial=%s", port, id, id, serial),
+	)
 }
 
 // CheckDonorStopped checks the on-disk PID in addition to reims-ctl's state.

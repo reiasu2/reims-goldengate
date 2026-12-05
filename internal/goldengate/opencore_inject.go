@@ -15,6 +15,115 @@ import (
 
 var reimsKexts = [...]string{"Graft.kext", "RgfxGate.kext", "ReimsGraphics.kext"}
 
+// ConfigureDonorOpenCore edits only the Apple NVRAM records in the temporary EFI.
+func ConfigureDonorOpenCore(raw []byte) ([]byte, error) {
+	config, err := readPlist(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	misc, err := config["Misc"].dict()
+	if err != nil {
+		return nil, fmt.Errorf("donor OpenCore Misc: %w", err)
+	}
+	security, err := misc["Security"].dict()
+	if err != nil {
+		return nil, fmt.Errorf("donor OpenCore Security: %w", err)
+	}
+	if vault := security["Vault"]; vault == nil || vault.name != "string" || vault.text != "Optional" {
+		return nil, errors.New("donor OpenCore requires Vault=Optional to edit the temporary configuration")
+	}
+	nvram, err := config["NVRAM"].dict()
+	if err != nil {
+		return nil, fmt.Errorf("donor OpenCore NVRAM: %w", err)
+	}
+	const guid = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+	const sip = "csr-active-config"
+	const boot = "boot-args"
+	const amfi = "amfi_get_out_of_my_way=1"
+	type edit struct {
+		start, end int64
+		value      string
+	}
+	var edits []edit
+	insert := func(parent *plistElement, value string) {
+		offset := parent.endTag
+		if offset == parent.end { // XML reports the implicit end of a self-closing tag.
+			edits = append(edits, edit{offset - 2, offset, ">" + value + "</" + parent.name + ">"})
+			return
+		}
+		edits = append(edits, edit{offset, offset, value})
+	}
+	for _, section := range []string{"Add", "Delete"} {
+		entries, err := nvram[section].dict()
+		if err != nil {
+			return nil, fmt.Errorf("donor OpenCore NVRAM.%s: %w", section, err)
+		}
+		apple := entries[guid]
+		if section == "Delete" {
+			var missing string
+			if apple != nil && apple.name != "array" {
+				return nil, errors.New("donor OpenCore NVRAM.Delete Apple GUID must contain an array")
+			}
+			for _, key := range []string{sip, boot} {
+				if apple == nil || !slices.ContainsFunc(apple.children, func(e *plistElement) bool { return e.name == "string" && e.text == key }) {
+					missing += "<string>" + key + "</string>"
+				}
+			}
+			if apple == nil {
+				insert(nvram[section], "<key>"+guid+"</key><array>"+missing+"</array>")
+			} else if missing != "" {
+				insert(apple, missing)
+			}
+			continue
+		}
+		values := map[string]*plistElement{}
+		if apple != nil {
+			values, err = apple.dict()
+			if err != nil {
+				return nil, err
+			}
+		}
+		bootArgs := ""
+		if value := values[boot]; value != nil {
+			if value.name != "string" || len(value.children) != 0 {
+				return nil, errors.New("donor OpenCore boot-args must be a string")
+			}
+			bootArgs = value.text
+		}
+		if !slices.Contains(strings.Fields(bootArgs), amfi) {
+			if bootArgs != "" {
+				bootArgs += " "
+			}
+			bootArgs += amfi
+		}
+		var escaped bytes.Buffer
+		_ = xml.EscapeText(&escaped, []byte(bootArgs))
+		var missing string
+		for _, pair := range [][2]string{{sip, "<data>AwgAAA==</data>"}, {boot, "<string>" + escaped.String() + "</string>"}} {
+			if value := values[pair[0]]; value != nil {
+				edits = append(edits, edit{value.start, value.end, pair[1]})
+			} else {
+				missing += "<key>" + pair[0] + "</key>" + pair[1]
+			}
+		}
+		if apple == nil {
+			insert(nvram[section], "<key>"+guid+"</key><dict>"+missing+"</dict>")
+		} else if missing != "" {
+			insert(apple, missing)
+		}
+	}
+	slices.SortFunc(edits, func(a, b edit) int { return cmp.Compare(a.start, b.start) })
+	var result bytes.Buffer
+	var cursor int64
+	for _, edit := range edits {
+		result.Write(raw[cursor:edit.start])
+		result.WriteString(edit.value)
+		cursor = edit.end
+	}
+	result.Write(raw[cursor:])
+	return result.Bytes(), nil
+}
+
 type plistElement struct {
 	name     string
 	text     string

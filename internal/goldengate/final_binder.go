@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -36,9 +37,13 @@ type FinalBinderRecord struct {
 	TableSHA         string           `json:"table_sha256"`
 	UnsignedKextSHA  string           `json:"pre_signature_kext_sha256"`
 	SignedKextSHA    string           `json:"signed_kext_sha256"`
+	TargetDiskUUID   string           `json:"target_disk_uuid,omitempty"`
+	TargetGroupUUID  string           `json:"target_volume_group_uuid,omitempty"`
 	UpstreamManifest finalEFIManifest `json:"upstream_manifest"` // Full ESP export before delivery changes.
 	DeliveryManifest finalEFIManifest `json:"delivery_manifest"` // Files in the uploaded EFI archive.
 }
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func (rec FinalBinderRecord) validate() error {
 	if rec.Schema != 1 || !isSHA(rec.BootKCSHA) || rec.KernelUUID != kernelUUID ||
@@ -47,6 +52,10 @@ func (rec FinalBinderRecord) validate() error {
 		(rec.Restamped && (rec.Mode != "binder-only" || !isSHA(rec.TableSHA))) ||
 		(!rec.Restamped && rec.UnsignedKextSHA != rec.SignedKextSHA) {
 		return errors.New("invalid final BootKC, recipe or kext signature record")
+	}
+	if (rec.TargetDiskUUID != "" || rec.TargetGroupUUID != "") &&
+		(!uuidPattern.MatchString(rec.TargetDiskUUID) || !uuidPattern.MatchString(rec.TargetGroupUUID)) {
+		return errors.New("invalid target GPT or APFS group UUID")
 	}
 	switch rec.Mode {
 	case "binder":

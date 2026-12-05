@@ -1752,9 +1752,10 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.ok(html.includes('/etc/sudoers.d/goldengate'), '#guide-ssh must include passwordless sudo command');
   assert.ok(html.includes('xcode-select --install'), '#guide-ssh must include xcode-select --install command');
   assert.ok(
-    html.includes('xcode-select -p &amp;&amp; xcrun --find clang &amp;&amp; xcrun --find llvm-objdump &amp;&amp; python3.14 --version'),
-    '#guide-ssh must include Xcode CLT & Python 3.14 SSH precheck command',
+    html.includes('xcode-select -p &amp;&amp; xcrun --find clang &amp;&amp; xcrun --find llvm-objdump &amp;&amp; command -v codesign &amp;&amp; git --version'),
+    '#guide-ssh must include updated Xcode CLT SSH precheck command without python3.14',
   );
+  assert.equal(html.includes('python3.14 --version'), false, '#guide-ssh must not require python3.14 --version');
   assert.equal(html.includes('解除拦截'), false, 'guide must remove outdated source-inputs blocking wording');
 
   for (const cls of ['.gg-guide-sublist', '.gg-guide-sub', '.gg-guide-sub-summary', '.gg-guide-sub-body', '.gg-guide-code', '.gg-guide-cmd']) {
@@ -1770,6 +1771,7 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
     'guideStep1Line1',
     'guideStep1Line2',
     'guideStep1Line3',
+    'guideStep1Line4',
     'guideStep2Title',
     'guideStep2BuildLabel',
     'guideStep2BuildDesc',
@@ -1847,8 +1849,14 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideKdkTitle').textContent, 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）');
   assert.equal(byKey.get('guideSshTitle').textContent, '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）');
   assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub');
+  assert.ok(byKey.get('guideStep1Line1').textContent.includes('200+ GB'));
   assert.ok(byKey.get('guideStep1Line2').textContent.includes('xcode-select --install'));
-  assert.ok(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'));
+  assert.equal(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'), false);
+  assert.ok(byKey.get('guideStep1Line3').textContent.includes('CPython 3.14.10'));
+  assert.ok(byKey.get('guideStep1Line4').textContent.includes('一次性隔离快照'));
+  assert.ok(byKey.get('guideStep1Line4').textContent.includes('不会改动供体原盘'));
+  assert.equal(byKey.get('guideSshStep5Lead').textContent.includes('Python 3.14'), false);
+  assert.ok(byKey.get('guideSshStep5Desc').textContent.includes('CPython 3.14.10'));
 
   host.dispatchFromHost({
     type: 'reims:event',
@@ -1860,8 +1868,14 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideKdkTitle').textContent, 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)');
   assert.equal(byKey.get('guideSshTitle').textContent, 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)');
   assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub');
+  assert.ok(byKey.get('guideStep1Line1').textContent.includes('200+ GB'));
   assert.ok(byKey.get('guideStep1Line2').textContent.includes('xcode-select --install'));
-  assert.ok(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'));
+  assert.equal(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'), false);
+  assert.ok(byKey.get('guideStep1Line3').textContent.includes('CPython 3.14.10'));
+  assert.ok(byKey.get('guideStep1Line4').textContent.includes('isolated snapshot'));
+  assert.ok(byKey.get('guideStep1Line4').textContent.includes('never modified'));
+  assert.equal(byKey.get('guideSshStep5Lead').textContent.includes('Python 3.14'), false);
+  assert.ok(byKey.get('guideSshStep5Desc').textContent.includes('CPython 3.14.10'));
   assert.ok(byKey.get('guideFootnote').textContent.includes('Experimental alpha'));
 
   ctrl.destroy();
@@ -1947,8 +1961,11 @@ test('Phase 2B non-blocking default build, sourceInputsMode states, legacy alpha
   assert.equal(card.classList.contains('gg-notice-ok'), false);
   assert.equal(
     doc.getElementById('source-inputs-body').textContent,
-    '首次构建会从 Dortania 下载 PatcherSupportPkg 2.0.5，并在 Tahoe 供体生成内核修补材料。请先安装 Xcode Command Line Tools 和 Python 3.14。首次构建需要额外时间。',
+    panel.translate('zh-CN', 'sourceInputsOnDonorBody'),
   );
+  assert.ok(doc.getElementById('source-inputs-body').textContent.includes('Xcode Command Line Tools'));
+  assert.ok(doc.getElementById('source-inputs-body').textContent.includes('CPython 3.14.10'));
+  assert.equal(doc.getElementById('source-inputs-body').textContent.includes('和 Python 3.14'), false);
   assert.equal(doc.getElementById('source-inputs-psp-note').classList.contains('is-hidden'), true);
   assert.equal(doc.getElementById('source-inputs-legacy-hint').classList.contains('is-hidden'), true);
   assert.equal(doc.getElementById('source-inputs-dir').textContent, currentStatus.sourceInputsDir);
@@ -2101,8 +2118,11 @@ test('Phase 2B non-blocking default build, sourceInputsMode states, legacy alpha
   assert.equal(card.classList.contains('gg-notice-error'), false);
   assert.equal(
     doc.getElementById('source-inputs-body').textContent,
-    'The first build downloads PatcherSupportPkg 2.0.5 from Dortania and builds the kernel repairs on your Tahoe donor. Install Xcode Command Line Tools and Python 3.14 on the donor first. The first build takes longer.',
+    panel.translate('en-US', 'sourceInputsOnDonorBody'),
   );
+  assert.ok(doc.getElementById('source-inputs-body').textContent.includes('Xcode Command Line Tools'));
+  assert.ok(doc.getElementById('source-inputs-body').textContent.includes('CPython 3.14.10'));
+  assert.equal(doc.getElementById('source-inputs-body').textContent.includes('and Python 3.14'), false);
   assert.ok(panel.translate('en-US', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
   assert.ok(panel.translate('zh-CN', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
 
@@ -2501,6 +2521,155 @@ test('5-step progress stepper transitions across download/prepare/assemble/uploa
   assert.equal(ctrl.getState().operation.step, 'complete');
   assert.equal(ctrl.getState().operation.progress, 100);
   assert.equal(doc.getElementById('panel-result').classList.contains('is-hidden'), false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('Build mode optional sshKeyPath input (#build-ssh-key-path) picks file, preserves on cancel, trims on submit, and disables while running', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const buildSectionStart = html.indexOf('id="section-build"');
+  const importSectionStart = html.indexOf('id="section-import"');
+  assert.ok(buildSectionStart > 0 && importSectionStart > buildSectionStart);
+  const buildSectionHtml = html.slice(buildSectionStart, importSectionStart);
+  assert.ok(buildSectionHtml.includes('id="build-ssh-key-path"'), '#build-ssh-key-path must live inside #section-build');
+  assert.ok(buildSectionHtml.includes('id="btn-pick-ssh-key"'), '#btn-pick-ssh-key must live inside #section-build');
+  assert.ok(buildSectionHtml.includes('C:\\Users\\Rei\\.ssh\\id_ed25519_spark'), '#build-ssh-key-path must show example placeholder');
+  assert.ok(buildSectionHtml.includes('data-i18n="fieldSSHKeyPath"'));
+  assert.ok(buildSectionHtml.includes('data-i18n="fieldSSHKeyPathDesc"'));
+
+  const pickCalls = [];
+  const buildPayloads = [];
+  let cancelNextPick = false;
+  let opSeq = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'pick-path') {
+        pickCalls.push(args);
+        if (cancelNextPick) return { canceled: true };
+        return {
+          path: 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark',
+          name: 'id_ed25519_spark',
+          canceled: false,
+        };
+      }
+      if (command === 'build') {
+        buildPayloads.push(args);
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            message: 'Running',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            message: 'Done',
+            cancelable: false,
+            result: { name: 'macos-goldengate', dir: 'D:\\VMs\\macos-goldengate', startError: '' },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'section-build',
+    'section-import',
+    'build-ssh-key-path',
+    'btn-pick-ssh-key',
+    'btn-clear-ssh-key',
+    'btn-submit',
+  ]);
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    pollIntervalMs: 0,
+    generateOperationId: () => `op-ssh-key-${++opSeq}`,
+  });
+  await ctrl.init();
+
+  const keyInput = doc.getElementById('build-ssh-key-path');
+  const pickBtn = doc.getElementById('btn-pick-ssh-key');
+  const clearBtn = doc.getElementById('btn-clear-ssh-key');
+
+  assert.equal(keyInput.placeholder, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(keyInput.disabled, false);
+  assert.equal(pickBtn.disabled, false);
+  assert.equal(clearBtn.classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('section-build').classList.contains('is-hidden'), false);
+
+  // Import mode hides #section-build (so sshKeyPath control is Build-only)
+  ctrl.setMode('import');
+  assert.equal(doc.getElementById('section-build').classList.contains('is-hidden'), true);
+  ctrl.setMode('build');
+  assert.equal(doc.getElementById('section-build').classList.contains('is-hidden'), false);
+
+  // Whitespace-only sshKeyPath does not block submit and omits sshKeyPath from payload
+  ctrl.setPath('sshKeyPath', '   \t  ');
+  assert.equal(panel.validateForm(ctrl.getState()).canSubmit, true);
+  await ctrl.submit();
+  assert.equal(buildPayloads.length, 1);
+  assert.equal(Object.prototype.hasOwnProperty.call(buildPayloads[0], 'sshKeyPath'), false);
+
+  // While running, input & buttons must be disabled
+  assert.equal(keyInput.disabled, true);
+  assert.equal(pickBtn.disabled, true);
+  assert.equal(clearBtn.disabled, true);
+
+  // Finish first operation so we can edit & pick again
+  await ctrl.pollOperationStatus();
+  ctrl.clearOperation();
+  assert.equal(keyInput.disabled, false);
+  assert.equal(pickBtn.disabled, false);
+
+  // Pick file via #btn-pick-ssh-key -> invokes pick-path { kind: 'file' } and populates input
+  await ctrl.pickPath('sshKeyPath', 'file', 'pickSSHKeyTitle');
+  assert.equal(pickCalls.length, 1);
+  assert.deepEqual(pickCalls[0], {
+    kind: 'file',
+    title: panel.translate('zh-CN', 'pickSSHKeyTitle'),
+    initialPath: '',
+  });
+  assert.equal(ctrl.getState().sshKeyPath, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(keyInput.value, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(clearBtn.classList.contains('is-hidden'), false);
+
+  // Canceling pick-path preserves existing value
+  cancelNextPick = true;
+  const canceled = await ctrl.pickPath('sshKeyPath', 'file', 'pickSSHKeyTitle');
+  assert.equal(canceled, null);
+  assert.equal(ctrl.getState().sshKeyPath, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(keyInput.value, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(pickCalls[1].initialPath, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+
+  // Non-empty sshKeyPath with surrounding whitespace is trimmed and sent in build payload
+  ctrl.setPath('sshKeyPath', '  C:\\Users\\Rei\\.ssh\\my key\\id_ed25519_spark  ');
+  await ctrl.submit();
+  assert.equal(buildPayloads.length, 2);
+  assert.equal(buildPayloads[1].sshKeyPath, 'C:\\Users\\Rei\\.ssh\\my key\\id_ed25519_spark');
+  assert.equal(keyInput.disabled, true);
+  assert.equal(pickBtn.disabled, true);
 
   ctrl.destroy();
   host.bridge.destroy();

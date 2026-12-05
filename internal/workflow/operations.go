@@ -40,21 +40,22 @@ func New(dataDir func() string) *Workflow {
 }
 
 type operationState struct {
-	OperationID string                        `json:"operationId"`
-	Mode        string                        `json:"mode"`
-	VMName      string                        `json:"vmName"`
-	Status      string                        `json:"status"`
-	Step        goldengate.BuildStep          `json:"step"`
-	Progress    int                           `json:"progress"`
-	Message     string                        `json:"message"`
-	Cancelable  bool                          `json:"cancelable"`
-	Error       string                        `json:"error"`
-	ErrorDetail string                        `json:"errorDetail"`
-	FinalBinder *goldengate.FinalBinderRecord `json:"finalBinder,omitempty"`
-	Result      *goldengate.BuildResult       `json:"result"`
-	PID         int                           `json:"pid"`
-	StartedAt   time.Time                     `json:"startedAt"`
-	UpdatedAt   time.Time                     `json:"updatedAt"`
+	OperationID    string                        `json:"operationId"`
+	Mode           string                        `json:"mode"`
+	VMName         string                        `json:"vmName"`
+	Status         string                        `json:"status"`
+	Step           goldengate.BuildStep          `json:"step"`
+	Progress       int                           `json:"progress"`
+	Message        string                        `json:"message"`
+	Cancelable     bool                          `json:"cancelable"`
+	Error          string                        `json:"error"`
+	ErrorDetail    string                        `json:"errorDetail"`
+	FinalBinder    *goldengate.FinalBinderRecord `json:"finalBinder,omitempty"`
+	ToolProvenance *goldengate.ToolProvenance    `json:"toolProvenance,omitempty"`
+	Result         *goldengate.BuildResult       `json:"result"`
+	PID            int                           `json:"pid"`
+	StartedAt      time.Time                     `json:"startedAt"`
+	UpdatedAt      time.Time                     `json:"updatedAt"`
 }
 
 func (state operationState) inProgress() bool {

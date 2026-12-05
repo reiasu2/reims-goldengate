@@ -63,7 +63,7 @@ type generatedInputs struct {
 func generationFixed() map[string]string {
 	manifest := DefaultManifest()
 	fixed := map[string]string{
-		"revision":       shaString(guestSourceInputs + guestFrozenTools + guestGeneration + guestGeneratedPython + guestFinalPython),
+		"revision":       shaString(guestSourceInputs + guestFrozenInputs + guestGeneration + guestGeneratedPython + guestFinalPython),
 		"patcher_commit": haoPatcherCommit, "target_build": manifest.Build, "target_version": manifest.MacOSVersion,
 		"donor_build": manifest.DonorBuild, "donor_arch": "x86_64", "binder_recipe": recipeSHA,
 	}

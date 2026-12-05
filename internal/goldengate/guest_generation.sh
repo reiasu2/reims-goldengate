@@ -206,9 +206,11 @@ PY
     detach_last
     detach_last
     rm -f -- "$work/bootstrap-root.sparseimage"
-    sudo -n rm -rf -- "$work/kdk-expanded"
     gg_post generated-inputs application/x-tar "$work/generated.tar"
     gg_repair select "$work/generated" "$work/select-generated" on-donor
+    sudo -n rm -rf -- "$work/kdk-expanded" "$work/kdk-intel" "$donors" "$work/bootstrap-prepare" \
+        "$work/bootstrap-system" "$work/reference-bound" "$work/bootstrap-bound" "$work/commpage" \
+        "$work/repair-efi" "$work/binding" "$work/replay" "$work/upload-replay"
 }
 
 choose_repairs() {
@@ -261,24 +263,47 @@ choose_repairs() {
 }
 
 test_firmlink() {
-    local tool=$1 rc=0
+    local tool=$1 rc=0 system_volume container test_data info
     "$tool" || rc=$?
-    [[ $rc == 2 ]] || die "GG_FIRMLINK_TOOL rc=$rc: the frozen fl cannot run on this Tahoe donor"
+    [[ $rc == 2 ]] || die "GG_FIRMLINK_TOOL rc=$rc: fl cannot run on this Tahoe donor"
     gg_stage='GG_FIRMLINK_TOOL: APFS System/Data smoke test'
     hdiutil create -size 1024m -fs APFS -volname GGFirmlink -type SPARSE "$work/fl-root"
     local system="$work/fl-system" data="$work/fl-data" info="$work/fl-system.plist"
     attach_private "$system" "$work/fl-root.sparseimage"
     diskutil info -plist "$system" > "$info"
-    local volume container
-    volume=$(plutil -extract DeviceIdentifier raw -o - "$info")
+    system_volume=$(plutil -extract DeviceIdentifier raw -o - "$info")
     container=$(plutil -extract APFSContainerReference raw -o - "$info")
     mkdir "$data"
-    sudo -n diskutil apfs changeVolumeRole "$volume" S >/dev/null
-    sudo -n diskutil apfs addVolume "$container" APFS GGFirmlinkData -role D -groupWith "$volume" -mountpoint "$data" >/dev/null
-    [[ $(diskutil info -plist "$data" | plutil -extract APFSContainerReference raw -o - -) == "$container" ]]
+    sudo -n diskutil apfs changeVolumeRole "$system_volume" S >/dev/null
+    sudo -n diskutil apfs addVolume "$container" APFS GGFirmlinkData -role D -groupWith "$system_volume" -mountpoint "$data" >/dev/null
+    "$python" -I -B - "$system" "$data" "$container" "${mounts[$((mount_count - 1))]}" <<'PY'
+import plistlib
+import subprocess
+import sys
+
+def diskutil(*argv):
+    return plistlib.loads(subprocess.check_output(["diskutil", *argv]))
+
+system, data = (diskutil("info", "-plist", p) for p in sys.argv[1:3])
+container = sys.argv[3]
+groups = [info.get("APFSVolumeGroupID") for info in (system, data)]
+containers = diskutil("apfs", "list", "-plist", container)["Containers"]
+assert len(containers) == 1 and containers[0]["ContainerReference"] == container
+stores = containers[0]["PhysicalStores"]
+assert len(stores) == 1
+store = diskutil("info", "-plist", stores[0]["DeviceIdentifier"])
+assert "/dev/" + store["ParentWholeDisk"] == sys.argv[4]
+roles = {item["DeviceIdentifier"]: set(item["Roles"]) for item in containers[0]["Volumes"]}
+assert groups[0] and groups[0] == groups[1]
+for info, point, role in zip((system, data), sys.argv[1:3], ("System", "Data")):
+    assert info["APFSContainerReference"] == container and info["MountPoint"] == point
+    assert roles[info["DeviceIdentifier"]] == {role}
+PY
     sudo -n mkdir "$system/probe" "$data/probe"
-    sudo -n "$tool" set "$system/probe" probe
-    sudo -n "$tool" get "$system/probe" | grep -F "rc=0 errno=0() target='probe'"
+    sudo -n "$tool" set "$system/probe" probe || die 'GG_FIRMLINK_TOOL: set failed on the private APFS volume'
+    test_data=$(sudo -n "$tool" get "$system/probe") || die 'GG_FIRMLINK_TOOL: get failed on the private APFS volume'
+    [[ $test_data == *"rc=0 errno=0() target='probe'"* ]] || die 'GG_FIRMLINK_TOOL: firmlink readback differs from the target just written'
     sudo -n diskutil unmount "$data"
     detach_last
+    rm "$work/fl-root.sparseimage"
 }

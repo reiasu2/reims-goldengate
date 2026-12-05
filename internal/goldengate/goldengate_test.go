@@ -45,6 +45,13 @@ func TestDefaultManifest(t *testing.T) {
 		}
 	}
 	for _, asset := range manifest.Assets {
+		if asset.ID == donorPythonID {
+			if asset.Name != donorPythonFilename || asset.Size != 27186538 || asset.License != "PSF-2.0" ||
+				asset.SHA256 != "a64526ad7a225fc47b48b299f537f9abccbc615709c6fa4eb0c4d97d4543af03" {
+				t.Errorf("incorrect donor Python asset: %+v", asset)
+			}
+			continue
+		}
 		if asset.ID == "hao-patcher" {
 			if asset.License != "MIT (contains BSD-4-Clause OCLP integration & wxWindows 3.1 frida-gum)" || asset.SHA256 == "" {
 				t.Errorf("incorrect patcher asset: %+v", asset)
@@ -76,10 +83,37 @@ func TestDefaultManifest(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"hao-patcher", "hao-runtime", "opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "ipsw", "restore-ipsw", "kdk", "tahoe-installer", pspID} {
+	for _, id := range []string{donorPythonID, "hao-patcher", "hao-runtime", "opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "ipsw", "restore-ipsw", "kdk", "tahoe-installer", pspID} {
 		if !seen[id] {
 			t.Errorf("missing asset %s", id)
 		}
+	}
+}
+
+func TestConfigureDonorOpenCorePreservesUnrelatedSettings(t *testing.T) {
+	const apple = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+	const raw = `<plist><dict><key>Misc</key><dict><key>Security</key><dict><key>Vault</key><string>Optional</string></dict></dict>
+<key>ACPI</key><dict><key>Add</key><array><dict><key>Path</key><string>MySSDT.aml</string></dict></array></dict>
+<key>NVRAM</key><dict><key>Add</key><dict><key>` + apple + `</key><dict>
+<key>boot-args</key><string>keepsyms=1 tlbto_us=0 vti=9 foo&amp;bar</string><key>prev-lang:kbd</key><data>WA==</data>
+<key>csr-active-config</key><data>AAAAAA==</data></dict></dict>
+<key>Delete</key><dict><key>` + apple + `</key><array><string>prev-lang:kbd</string><string>boot-args</string></array></dict></dict></dict></plist>`
+	updated, err := ConfigureDonorOpenCore([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"MySSDT.aml", "<key>prev-lang:kbd</key><data>WA==</data>",
+		"keepsyms=1 tlbto_us=0 vti=9 foo&amp;bar amfi_get_out_of_my_way=1", "<key>csr-active-config</key><data>AwgAAA==</data>",
+		"<string>prev-lang:kbd</string><string>boot-args</string><string>csr-active-config</string>"} {
+		if !strings.Contains(string(updated), want) {
+			t.Fatalf("missing %s in %s", want, updated)
+		}
+	}
+	if again, err := ConfigureDonorOpenCore(updated); err != nil || !bytes.Equal(updated, again) {
+		t.Fatalf("a second configuration changed boot arguments or delete entries: %s (%v)", again, err)
+	}
+	if _, err := ConfigureDonorOpenCore([]byte(strings.Replace(raw, "<string>Optional</string>", "<string>Secure</string>", 1))); err == nil || !strings.Contains(err.Error(), "Vault") {
+		t.Fatalf("signed Vault was accepted: %v", err)
 	}
 }
 
@@ -762,10 +796,10 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 	script := BuildGuestAssemblyScript("http://10.0.2.2:5000/", "abc'def", BuildOptions{DiskSize: "95G"})
 	steps := []string{
 		"set -euo pipefail", `bridge='http://10.0.2.2:5000'`, "target_gib=95",
-		"GG_DONOR_IDENTITY", "GG_DONOR_PYTHON", "GG_DONOR_ACCESS", "shutil.disk_usage(sys.argv[1])",
+		"GG_DONOR_IDENTITY", "GG_DONOR_ACCESS", "GG_DONOR_PYTHON", "check_guest_space",
 		"fetch_checked hao-patcher", "fetch_checked hao-runtime", "fetch_checked ipsw", "fetch_checked kdk",
-		"fetch_checked tahoe-installer", `fetch_checked psp_2.0.5 "$work/Universal-Binaries.dmg"`, `cp -R pipeline/inputs "$work/lock-baseline"`,
-		"fetch_checked restore-ipsw", `--only golden_gate_userspace --only darwin27_kernel`,
+		"fetch_checked tahoe-installer", `cp -R pipeline/inputs "$work/lock-baseline"`,
+		`--only golden_gate_userspace --only darwin27_kernel`,
 		"KernelDebugKit.pkg", "KDK.pkg/Payload", "b07460743c67bf33c4a0da03e30e5e3e4fd40ca2",
 		`-V release -B "$B/BootKernelExtensions.kc"`, "members.py", "collection.check",
 		`"$fix" kdk-donors "$kdkroot" "$donors" --build 25G342`,
@@ -773,11 +807,12 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 		`codesign --verify --strict "$cpout/IntelCommpage.kext"`,
 		`--metadata-kc "$bootkc" --abi-header "$header" --output "$binding"`,
 		`--row-bound "$work/reference-bound"`, "gg_repair pack\n    detach_last\n    detach_last\n    detach_last",
-		`rm -f -- "$work/bootstrap-root.sparseimage"`, `sudo -n rm -rf -- "$work/kdk-expanded"`, "gg_post generated-inputs",
+		`rm -f -- "$work/bootstrap-root.sparseimage"`, "gg_post generated-inputs", `sudo -n rm -rf -- "$work/kdk-expanded"`,
 		`verify "$group" "$work/verify-manual" manual-r44`, "generated-inputs/resolve",
 		`verify "$group" "$work/verify-cached" generated-candidate`, "donor_smoke", "generate_repairs",
-		"choose_repairs", `check("psp_2.0.5")`,
-		"GG_TOOL_PIN", `test_firmlink "$fl"`, "--stage-kit --link-on-target",
+		`test_firmlink "$work/tool-staged/common/fl/fl"`, `"$work/tools.py" "$work" seal`,
+		`fetch_checked psp_2.0.5 "$work/Universal-Binaries.dmg"`, "fetch_checked restore-ipsw", `check("psp_2.0.5")`, "choose_repairs",
+		"GG_TOOL_PIN", `gg_post tool-provenance`, "--stage-kit --link-on-target",
 		`--disk "$target" --confirm-disk "$target"`, `"$source_mode" "$fingerprint" verify`,
 		`record > "$work/EFI.tar.gz"`, "final-binder-record application/json", "$bridge/upload-efi", "progress upload 100",
 	}
@@ -795,9 +830,11 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 		}
 	}
 	donor := DonorAssemblyScript(&LoopbackBridge{Addr: "127.0.0.1:5000"}, BuildOptions{DiskSize: "95G"})
-	if strings.Index(donor, "GG_DONOR_PYTHON") > strings.Index(donor, `target=$(find_target`) ||
-		strings.Index(donor, "GG_DONOR_ACCESS") > strings.Index(donor, `target=$(find_target`) {
-		t.Fatal("donor identity or access was checked after disk discovery")
+	if strings.Index(donor, "GG_DONOR_ACCESS") > strings.Index(donor, "\nprepare_scratch\n") ||
+		strings.Index(donor, "\nprepare_scratch\n") > strings.Index(donor, "fetch_checked donor-python") ||
+		strings.Index(donor, "\nrecheck_target\n") > strings.Index(donor, `--disk "$target"`) ||
+		strings.Contains(donor, "command -v python3.14") {
+		t.Fatal("donor must authenticate both disks before Python and recheck the target before writing")
 	}
 
 	unsigned := BuildGuestAssemblyScript("http://10.0.2.2:5000", "token", BuildOptions{ReleaseManifestPath: "release.json", AllowUnsignedRelease: true}, "bundle [1].tar")

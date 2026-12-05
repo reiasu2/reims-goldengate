@@ -17,6 +17,10 @@ import (
 )
 
 func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (result goldengate.BuildResult, err error) {
+	identity, err := localSSHIdentity(args.SSHKeyPath)
+	if err != nil {
+		return result, err
+	}
 	rt, settings, err := w.runtime(args.DataRoot)
 	if err != nil {
 		return result, err
@@ -64,6 +68,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 			opts.IPSWPath = filepath.Join(cache, asset.Name)
 		}
 	}
+	opts.CacheMissingBytes = goldengate.MissingBuildCacheBytes(opts, w.manifest)
 	if err := w.validateBuild(opts); err != nil {
 		return result, err
 	}
@@ -97,16 +102,44 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 		return result, err
 	}
 	archive := filepath.Join(workspace, "EFI.tar.gz")
+	session.SSH.IdentityFile = identity
+	opts.DonorMarkers = session.Markers
 	efi := filepath.Join(workspace, "boot")
 	w.progress(op, goldengate.StepPrepare, 30, "Waiting for donor SSH")
-	assemblyErr := w.assembleEFI(session.Context, op, opts, session.SSH, workspace, archive, efi, cache, inputs, func() error {
+	donorCtx, cancelDonor := context.WithCancelCause(session.Context)
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-donorCtx.Done():
+				return
+			case <-tick.C:
+				if err := goldengate.CheckDonorHostSpace(workspace); err != nil {
+					cancelDonor(err)
+					return
+				}
+			}
+		}
+	}()
+	assemblyErr := w.assembleEFI(donorCtx, op, opts, session.SSH, workspace, archive, efi, cache, inputs, func() error {
 		w.progress(op, goldengate.StepUpload, 90, "Finalizing the donor disk and EFI")
 		return session.Finish(ctx)
 	})
+	if cause := context.Cause(donorCtx); cause != nil && !errors.Is(cause, context.Canceled) {
+		assemblyErr = errors.Join(cause, assemblyErr)
+	}
+	cancelDonor(nil)
+	<-monitorDone
 	if err := errors.Join(assemblyErr, session.Close()); err != nil {
 		return result, err
 	}
 	req.DiskPath, req.EFIDir, req.DonorName, req.IPSWPath = session.Disk, efi, args.DonorName, inputs.Files["restore-ipsw"]
+	if err := goldengate.CheckDonorCopySpace(opts.Dir, session.Disk); err != nil {
+		return result, err
+	}
 	w.progress(op, goldengate.StepUpload, 95, "Importing Golden Gate disk and OpenCore")
 	return rt.Import(ctx, req)
 }
@@ -122,12 +155,22 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 		}
 	}
 	generatedCache := ""
+	var publishTools func(goldengate.ToolProvenance) error
 	if opts.ReleaseManifestPath == "" {
 		generatedCache = cache
+		publishTools = func(record goldengate.ToolProvenance) error {
+			op.mu.Lock()
+			defer op.mu.Unlock()
+			op.record.ToolProvenance = &record
+			return op.publish()
+		}
 	}
+	opts.OperationID = op.id
 	bridgeCtx, cancelBridge := context.WithCancel(ctx)
 	defer cancelBridge()
 	bridge, err := goldengate.StartLoopbackBridge(bridgeCtx, goldengate.BridgeOptions{
+		DonorCache: inputs.DonorCache, DonorAssets: inputs.DonorAssets,
+		OperationID: op.id, OnToolProvenance: publishTools,
 		GeneratedCache: generatedCache, Files: files, PSP: inputs.PSP, ReleaseRoot: inputs.ReleaseRoot, ReleaseMetadata: inputs.ReleaseMetadata,
 		FilesBySHA256: restoreByHash, EFIDestPath: archive,
 		OnProgress: func(event goldengate.ProgressEvent) {

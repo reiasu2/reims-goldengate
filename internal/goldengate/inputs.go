@@ -1,6 +1,8 @@
 package goldengate
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -111,6 +113,8 @@ type PreparedInputs struct {
 	PSP             *PreparedPSP
 	ReleaseRoot     *os.Root
 	ReleaseMetadata map[string][]byte
+	DonorCache      *os.Root
+	DonorAssets     map[string]DonorAsset
 }
 
 func (inputs PreparedInputs) Close() {
@@ -119,6 +123,9 @@ func (inputs PreparedInputs) Close() {
 	}
 	if inputs.ReleaseRoot != nil {
 		inputs.ReleaseRoot.Close()
+	}
+	if inputs.DonorCache != nil {
+		inputs.DonorCache.Close()
 	}
 }
 
@@ -131,6 +138,8 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 	var pspRoot *os.Root
 	var psp *PreparedPSP
 	var releaseMetadata map[string][]byte
+	var donorCache *os.Root
+	donorAssets := make(map[string]DonorAsset)
 	defer func() {
 		if err != nil {
 			if pspRoot != nil {
@@ -138,6 +147,9 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 			}
 			if releaseRoot != nil {
 				releaseRoot.Close()
+			}
+			if donorCache != nil {
+				donorCache.Close()
 			}
 		}
 	}()
@@ -210,6 +222,27 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 	}
 	for _, asset := range slices.Concat(manifest.Assets, manifest.SystemAssets) {
 		switch asset.ID {
+		case donorPythonID:
+			donorCache, err = os.OpenRoot(cache)
+			if err != nil {
+				return PreparedInputs{}, err
+			}
+			check, verifyErr := inspectDonorAsset(ctx, donorCache, asset.Name)
+			if verifyErr != nil || check.info.Size() != asset.Size || check.sha != asset.SHA256 {
+				progress(ProgressEvent{StepDownload, 0, "Downloading " + asset.Name})
+				if _, err := downloadFile(ctx, nil, asset.URL, donorCache, asset.Name, asset.SHA256, asset.Size, nil); err != nil {
+					return PreparedInputs{}, fmt.Errorf("GG_DONOR_PYTHON: %w", err)
+				}
+				check, err = inspectDonorAsset(ctx, donorCache, asset.Name)
+				if err != nil {
+					return PreparedInputs{}, err
+				}
+				if check.info.Size() != asset.Size || check.sha != asset.SHA256 {
+					return PreparedInputs{}, errors.New("GG_DONOR_PYTHON: cached Python does not match its size and SHA-256 pins")
+				}
+			}
+			donorAssets[asset.ID] = check
+			continue
 		case pspID:
 			if opts.ReleaseManifestPath == "" {
 				pspRoot, err = os.OpenRoot(cache)
@@ -277,6 +310,11 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 			return PreparedInputs{}, fmt.Errorf("download %s: %w", asset.Name, err)
 		}
 	}
+	if patcher := files["hao-patcher"]; patcher != "" {
+		if err := checkPatcherCommit(ctx, patcher); err != nil {
+			return PreparedInputs{}, fmt.Errorf("GG_TOOL_SOURCE: check hao-patcher archive: %w", err)
+		}
+	}
 	info, err := InspectIPSW(files["restore-ipsw"])
 	if err != nil {
 		return PreparedInputs{}, err
@@ -287,7 +325,68 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 	if opts.ReleaseManifestPath == "" && manifest.MacOSVersion != "" && info.ProductVersion != manifest.MacOSVersion {
 		return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: expected macOS %s build %s, got %s", manifest.MacOSVersion, manifest.Build, info.ProductVersion)
 	}
-	return PreparedInputs{Files: files, PSP: psp, ReleaseRoot: releaseRoot, ReleaseMetadata: releaseMetadata}, nil
+	if opts.ReleaseManifestPath == "" && donorCache != nil {
+		if err := prepareDonorBundles(ctx, donorCache, donorAssets, progress); err != nil {
+			return PreparedInputs{}, err
+		}
+	}
+	return PreparedInputs{Files: files, PSP: psp, ReleaseRoot: releaseRoot, ReleaseMetadata: releaseMetadata, DonorCache: donorCache, DonorAssets: donorAssets}, nil
+}
+
+func checkPatcherCommit(ctx context.Context, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	z, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	archive := tar.NewReader(downloadReader{ctx, z})
+	for {
+		entry, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			return errors.New("missing pipeline/SOURCE_COMMIT in the official archive")
+		}
+		if err != nil {
+			return err
+		}
+		if _, rest, ok := strings.Cut(entry.Name, "/"); !ok || rest != "pipeline/SOURCE_COMMIT" {
+			continue
+		}
+		if entry.Typeflag != tar.TypeReg || entry.Size > 128 {
+			return errors.New("invalid SOURCE_COMMIT entry in the official archive")
+		}
+		raw, err := io.ReadAll(archive)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(raw)) != haoPatcherCommit {
+			return errors.New("unexpected SOURCE_COMMIT in the official archive")
+		}
+		return nil
+	}
+}
+
+func MissingBuildCacheBytes(opts BuildOptions, manifest Manifest) int64 {
+	var missing int64
+	for _, asset := range slices.Concat(manifest.Assets, manifest.SystemAssets) {
+		if asset.Size <= 0 || asset.ID == "restore-ipsw" && !opts.DownloadIPSW ||
+			opts.ReleaseManifestPath != "" && (asset.ID == pspID || asset.ID == "tahoe-installer") {
+			continue
+		}
+		name := path.Base(asset.URL)
+		if asset.ID == donorPythonID {
+			name = asset.Name
+		}
+		dest := filepath.Join(opts.CacheDir, name)
+		if info, err := os.Lstat(dest); err != nil || !isRegularReleaseAsset(info) || info.Size() != asset.Size {
+			missing += asset.Size
+		}
+	}
+	return missing
 }
 
 func prepareReleaseAssets(data []byte, root *os.Root, files map[string]string) error {

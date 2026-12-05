@@ -10,7 +10,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,35 @@ import (
 
 	"github.com/reims-go/reims-goldengate/internal/reimsenv"
 )
+
+func localSSHIdentity(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	invalid := errors.New("GG_DONOR_ACCESS: sshKeyPath must point to an absolute local regular file")
+	isLocal := func(path string) bool {
+		if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "\r\n\x00") {
+			return false
+		}
+		if runtime.GOOS == "windows" {
+			rest := path[len(filepath.VolumeName(path)):]
+			return filepath.IsLocal(strings.TrimLeft(rest, `/\`)) && !strings.Contains(rest, ":") && !isNetworkSSHDrive(path)
+		}
+		return true
+	}
+	if !isLocal(path) {
+		return "", invalid
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil || !isLocal(resolved) {
+		return "", invalid
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", invalid
+	}
+	return resolved, nil
+}
 
 func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, script string) error {
 	exe, err := exec.LookPath("ssh")
@@ -31,11 +62,19 @@ func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, scri
 	if err != nil {
 		return fmt.Errorf("GG_DONOR_ACCESS: timed out waiting for donor Remote Login: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, exe, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-		"-o", "UserKnownHostsFile=known_hosts", "-o", "ProxyJump=none", "-o", "ProxyCommand=none",
-		"-p", strconv.Itoa(ssh.Port), "-l", ssh.User, ssh.Host, "/bin/bash -s")
+	args := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+		"-o", "UserKnownHostsFile=known_hosts", "-o", "ProxyJump=none", "-o", "ProxyCommand=none"}
+	if ssh.IdentityFile != "" {
+		args = append(args, "-i", ssh.IdentityFile, "-o", "IdentitiesOnly=yes")
+	}
+	args = append(args, "-p", strconv.Itoa(ssh.Port), "-l", ssh.User, ssh.Host, "/bin/bash -s")
+	cmd := exec.CommandContext(ctx, exe, args...)
+	// The bridge closes on cancellation. Give the guest supervisor time to unmount
+	// its volumes before ending SSH and tearing down the VM process.
+	cmd.Cancel = func() error { return nil }
+	cmd.WaitDelay = 15 * time.Second
 	configureSSH(cmd)
-	diagnostics := &sshDiagnostics{dst: os.Stderr, user: ssh.User}
+	diagnostics := &sshDiagnostics{dst: os.Stderr, user: ssh.User, identity: ssh.IdentityFile}
 	if match := guestBearer.FindStringSubmatch(script); match != nil {
 		diagnostics.token = match[1]
 	}
@@ -66,6 +105,7 @@ type sshDiagnostics struct {
 	mu          sync.Mutex
 	dst         io.Writer
 	token, user string
+	identity    string
 	line        []byte
 	tail        []byte
 	truncated   bool
@@ -99,6 +139,10 @@ func (d *sshDiagnostics) flush() {
 	}
 	if d.token != "" {
 		line = strings.ReplaceAll(line, d.token, "[redacted]")
+	}
+	if d.identity != "" {
+		line = strings.ReplaceAll(line, d.identity, "[redacted]")
+		line = strings.ReplaceAll(line, filepath.ToSlash(d.identity), "[redacted]")
 	}
 	if d.user != "" {
 		line = strings.ReplaceAll(line, d.user+"@", "[donor]@")

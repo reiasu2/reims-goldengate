@@ -32,14 +32,14 @@ func TestDonorScriptSyntaxAndPreflight(t *testing.T) {
 		}
 	}
 	cmd := exec.CommandContext(t.Context(), bash, "-s")
-	cmd.Stdin = strings.NewReader(`PATH=/no-golden-gate-python
+	cmd.Stdin = strings.NewReader(`
 uname() { printf 'x86_64\n'; }
 sw_vers() { printf '25G342\n'; }
-sudo() { printf 'unexpected sudo\n' >&2; }
+sudo() { :; }
 diskutil() { printf 'unexpected diskutil\n' >&2; }
 ` + DonorAssemblyScript(bridge, BuildOptions{DiskSize: "80G"}))
 	output, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "GG_DONOR_PYTHON") || strings.Contains(string(output), "unexpected") {
+	if err == nil || !strings.Contains(string(output), "GG_DISK_IDENTITY") || strings.Contains(string(output), "unexpected") {
 		t.Fatalf("preflight did not stop before disk discovery: %s %v", output, err)
 	}
 }
@@ -116,6 +116,154 @@ print(json.dumps({"modes": modes, "digest": lock["row_hash"]("pipeline/inputs/go
 	}
 }
 
+func TestDonorDiskIdentityUsesBothMarkersAndExcludesBothRootVolumes(t *testing.T) {
+	bash := os.Getenv("GOLDENGATE_TEST_BASH")
+	if bash == "" && runtime.GOOS != "windows" {
+		bash, _ = exec.LookPath("bash")
+	}
+	if bash == "" {
+		t.Skip("set GOLDENGATE_TEST_BASH to run the disk identity script")
+	}
+	const fixture = `
+scratch_gib=80 target_gib=80
+scratch_marker=$(printf '%01024d' 17)
+target_marker=$(printf '%01024d' 42)
+die() { printf '%s\n' "$*" >&2; exit 1; }
+sudo() { printf 'unexpected disk write: %s\n' "$*"; exit 1; }
+plist_value() {
+    local line
+    while IFS= read -r line; do
+        if [[ $line == "$1:$2="* ]]; then printf '%s\n' "${line#*=}"; return; fi
+    done
+    return 1
+}
+
+diskutil() {
+    case "$*" in
+        'info -plist /') printf 'MountPoint:string=/\nAPFSContainerReference:string=disk20\n';;
+        'info -plist /System/Volumes/Data')
+            [[ $GG_SCENARIO != bad-data ]] || return 1
+            printf 'MountPoint:string=/System/Volumes/Data\nAPFSContainerReference:string=disk21\n';;
+        'apfs list -plist disk20') printf 'Containers:array=1\nContainers.0.ContainerReference:string=disk20\nContainers.0.PhysicalStores:array=2\nContainers.0.PhysicalStores.0.DeviceIdentifier:string=disk0s2\nContainers.0.PhysicalStores.1.DeviceIdentifier:string=disk6s2\n';;
+        'apfs list -plist disk21') printf 'Containers:array=1\nContainers.0.ContainerReference:string=disk21\nContainers.0.PhysicalStores:array=1\nContainers.0.PhysicalStores.0.DeviceIdentifier:string=disk5s2\n';;
+        'info -plist disk0s2'|'info -plist disk5s2'|'info -plist disk6s2')
+            printf 'ParentWholeDisk:string=%s\n' "${3%s2}";;
+        'list -plist internal physical')
+            local i=0 id
+            printf 'AllDisksAndPartitions:array=6\n'
+            for id in disk0 disk5 disk3 disk6 disk2 disk9; do
+                printf 'AllDisksAndPartitions.%d.DeviceIdentifier:string=%s\n' "$i" "$id"
+                i=$((i+1))
+            done;;
+        'info -plist disk2'|'info -plist disk3'|'info -plist disk9')
+            printf 'DeviceIdentifier:string=%s\nWholeDisk:bool=true\nInternal:bool=true\nTotalSize:integer=85899345920\n' "$3"
+            if [[ $GG_SCENARIO == wrong-serial && $3 == disk3 ]]; then printf 'SerialNumber:string=REIMS-TARGET\n'; fi;;
+        *) printf 'unexpected inspection: %s\n' "$*" >&2; return 1;;
+    esac
+}
+read_marker() {
+    case "$1" in
+        disk3) if [[ $GG_SCENARIO == swapped ]]; then printf '%s' "$target_marker"; else printf '%s' "$scratch_marker"; fi;;
+        disk2) if [[ $GG_SCENARIO == swapped ]]; then printf '%s' "$scratch_marker"; else printf '%s' "$target_marker"; fi;;
+        disk9) if [[ $GG_SCENARIO == duplicate ]]; then printf '%s' "$scratch_marker"; else printf '%01024d' 0; fi;;
+        *) printf 'unexpected startup disk read: %s\n' "$1" >&2; return 1;;
+    esac
+}
+`
+	for _, tc := range []struct{ scenario, expected string }{
+		{"equal-size", "disk3 disk2"}, {"swapped", "disk2 disk3"}, {"duplicate", "duplicate scratch marker"},
+		{"bad-data", "could not resolve all startup"}, {"wrong-serial", "unexpected scratch disk serial"},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), bash, "-s")
+			cmd.Env = append(os.Environ(), "GG_SCENARIO="+tc.scenario, "PATH="+filepath.Dir(bash)+string(os.PathListSeparator)+os.Getenv("PATH"))
+			call := "prepare_scratch"
+			if strings.HasPrefix(tc.expected, "disk") {
+				call = "find_disks both"
+			}
+			cmd.Stdin = strings.NewReader("set -euo pipefail\n" + guestDisks + fixture + "\n" + call + "\n")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != (call == "find_disks both") || !strings.Contains(string(out), tc.expected) || strings.Contains(string(out), "unexpected") && tc.scenario != "wrong-serial" || strings.Contains(string(out), "unexpected disk write") {
+				t.Fatalf("disk identity: %s (%v)", out, err)
+			}
+		})
+	}
+}
+
+func TestToolProvenanceBridgeRequiresPinnedCompleteRecord(t *testing.T) {
+	dir := t.TempDir()
+	record := ToolProvenance{
+		OperationID: "operation", PatcherCommit: haoPatcherCommit, PatcherSHA256: haoPatcherSHA,
+		SyntheticHEAD: strings.Repeat("a", 40), SourceKind: "verified-archive-with-synthetic-git-baseline",
+		Compiler: "Apple clang version 21", Linker: "ld fixture", SDK: "26.5", SDKBuild: "25F70", Git: "git version 2", Python: "3.14.10",
+	}
+	for path, pin := range donorToolPins {
+		row := ToolProvenanceRow{Path: path, OldSHA256: pin.SHA, NewSHA256: pin.SHA, SourceCommit: haoPatcherCommit,
+			Command: "producer " + path, DeploymentTarget: "26.0", Files: map[string]ToolProvenanceFile{},
+			Checks: map[string]bool{"layout": true, "replay": true, "macho": true, "adhocSignature": true, "linkage": true}}
+		for _, name := range pin.Files {
+			mode := uint32(0o644)
+			if name == "fl" || name == "ripatch" || strings.HasSuffix(name, ".dylib") {
+				mode = 0o755
+			}
+			row.Files[name] = ToolProvenanceFile{pin.SHA, mode}
+		}
+		switch path {
+		case "common/fl":
+			row.Checks["entitlements"], row.Checks["firmlinkReadWrite"] = true, true
+		case "common/oclp_source":
+			row.SourceCommit, row.SourceTree = oclpCommit, oclpTree
+			row.Checks["frozenPin"] = true
+		case "common/codeid_carrier":
+			row.SourceCommit = codeidRuntimeCommit
+			row.Checks["archiveMembers"], row.Checks["sourceDigests"] = true, true
+		}
+		record.Rows = append(record.Rows, row)
+	}
+	got := make(chan ToolProvenance, 1)
+	bridge, err := StartLoopbackBridge(t.Context(), BridgeOptions{
+		GeneratedCache: dir, EFIDestPath: filepath.Join(dir, "efi.tar.gz"), OperationID: record.OperationID,
+		OnToolProvenance: func(record ToolProvenance) error { got <- record; return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := bridge.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	post := func(body []byte, auth string, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, bridge.URL()+"/tool-provenance", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+auth)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("POST /tool-provenance returned %d, expected %d", res.StatusCode, want)
+		}
+	}
+	raw, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post(raw, "", http.StatusUnauthorized)
+	post(make([]byte, (256<<10)+1), bridge.Token, http.StatusRequestEntityTooLarge)
+	post(bytes.Replace(raw, []byte(oclpCommit), []byte(haoPatcherCommit), 1), bridge.Token, http.StatusBadRequest)
+	post(bytes.Replace(raw, []byte(`"OperationID":"operation"`), []byte(`"OperationID":"other"`), 1), bridge.Token, http.StatusBadRequest)
+	post(raw, bridge.Token, http.StatusNoContent)
+	if published := <-got; len(published.Rows) != 8 || published.OperationID != record.OperationID {
+		t.Fatalf("unexpected record: %+v", published)
+	}
+	post(raw, bridge.Token, http.StatusConflict)
+}
+
 func guestPython(t *testing.T) (string, []string) {
 	t.Helper()
 	python, args := "python3", []string{"-I", "-B"}
@@ -136,7 +284,6 @@ func TestDonorSpaceBudgetMatchesStageFloor(t *testing.T) {
 	if bash == "" {
 		t.Skip("set GOLDENGATE_TEST_BASH to execute the donor space preflight")
 	}
-	python, args := guestPython(t)
 	bridge := &LoopbackBridge{Addr: "127.0.0.1:5000", Token: strings.Repeat("0", 64)}
 	for _, mode := range []string{"", "release.json"} {
 		script := DonorAssemblyScript(bridge, BuildOptions{DiskSize: "80G", ReleaseManifestPath: mode})
@@ -147,43 +294,32 @@ func TestDonorSpaceBudgetMatchesStageFloor(t *testing.T) {
 		if budgetStart < 0 || gateStart < 0 || fetchStart < gateStart || stageCall < fetchStart {
 			t.Fatal("donor must check the work volume before fetching build inputs")
 		}
-		budget, _, _ := strings.Cut(script[budgetStart:], "\ndie()")
+		budget, _, _ := strings.Cut(script[budgetStart:], "\nscratch_marker=")
 		gate, _, _ := strings.Cut(script[gateStart:], "\ndisk_bytes=")
-		stageStart := strings.LastIndex(script[:stageCall], "\n")
+		stageStart := strings.LastIndex(script[:stageCall], "\ncheck_guest_space ")
 		stage, _, _ := strings.Cut(script[stageStart:], "\n\n")
 
 		for _, tc := range []struct {
 			name, floor, free, expected string
 			ok                          bool
 		}{
-			{"default short", "", "230999000000", "230.999 GB free, 231 GB needed (floor=16 GB)", false},
-			{"default exact", "", "231000000000", "stage floor=16", true},
-			{"overridden short", "24.5", "239499000000", "239.499 GB free, 239.5 GB needed (floor=24.5 GB)", false},
-			{"overridden exact", "24.5", "239500000000", "stage floor=24.5", true},
+			{"default short", "", "225584961", "230.999 GB free, 231 GB needed (floor=16 GB)", false},
+			{"default exact", "", "225585938", "stage floor=16", true},
+			{"overridden short", "24.5", "233885742", "239.499 GB free, 239.5 GB needed (floor=24.5 GB)", false},
+			{"overridden exact", "24.5", "233886719", "stage floor=24.5", true},
 		} {
 			t.Run(mode+"/"+tc.name, func(t *testing.T) {
 				cmd := exec.CommandContext(t.Context(), bash, "-s")
-				cmd.Env = append(os.Environ(), "HAO_DISK_FLOOR_GB="+tc.floor, "GG_TEST_FREE="+tc.free)
+				cmd.Env = append(os.Environ(), "HAO_DISK_FLOOR_GB="+tc.floor, "GG_TEST_FREE="+tc.free,
+					"PATH="+filepath.Dir(bash)+string(os.PathListSeparator)+os.Getenv("PATH"))
 				stub := `set -euo pipefail
 set -- disk9 fixture-volume
 work=fixture-volume
 python=test_python
+df() { printf 'Filesystem blocks used avail capacity mount\n/dev/fixture 1 0 %s 0%% fixture-volume\n' "$GG_TEST_FREE"; }
 test_python() {
-    if [[ $3 == pipeline/golden-run ]]; then
-        printf 'stage floor=%s\n' "$HAO_DISK_FLOOR_GB"
-        return
-    fi
-    shift 3
-    ` + python + " " + strings.Join(args, " ") + ` -c '
-import os, shutil, sys
-from types import SimpleNamespace
-def disk_usage(path):
-    assert path == "fixture-volume", path
-    return SimpleNamespace(free=int(os.environ["GG_TEST_FREE"]))
-shutil.disk_usage = disk_usage
-sys.argv[0] = "-"
-exec(sys.stdin.read())
-' "$@"
+    [[ $3 == pipeline/golden-run ]]
+    printf 'stage floor=%s\n' "$HAO_DISK_FLOOR_GB"
 }
 `
 				cmd.Stdin = strings.NewReader(stub + budget + gate + stage + "\n")

@@ -145,14 +145,48 @@ def association(efi, binding, header):
 def check_locks(rows):
     baseline = work / "lock-baseline"
     current = top / "pipeline/inputs"
-    files = lambda root: {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
-    require(files(baseline) == files(current), "lock file list changed")
+
+    def entries(root):
+        tree = {}
+        for p in root.rglob("*"):
+            mode = p.lstat().st_mode
+            require(stat.S_ISREG(mode) or stat.S_ISDIR(mode), "unexpected lock entry " + str(p.relative_to(root)))
+            tree[p.relative_to(root)] = stat.S_ISDIR(mode)
+        return tree
+
+    tree = entries(baseline)
+    require(tree == entries(current), "lock tree entries changed")
+    require(set(rows) <= set(pins), "unexpected generated lock rows")
     changes = {Path("golden/26B131") / row: pin for row, pin in rows.items()}
-    for rel in files(baseline):
+    tools = work / "tool-provenance.json"
+    if tools.exists():
+        allowed = read(work / "tool-pins.json")["Rows"]
+        recorded = read(tools)["Rows"]
+        require(len(recorded) == len(allowed) and {row["Path"] for row in recorded} == set(allowed), "unexpected tool lock rows")
+        for row in recorded:
+            rel = Path(row["Path"])
+            old, new = row["OldSHA256"], row["NewSHA256"]
+            require(old == allowed[str(rel)]["sha"] and re.fullmatch(r"[a-f0-9]{64}", new) and row["Checks"]["replay"],
+                    "invalid tool row " + str(rel))
+            require(rel.name != "oclp_source" or new == old, "OCLP pin changed")
+            changes[rel] = dict(old=old, new=new)
+            dest = Path(lock["path"](str(current / rel.parent), rel.name))
+            paths = {dest.name: dest} if dest.is_file() else {p.name: p for p in dest.iterdir()}
+            if not dest.is_file():
+                require(set(paths) == set(row["Files"]), "tool artifact layout changed " + str(rel))
+            for name, path in paths.items():
+                mode = path.lstat().st_mode
+                require(stat.S_ISREG(mode) and row["Files"][name] == {"SHA256": sha(path), "Mode": stat.S_IMODE(mode)},
+                        "tool artifact bytes or mode changed " + str(rel))
+    for rel, directory in tree.items():
+        if directory:
+            continue
         original = (baseline / rel).read_bytes()
         if rel in changes:
-            original = re.sub(rb"(?m)^" + changes[rel]["old"].encode() + rb"(?=[ \t])",
-                              changes[rel]["new"].encode(), original, count=1)
+            pin = changes[rel]
+            original, count = re.subn(rb"(?m)^([ \t]*)" + pin["old"].encode() + rb"(?=[ \t])",
+                                      lambda m: m[1] + pin["new"].encode(), original)
+            require(count == 1, "expected one original pin in " + str(rel))
         require((current / rel).read_bytes() == original, "unexpected lock change " + str(rel))
 
 
@@ -225,7 +259,7 @@ if action == "identity":
                  extensions=tree_sha(Path("/System/Library/Extensions")))
     write(work / "identity.json", {"schema": 1, "fixed": fixed, "donor": donor})
 elif action == "check-locks":
-    check_locks(read(work / "selected-rows.json"))
+    check_locks({} if sys.argv[3:] == ["tools-only"] else read(work / "selected-rows.json"))
 elif action == "recipe":
     require(sha(top / recipe) == fixed["binder_recipe"], "unexpected 26B131 binder recipe SHA")
 elif action == "profile":

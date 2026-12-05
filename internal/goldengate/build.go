@@ -30,25 +30,29 @@ type ImportOptions struct {
 }
 
 type BuildOptions struct {
-	SSHUser              string `json:"sshUser,omitempty"`
-	ReleaseManifestPath  string `json:"releaseManifestPath,omitempty"`
-	ReleaseSignaturePath string `json:"releaseSignaturePath,omitempty"`
-	AllowUnsignedRelease bool   `json:"allowUnsignedRelease,omitempty"`
-	Name                 string `json:"name"`
-	Dir                  string `json:"dir"`
-	DonorVM              string `json:"donorVM"`
-	IPSWPath             string `json:"ipswPath"`
-	DownloadIPSW         bool   `json:"downloadIPSW"`
-	KDKPath              string `json:"kdkPath"`
-	DiskSize             string `json:"diskSize"`
-	CPUs                 int    `json:"cpus"`
-	Memory               string `json:"memory"`
-	Resolution           string `json:"resolution"`
-	GPU                  string `json:"gpu"`
-	InjectReimsGPU       bool   `json:"injectReimsGPU"`
-	WorkDir              string `json:"workDir"`
-	CacheDir             string `json:"-"`
-	Start                bool   `json:"start"`
+	SSHUser                        string           `json:"sshUser,omitempty"`
+	ReleaseManifestPath            string           `json:"releaseManifestPath,omitempty"`
+	ReleaseSignaturePath           string           `json:"releaseSignaturePath,omitempty"`
+	AllowUnsignedRelease           bool             `json:"allowUnsignedRelease,omitempty"`
+	Name                           string           `json:"name"`
+	Dir                            string           `json:"dir"`
+	DonorVM                        string           `json:"donorVM"`
+	IPSWPath                       string           `json:"ipswPath"`
+	DownloadIPSW                   bool             `json:"downloadIPSW"`
+	KDKPath                        string           `json:"kdkPath"`
+	DiskSize                       string           `json:"diskSize"`
+	CPUs                           int              `json:"cpus"`
+	Memory                         string           `json:"memory"`
+	Resolution                     string           `json:"resolution"`
+	GPU                            string           `json:"gpu"`
+	InjectReimsGPU                 bool             `json:"injectReimsGPU"`
+	WorkDir                        string           `json:"workDir"`
+	CacheDir                       string           `json:"-"`
+	Start                          bool             `json:"start"`
+	DonorMarkers                   DonorDiskMarkers `json:"-"`
+	OperationID                    string           `json:"-"`
+	CacheMissingBytes              int64            `json:"-"`
+	oclpBundleSHA, codeidBundleSHA string
 }
 
 type BuildStep string
@@ -187,20 +191,7 @@ func ValidateBuildOptions(opts BuildOptions) error {
 	if _, err := requirePath(opts.KDKPath, false); err != nil {
 		return fmt.Errorf("provide a valid local %s KDK: %w", DefaultDonorBuild, err)
 	}
-	if err := requireFreeSpace(opts.Dir, MinBuildFreeGiB); err != nil {
-		return fmt.Errorf("GG_SPACE: target volume: %w", err)
-	}
-	if opts.WorkDir != "" {
-		if err := requireFreeSpace(opts.WorkDir, MinBuildFreeGiB); err != nil {
-			return fmt.Errorf("GG_SPACE: build work volume: %w", err)
-		}
-	}
-	if opts.CacheDir != "" {
-		if err := requireFreeSpace(opts.CacheDir, MinBuildFreeGiB); err != nil {
-			return fmt.Errorf("GG_SPACE: plugin cache volume: %w", err)
-		}
-	}
-	return nil
+	return checkBuildSpace(opts)
 }
 
 func ValidVMName(name string) bool {
@@ -247,23 +238,9 @@ func requirePath(path string, directory bool) (os.FileInfo, error) {
 }
 
 func requireFreeSpace(path string, gib float64) error {
-	if strings.TrimSpace(path) == "" {
-		return errors.New("destination directory is required")
-	}
-	dir, err := filepath.Abs(path)
+	dir, err := existingVolumeDir(path)
 	if err != nil {
 		return err
-	}
-	for {
-		_, err := requirePath(dir, true)
-		if err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if !errors.Is(err, os.ErrNotExist) || parent == dir {
-			return err
-		}
-		dir = parent
 	}
 	free, ok := freeGB(dir)
 	if !ok {
@@ -271,6 +248,96 @@ func requireFreeSpace(path string, gib float64) error {
 	}
 	if free < gib {
 		return fmt.Errorf("insufficient disk space at %s: %.1f GiB free, %.1f GiB needed", dir, free, gib)
+	}
+	return nil
+}
+
+func existingVolumeDir(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("destination directory is required")
+	}
+	dir, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	for {
+		_, err := requirePath(dir, true)
+		if err == nil {
+			return filepath.EvalSymlinks(dir)
+		}
+		parent := filepath.Dir(dir)
+		if !errors.Is(err, os.ErrNotExist) || parent == dir {
+			return "", err
+		}
+		dir = parent
+	}
+}
+
+func checkBuildSpace(opts BuildOptions) error {
+	type demand struct {
+		dir, roles         string
+		build, copy, cache float64
+		target             bool
+	}
+	volumes := make(map[uint64]demand)
+	size := float64(DiskSizeGiB(opts.DiskSize))
+	for _, phase := range []struct {
+		path, role         string
+		build, copy, cache float64
+	}{
+		{opts.Dir, "target", 0, size + 8, 0},
+		{opts.WorkDir, "work", max(MinBuildFreeGiB, size+72), size, 0},
+		{opts.CacheDir, "cache", 0, 0, float64(opts.CacheMissingBytes) / (1 << 30)},
+	} {
+		if phase.path == "" && phase.role != "target" {
+			continue
+		}
+		dir, err := existingVolumeDir(phase.path)
+		if err != nil {
+			return fmt.Errorf("GG_SPACE: %s volume: %w", phase.role, err)
+		}
+		id, err := volumeID(dir)
+		if err != nil {
+			return fmt.Errorf("GG_SPACE: identify %s volume: %w", phase.role, err)
+		}
+		v := volumes[id]
+		v.dir = dir
+		if v.roles != "" {
+			v.roles += "/"
+		}
+		v.roles += phase.role
+		v.build += phase.build
+		v.copy += phase.copy
+		v.cache += phase.cache
+		v.target = v.target || phase.role == "target"
+		volumes[id] = v
+	}
+	for _, v := range volumes {
+		need := max(v.build, v.copy)
+		if v.target {
+			need = max(need, MinBuildFreeGiB)
+		}
+		if err := requireFreeSpace(v.dir, need+v.cache); err != nil {
+			return fmt.Errorf("GG_SPACE: %s volume: %w", v.roles, err)
+		}
+	}
+	return nil
+}
+
+func CheckDonorHostSpace(path string) error {
+	if err := requireFreeSpace(path, 2); err != nil {
+		return fmt.Errorf("GG_SPACE: donor work volume: %w", err)
+	}
+	return nil
+}
+
+func CheckDonorCopySpace(dir, disk string) error {
+	info, err := os.Stat(disk)
+	if err != nil {
+		return err
+	}
+	if err := requireFreeSpace(dir, float64(info.Size())/(1<<30)); err != nil {
+		return fmt.Errorf("GG_SPACE: target volume for the completed donor disk copy: %w", err)
 	}
 	return nil
 }
@@ -288,6 +355,9 @@ var guestGeneration string
 //go:embed guest_generated.py
 var guestGeneratedPython string
 
+//go:embed guest_tools.py
+var guestToolsPython string
+
 //go:embed guest_final.py
 var guestFinalPython string
 
@@ -295,6 +365,7 @@ func init() {
 	// Checkouts may use CRLF. The embedded shell runs on macOS.
 	guestGeneration = strings.ReplaceAll(guestGeneration, "\r\n", "\n")
 	guestGeneratedPython = strings.ReplaceAll(guestGeneratedPython, "\r\n", "\n")
+	guestToolsPython = strings.ReplaceAll(guestToolsPython, "\r\n", "\n")
 	guestFinalPython = strings.ReplaceAll(guestFinalPython, "\r\n", "\n")
 }
 
@@ -320,49 +391,58 @@ func buildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, f
 		quote(DefaultDonorBuild), quote(haoPatcherCommit), DiskSizeGiB(opts.DiskSize))
 	fmt.Fprintf(&script, "patcher_hash=%s\nipsw_hash=%s\nruntime_hash=%s\nkdk_hash=%s\nrestore_hash=%s\nkit_gb=%d\nbefore_stage_gb=%d\n",
 		digests["hao-patcher"], digests["ipsw"], digests["hao-runtime"], digests["kdk"], digests["restore-ipsw"], donorKitGB, donorBeforeStageGB)
+	if findTarget {
+		fmt.Fprintf(&script, "scratch_marker=%s\ntarget_marker=%s\nscratch_gib=%d\npython_hash=%s\npython_size=%d\n",
+			quote(opts.DonorMarkers.Scratch), quote(opts.DonorMarkers.Target), DonorScratchGiB, digests[donorPythonID], donorPythonSize)
+		script.WriteString("gg_worker() {\nset +m\n")
+	}
 	script.WriteString(`
 die() { printf '%s\n' "$*" >&2; exit 1; }
 donor_arch=$(uname -m)
 actual_build=$(sw_vers -buildVersion)
 [[ $donor_arch == x86_64 && $actual_build == "$donor_build" ]] ||
     die "GG_DONOR_IDENTITY: expected x86_64/$donor_build, got $donor_arch/$actual_build"
-python=$(command -v python3.14) ||
-    die "GG_DONOR_PYTHON: python3.14 is unavailable in the SSH PATH. Install it and run python3.14 --version with this SSH account."
-[[ $python == /* ]] && "$python" -I -B -c 'import sys; assert sys.version_info[:2] == (3,14)' ||
-    die "GG_DONOR_PYTHON: expected an absolute path to Python 3.14 in the SSH session"
 sudo -n true || die "GG_DONOR_ACCESS: sudo -n true failed for the donor SSH account"
 `)
 	if findTarget {
-		script.WriteString(findTargetScript)
-		script.WriteString("target=$(find_target \"$target_gib\")\nset -- \"$target\" \"$HOME\"\n")
-	}
-	script.WriteString(`
+		script.WriteString(guestDisks)
+		script.WriteString("\ntrap unmount_scratch EXIT\nprepare_scratch\nset -- \"$target\" \"$scratch_point\"\n")
+	} else {
+		script.WriteString(`
+python=$(command -v python3.14) || die "GG_DONOR_PYTHON: expected Python 3.14 for explicit guest assembly"
 [[ $# == 2 ]] || die "usage: assemble.sh diskN guest-work-directory"
 [[ $1 =~ ^disk[0-9]+$ ]] || die "expected an attached whole disk identifier"
 target=$1
+`)
+	}
+	script.WriteString(`
 export HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}"
-"$python" -I -B - "$2" "$kit_gb" "$before_stage_gb" <<'PY'
-import math
-import os
-import shutil
-import sys
-
-free = shutil.disk_usage(sys.argv[1]).free / 1e9
-raw_floor = os.environ["HAO_DISK_FLOOR_GB"]
-try:
-    floor = float(raw_floor)
-except ValueError:
-    sys.exit(f"GG_SPACE: invalid HAO_DISK_FLOOR_GB={raw_floor!r}")
-if not math.isfinite(floor) or floor < 0:
-    sys.exit(f"GG_SPACE: invalid HAO_DISK_FLOOR_GB={raw_floor!r}")
-need = int(sys.argv[2]) + int(sys.argv[3]) + floor
-if free < need:
-    sys.exit(f"GG_SPACE: donor work volume: {free:.3f} GB free, {need:g} GB needed (floor={floor:g} GB)")
-PY
+check_guest_space() {
+    LC_ALL=C df -Pk "$1" | LC_ALL=C awk -v floor="$HAO_DISK_FLOOR_GB" -v base="$2" '
+        NR == 2 { free = $4 * 1024 / 1e9; seen = ($4 ~ /^[0-9]+$/) }
+        END {
+            if (floor !~ /^[0-9]+([.][0-9]+)?$/ || !seen) {
+                print "GG_SPACE: invalid disk floor or unavailable guest capacity" > "/dev/stderr"; exit 1
+            }
+            if (free < base + floor) {
+                printf "GG_SPACE: guest work volume: %.3f GB free, %g GB needed (floor=%g GB)\n", free, base+floor, floor > "/dev/stderr"
+                exit 1
+            }
+        }'
+}
+check_guest_space "$2" "$((kit_gb + before_stage_gb))"
 disk_bytes=$(diskutil info -plist "$target" | plutil -extract TotalSize raw -o - -)
 (( disk_bytes >= target_gib * 1073741824 )) ||
     die "GG_SPACE: attached target disk $((disk_bytes >> 30)) GiB, $target_gib GiB required"
-work=$(mktemp -d "$(cd "$2" && pwd -P)/goldengate.XXXXXXXX")
+`)
+	if findTarget {
+		script.WriteString(`work=$(sudo -n mktemp -d "$scratch_point/goldengate.XXXXXXXX")
+sudo -n chown "$(id -u):$(id -g)" "$work"
+`)
+	} else {
+		script.WriteString("work=$(mktemp -d \"$(cd \"$2\" && pwd -P)/goldengate.XXXXXXXX\")\n")
+	}
+	script.WriteString(`
 umask 022
 mounts=()
 mountpoints=()
@@ -399,19 +479,29 @@ cleanup() {
         printf 'Could not remove guest work directory %s\n' "$work" >&2
         failed=1
     fi
+    if [[ ${target_touched:-0} == 1 ]]; then
+        local roots
+        if roots=$(root_disks | sort -u) && [[ -n $roots ]] && ! grep -Fxq -- "$target" <<< "$roots"; then
+            sudo -n diskutil unmountDisk "$target" || failed=1
+        else
+            failed=1
+        fi
+    fi
+    if [[ -n ${scratch_uuid:-} ]]; then
+        unmount_scratch || failed=1
+    fi
     if [[ $status == 0 && $failed != 0 ]]; then status=1; fi
     exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
+trap 'exit 129' HUP
 trap 'exit 143' TERM
 set -E
 trap 'rc=$?; printf "%s (exit %s)\n" "$gg_stage" "$rc" >&2; exit "$rc"' ERR
 export TMPDIR="$work/tmp"
 cache="$work/cache"
 mkdir -p "$TMPDIR" "$cache/sha256" "$work/patcher" "$work/bin"
-ln -s "$python" "$work/bin/python3"
-export PATH="$work/bin:$PATH"
 progress() {
     printf '{"step":"%s","percent":%s,"message":"%s"}\n' "$1" "$2" "$3" |
         curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"
@@ -426,7 +516,24 @@ fetch_checked() {
     [[ ${observed%% *} == "$3" ]] ||
         die "$gg_stage: $1 SHA-256 mismatch expected=$3 actual=${observed%% *}"
 }
-
+`)
+	if findTarget {
+		script.WriteString(`
+gg_stage='GG_DONOR_PYTHON: installing verified donor CPython 3.14.10'
+fetch_checked donor-python "$work/python.tar.gz" "$python_hash"
+[[ $(stat -f %z "$work/python.tar.gz") == "$python_size" ]] || die "$gg_stage: unexpected archive size"
+mkdir -m 0700 "$work/py314"
+tar -xzf "$work/python.tar.gz" -C "$work/py314"
+rm "$work/python.tar.gz"
+python="$work/py314/python/bin/python3.14"
+"$python" -I -B -c 'import platform,sys; assert sys.version_info[:3] == (3,14,10) and platform.machine() == "x86_64"' || die "$gg_stage: interpreter version or architecture mismatch"
+[[ "$work/py314/python/bin/python3" -ef "$python" ]] || die "$gg_stage: python3 does not use the pinned interpreter"
+export PATH="$work/py314/python/bin:$work/bin:$PATH"
+`)
+	} else {
+		script.WriteString("ln -s \"$python\" \"$work/bin/python3\"\nexport PATH=\"$work/bin:$PATH\"\n")
+	}
+	script.WriteString(`
 progress prepare 5 'Donor identity, Python 3.14 and sudo verified'
 progress download 5 'Downloading assembly inputs'
 fetch_checked hao-patcher "$work/patcher.tar.gz" "$patcher_hash"
@@ -499,16 +606,33 @@ fi
 		fmt.Fprintf(&script, "printf '%%s' %s > \"$work/fixed.json\"\nprintf '%%s' %s > \"$work/pins.json\"\n", quote(string(fixed)), quote(string(pins)))
 		fmt.Fprintf(&script, "cat > \"$work/generated.py\" <<'GG_GENERATED_PY'\n%s\nGG_GENERATED_PY\n", guestGeneratedPython)
 		fmt.Fprintf(&script, "cat > \"$work/final.py\" <<'GG_FINAL_PY'\n%s\nGG_FINAL_PY\n", guestFinalPython)
-		fmt.Fprintf(&script, "gg_stage='GG_PSP_HASH: verifying PatcherSupportPkg 2.0.5'\nfetch_checked psp_2.0.5 \"$work/Universal-Binaries.dmg\" %s\n", digests[pspID])
+		toolConfig, _ := json.Marshal(map[string]interface{}{
+			"Rows": donorToolPins, "OperationID": opts.OperationID, "PatcherCommit": haoPatcherCommit,
+			"OCLPCommit": oclpCommit, "OCLPTree": oclpTree, "RuntimeCommit": codeidRuntimeCommit,
+		})
+		fmt.Fprintf(&script, "printf '%%s' %s > \"$work/tool-pins.json\"\ncat > \"$work/tools.py\" <<'GG_TOOLS_PY'\n%s\nGG_TOOLS_PY\n",
+			quote(string(toolConfig)), guestToolsPython)
 		script.WriteString("cp -R pipeline/inputs \"$work/lock-baseline\"\n")
-		script.WriteString(guestSourceInputs)
 		script.WriteString(guestGeneration)
+		fmt.Fprintf(&script, `
+gg_stage='GG_TOOL_PIN: building and validating the donor tools'
+fetch_checked donor-oclp-source "$work/donor-oclp-source.bundle" %s
+fetch_checked donor-codeid-source "$work/donor-codeid-source.bundle" %s
+"$python" -I -B "$work/tools.py" "$work" produce
+gg_stage='GG_FIRMLINK_TOOL: proving APFS firmlink access on a private volume group'
+test_firmlink "$work/tool-staged/common/fl/fl"
+gg_stage='GG_TOOL_PIN: replaying and resealing the allowed tool rows'
+"$python" -I -B "$work/tools.py" "$work" seal
+gg_repair check-locks tools-only
+`, quote(opts.oclpBundleSHA), quote(opts.codeidBundleSHA))
+		fmt.Fprintf(&script, "gg_stage='GG_PSP_HASH: verifying PatcherSupportPkg 2.0.5'\nfetch_checked psp_2.0.5 \"$work/Universal-Binaries.dmg\" %s\n", digests[pspID])
+		script.WriteString(guestSourceInputs)
+		script.WriteString(guestFrozenInputs)
 		script.WriteString(`
 fingerprint=
 gg_repair recipe
 choose_repairs
 `)
-		script.WriteString(guestFrozenTools)
 	}
 	script.WriteString(`
 gg_stage='GG_REPAIR_INPUT: preparing the final generic inputs'
@@ -538,14 +662,15 @@ fi
 `)
 	} else {
 		script.WriteString(`
-gg_stage='GG_TOOL_PIN: checking frozen fl and ripatch'
+gg_stage='GG_TOOL_PIN: checking the replayed tool artifacts and lock tree'
 fl=$("$python" -I -B pipeline/lock.py path pipeline/inputs/common fl)
 "$python" -I -B pipeline/lock.py path pipeline/inputs/common ripatch
-test_firmlink "$fl"
 gg_repair check-locks
+gg_post tool-provenance application/json "$work/tool-provenance.json"
 `)
 	}
 	script.WriteString(`
+check_guest_space "$work" "$kit_gb"
 HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
     --stage-kit --link-on-target --no-cryptex-cache --work "$work/stage" --record "$work/record"
 
@@ -558,8 +683,13 @@ local_disk_work="$work/assembly"
 gg_repair check-locks
 gg_stage='GG_FINAL_BIND: assembling and linking the target Boot/System KC'
 progress assemble 5 'Assembling the target disk and linking Boot/System KC'
+`)
+		if findTarget {
+			script.WriteString("recheck_target\ntarget_touched=1\n")
+		}
+		script.WriteString(`
 assembly_rc=0
-sudo -n /usr/bin/env PYTHONDONTWRITEBYTECODE=1 /bin/sh "$kit/assembly-source/golden-assemble.sh" "$kit" "$local_disk_work" \
+sudo -n /usr/bin/env "PATH=$PATH" "TMPDIR=$TMPDIR" PYTHONDONTWRITEBYTECODE=1 /bin/sh "$kit/assembly-source/golden-assemble.sh" "$kit" "$local_disk_work" \
     --disk "$target" --confirm-disk "$target" --no-cryptex-cache 2>&1 | tee "$work/assembly.log" || assembly_rc=$?
 if [[ $assembly_rc != 0 ]]; then
     if ! sudo -n "$python" -I -B "$work/final.py" "$work" "$local_disk_work" "$kit" "$target" "$source_mode" "$fingerprint" failure; then
@@ -575,7 +705,12 @@ progress assemble 100 "Verified final BootKC binding ($binding_mode) and IntelCo
 	} else {
 		script.WriteString(`
 progress assemble 55 'Assembling the attached target disk'
-sudo -n /usr/bin/env PYTHONDONTWRITEBYTECODE=1 /bin/sh "$kit/assembly-source/golden-assemble.sh" "$kit" "$local_disk_work" \
+`)
+		if findTarget {
+			script.WriteString("recheck_target\ntarget_touched=1\n")
+		}
+		script.WriteString(`
+sudo -n /usr/bin/env "PATH=$PATH" "TMPDIR=$TMPDIR" PYTHONDONTWRITEBYTECODE=1 /bin/sh "$kit/assembly-source/golden-assemble.sh" "$kit" "$local_disk_work" \
     --disk "$target" --confirm-disk "$target" --no-cryptex-cache
 `)
 	}
@@ -625,6 +760,24 @@ curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/gzip' \
     --data-binary @"$work/EFI.tar.gz" "$bridge/upload-efi"
 progress upload 100 'EFI transfer complete'
 `)
+	if findTarget {
+		script.WriteString(`}
+set -m
+gg_worker </dev/null &
+guest_pid=$!
+(
+    set +m
+    curl --noproxy '*' -fsS -H "$auth" "$bridge/session-lifetime" >/dev/null 2>&1 || true
+    sudo -n /bin/kill -TERM -- "-$guest_pid" 2>/dev/null || true
+) </dev/null &
+watch_pid=$!
+status=0
+wait "$guest_pid" || status=$?
+kill -TERM -- "-$watch_pid" 2>/dev/null || true
+wait "$watch_pid" 2>/dev/null || true
+exit "$status"
+`)
+	}
 	return script.String()
 }
 
@@ -674,8 +827,8 @@ release.write_text(json.dumps({
 PY
 `
 
-const guestFrozenTools = `
-gg_stage='GG_TOOL_PIN: building frozen generic inputs'
+const guestFrozenInputs = `
+gg_stage='GG_REPAIR_INPUT: verifying frozen generic inputs'
 "$python" -I -B - "$work" "$cache" <<'PY'
 import json
 import os
@@ -721,41 +874,5 @@ runtime = classes["hao_runtime"]
 _, _, payload = location("hao_runtime")
 unpack = runpy.run_path("pipeline/place")["unpack_archive"]
 unpack(cache / "sha256" / runtime["source_sha256"], payload, runtime["unpack"])
-
-def build(row, producer=Path("tools/asset-build/asset-build"), args=()):
-    folder, expected, dest = location(row)
-    out = work / row
-    argv = [sys.executable, "-I", "-B", str(producer.resolve()), row, str(out), *args]
-    result = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if result.returncode:
-        print(result.stdout[-8192:], file=sys.stderr)
-        artifact = out / dest.name if (out / dest.name).is_file() else out
-        actual = lock["row_hash"](folder, row, str(artifact)) if artifact.exists() else "unavailable"
-        sys.exit(f"GG_TOOL_PIN {row} expected={expected} actual={actual}")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(out / dest.name if (out / dest.name).is_file() else out, dest)
-    check(row)
-
-for row in ("oclp_source", "ripatch", "display_state_shim", "corewifi_compat",
-            "windowserver_filter_shim", "corespotlight_compat_shim", "fl"):
-    build(row)
-for row in ("fl", "ripatch"):
-    _, _, tool = location(row)
-    tool.chmod(0o755)
-
-def checkout(name, revision):
-    dest = work / name
-    subprocess.run(["git", "init", "-q", str(dest)], check=True)
-    git = ["git", "-C", str(dest)]
-    subprocess.run([*git, "fetch", "--depth=1", "https://github.com/lythka/" + name, revision], check=True)
-    subprocess.run([*git, "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
-    return dest
-
-patcher_checkout = checkout("hao-patcher", Path("pipeline/SOURCE_COMMIT").read_text().strip())
-producer = patcher_checkout / "tools/asset-build/asset-build"
-runtime_revision = "33a0a0404d3f5c3008c79e295026ea99bee563eb"
-runtime_checkout = checkout("hao-runtime", runtime_revision)
-build("codeid_carrier", producer, ("--hao-runtime", str(runtime_checkout)))
-
 PY
 `

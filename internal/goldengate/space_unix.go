@@ -4,6 +4,12 @@ package goldengate
 
 import "syscall"
 
+func volumeID(dir string) (uint64, error) {
+	var stat syscall.Stat_t
+	err := syscall.Stat(dir, &stat)
+	return uint64(stat.Dev), err
+}
+
 func freeGB(dir string) (float64, bool) {
 	var stat syscall.Statfs_t
 	err := syscall.Statfs(dir, &stat)

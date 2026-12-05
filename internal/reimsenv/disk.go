@@ -14,26 +14,33 @@ import (
 )
 
 func inspectDisk(ctx context.Context, r Runtime, path string, openCore bool) (string, error) {
+	info, err := inspectDiskMetadata(ctx, r, path, openCore)
+	return info.Format, err
+}
+
+type diskMetadata struct {
+	Format  string
+	Size    uint64 `json:"virtual-size"`
+	Backing string `json:"backing-filename"`
+}
+
+func inspectDiskMetadata(ctx context.Context, r Runtime, path string, openCore bool) (diskMetadata, error) {
 	format, err := diskFormat(path, openCore)
 	if err != nil {
-		return "", err
+		return diskMetadata{}, err
 	}
 	raw, err := r.Tool(ctx, "", r.QemuImg, "info", "--output=json", "-f", format, path)
 	if err != nil {
-		return "", err
+		return diskMetadata{}, err
 	}
-	var info struct {
-		Format  string
-		Size    uint64 `json:"virtual-size"`
-		Backing string `json:"backing-filename"`
-	}
+	var info diskMetadata
 	if err := json.Unmarshal(raw, &info); err != nil {
-		return "", err
+		return diskMetadata{}, err
 	}
 	if info.Format != format || info.Size == 0 || info.Backing != "" {
-		return "", errors.New("the source must be an independent disk image")
+		return diskMetadata{}, errors.New("the source must be an independent disk image")
 	}
-	return format, nil
+	return info, nil
 }
 func diskFormat(path string, openCore bool) (string, error) {
 	file, err := os.Open(path)

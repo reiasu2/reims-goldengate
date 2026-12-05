@@ -473,7 +473,7 @@ func TestOpenCoreImageGPUSync(t *testing.T) {
 	input := filepath.Join(root, "inputs")
 	disk := filepath.Join(input, "disk.qcow2")
 	image := filepath.Join(input, "opencore.qcow2")
-	rawImage := openCoreFATFixture()
+	rawImage := openCoreFATFixture(strings.Replace(efiConfig, "<key>APFS</key>", "<key>Drivers</key><array/><key>APFS</key>", 1))
 	wrappedImage := string(append(qcowFixture(), rawImage...))
 	put(t, disk, string(qcowFixture()))
 	put(t, image, wrappedImage)
@@ -611,9 +611,34 @@ func TestOpenCoreImageGPUSync(t *testing.T) {
 }
 
 func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
-	for _, scenario := range []string{"done", "cancel", "shutdown", "ssh-error"} {
+	for _, scenario := range []string{"done", "cancel", "shutdown", "ssh-error", "failed-media-check"} {
 		t.Run(scenario, func(t *testing.T) {
 			w, root, data := fixture(t)
+			donor := filepath.Join(root, "existing", "tahoe")
+			put(t, filepath.Join(donor, "disk.qcow2"), string(qcowFixture()))
+			put(t, filepath.Join(donor, "opencore.qcow2"), string(append(qcowFixture(), openCoreFATFixture(donorFixturePlist)...)))
+			original := map[string]struct {
+				sha  [32]byte
+				info os.FileInfo
+			}{}
+			for _, name := range []string{"disk.qcow2", "opencore.qcow2", "OVMF_CODE.fd", "OVMF_VARS.fd"} {
+				path := filepath.Join(donor, name)
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				original[path] = struct {
+					sha  [32]byte
+					info os.FileInfo
+				}{sha256.Sum256(raw), info}
+			}
+			if scenario == "failed-media-check" {
+				t.Setenv("GOLDENGATE_FAKE_BAD_DONOR_MEDIA", "yes")
+			}
 			inputs := filepath.Join(root, "inputs")
 			kdk := filepath.Join(inputs, "donor.dmg")
 			put(t, kdk, "donor")
@@ -641,9 +666,11 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			put(t, filepath.Join(inputs, "listed.tar"), "listed")
 			put(t, filepath.Join(inputs, "unrelated.txt"), "unrelated")
 			assembled := make(chan int, 1)
+			identity := filepath.Join(root, "identity with spaces")
+			put(t, identity, "unused by fake SSH")
 			w.assemble = func(ctx context.Context, ssh reimsenv.DonorSSH, _ string, script string) error {
 				assembled <- ssh.Port
-				if ssh.Host != "127.0.0.1" || ssh.User != "saved-admin" {
+				if ssh.Host != "127.0.0.1" || ssh.User != "saved-admin" || ssh.IdentityFile != identity {
 					return fmt.Errorf("incorrect SSH details: %+v", ssh)
 				}
 				switch scenario {
@@ -673,13 +700,15 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			}
 			op := startOperation(t, w, "build", map[string]interface{}{
 				"name": "golden", "donorName": "tahoe", "downloadIPSW": true, "kdkPath": kdk,
-				"releaseManifestPath": release, "allowUnsignedRelease": true,
+				"releaseManifestPath": release, "allowUnsignedRelease": true, "sshKeyPath": identity,
 			})
 			var port int
-			select {
-			case port = <-assembled:
-			case <-time.After(90 * time.Second):
-				t.Fatalf("did not reach donor SSH: %+v", w.LocalOperation(op.OperationID))
+			if scenario != "failed-media-check" {
+				select {
+				case port = <-assembled:
+				case <-time.After(90 * time.Second):
+					t.Fatalf("did not reach donor SSH: %+v", w.LocalOperation(op.OperationID))
+				}
 			}
 			want := "done"
 			switch scenario {
@@ -692,14 +721,14 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			case "shutdown":
 				w.Close()
 				want = "interrupted"
-			case "ssh-error":
+			case "ssh-error", "failed-media-check":
 				want = "error"
 			}
 			finished := waitOperation(t, w, op.OperationID, want)
 			if (finished.Result != nil) != (want == "done") {
 				t.Fatalf("operation result: %+v", finished)
 			}
-			if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); err == nil {
+			if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); port != 0 && err == nil {
 				conn.Close()
 				t.Fatal("donor SSH forward survived the operation")
 			}
@@ -709,6 +738,22 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			registry, err := os.ReadFile(filepath.Join(root, "config", "reims-ctl", "vms.toml"))
 			if err != nil || bytes.Contains(registry, []byte(`name = "golden"`)) != (want == "done") {
 				t.Fatalf("live registry: %s, %v", registry, err)
+			}
+			if scenario == "failed-media-check" && !strings.Contains(finished.ErrorDetail, "GG_DISK_IDENTITY") {
+				t.Fatalf("unexpected startup failure: %+v", finished)
+			}
+			for path, before := range original {
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sha256.Sum256(raw) != before.sha || info.Size() != before.info.Size() || !info.ModTime().Equal(before.info.ModTime()) {
+					t.Errorf("original donor media changed: %s", path)
+				}
 			}
 		})
 	}
@@ -748,7 +793,9 @@ func qcowFixture() []byte {
 	return data
 }
 
-func openCoreFATFixture() []byte {
+const donorFixturePlist = `<plist><dict><key>Misc</key><dict><key>Security</key><dict><key>Vault</key><string>Optional</string></dict></dict><key>NVRAM</key><dict><key>Add</key><dict/><key>Delete</key><dict/></dict></dict></plist>`
+
+func openCoreFATFixture(config string) []byte {
 	const sector = 512
 	image := make([]byte, 128*sector)
 	binary.LittleEndian.PutUint16(image[11:], sector)
@@ -792,7 +839,7 @@ func openCoreFATFixture() []byte {
 	entry(dir, "OC         ", "OC         ", 5, "")
 	entry(image[4*sector:], "BOOTx64.efi", "BOOTX64 EFI", 9, "boot")
 	dir = entry(image[5*sector:], "OpenCore.efi", "OPENCOREEFI", 10, "opencore")
-	dir = entry(dir, "config.plist", "CONFIG~1PLI", 11, strings.Replace(efiConfig, "<key>APFS</key>", "<key>Drivers</key><array/><key>APFS</key>", 1))
+	dir = entry(dir, "config.plist", "CONFIG~1PLI", 11, config)
 	dir = entry(dir, "Drivers", "DRIVERS    ", 6, "")
 	entry(dir, "Kexts", "KEXTS      ", 7, "")
 	entry(image[6*sector:], "apfs.efi", "APFS    EFI", 12, "apfs")
@@ -821,11 +868,58 @@ func fakeRuntime(args []string) error {
 		case "create":
 			return fakeWrite(args[len(args)-2], qcowFixture())
 		case "info":
+			size := uint64(1 << 30)
+			if name := filepath.Base(args[len(args)-1]); name == "scratch.qcow2" || name == "target.qcow2" {
+				raw, err := os.ReadFile(args[len(args)-1])
+				if err != nil {
+					return err
+				}
+				size = binary.LittleEndian.Uint64(raw[96:104])
+			}
 			return json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
-				"format": argAfter(args, "-f"), "virtual-size": 1 << 30,
+				"format": argAfter(args, "-f"), "virtual-size": size,
 			})
+		case "resize":
+			name := args[len(args)-2]
+			raw, err := os.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			size, err := strconv.ParseUint(strings.TrimSuffix(args[len(args)-1], "G"), 10, 32)
+			if err != nil {
+				return err
+			}
+			binary.LittleEndian.PutUint64(raw[96:104], size<<30)
+			return fakeWrite(name, raw)
+		case "dd":
+			raw, err := os.ReadFile(strings.TrimPrefix(args[len(args)-2], "if="))
+			if err != nil {
+				return err
+			}
+			return fakeWrite(strings.TrimPrefix(args[len(args)-1], "of="), raw[512+65536:][:512])
 		case "convert":
 			data := qcowFixture()
+			src, dest := args[len(args)-2], args[len(args)-1]
+			if strings.HasPrefix(src, "fat:") && strings.HasPrefix(filepath.Base(filepath.Dir(dest)), "donor-") {
+				config, err := os.ReadFile(filepath.Join(strings.TrimPrefix(src, "fat:"), "EFI", "OC", "config.plist"))
+				if err != nil {
+					return err
+				}
+				fat := openCoreFATFixture(string(config))
+				mbr := make([]byte, 512)
+				mbr[450] = 0xef
+				binary.LittleEndian.PutUint32(mbr[454:], 1)
+				binary.LittleEndian.PutUint32(mbr[458:], uint32(len(fat)/512))
+				copy(mbr[510:], "\x55\xaa")
+				return fakeWrite(dest, append(mbr, fat...))
+			}
+			if filepath.Base(dest) == "donor-opencore.qcow2" || strings.HasSuffix(src, "-seed.raw") {
+				contents, err := os.ReadFile(src)
+				if err != nil {
+					return err
+				}
+				return fakeWrite(dest, append(data, contents...))
+			}
 			if argAfter(args, "-O") == "raw" {
 				data = make([]byte, 512)
 				if argAfter(args, "-f") == "qcow2" {
@@ -931,7 +1025,7 @@ func fakeControl(args []string) error {
 			port.Close()
 			fmt.Printf(
 				"#!/bin/sh\nexec '%s' -pidfile qemu.pid -qmp 'tcp:%s,server=on,wait=off' -serial file:logs/serial.log "+
-					"-drive 'if=pflash,file=OVMF_VARS.fd' -drive 'id=disk,file=disk.qcow2,format=qcow2' "+
+					"-drive 'if=pflash,readonly=on,file=OVMF_CODE.fd' -drive 'if=pflash,file=OVMF_VARS.fd' -drive 'id=disk,file=disk.qcow2,format=qcow2' "+
 					"-drive 'id=opencore,file=opencore.qcow2,format=qcow2' -netdev 'user,id=net0,hostfwd=tcp::9999-:22' -display gtk\n",
 				os.Getenv("REIMS_CTL_QEMU"), address,
 			)
@@ -977,7 +1071,7 @@ func fakeQEMU(args []string) error {
 		if err != nil {
 			return err
 		}
-		quit := fakeQMP(conn, port)
+		quit := fakeQMP(conn, port, args)
 		conn.Close()
 		if quit {
 			return nil
@@ -985,7 +1079,7 @@ func fakeQEMU(args []string) error {
 	}
 }
 
-func fakeQMP(conn net.Conn, port string) bool {
+func fakeQMP(conn net.Conn, port string, args []string) bool {
 	if _, err := io.WriteString(conn, "{\"QMP\":{}}\n"); err != nil {
 		return false
 	}
@@ -998,6 +1092,37 @@ func fakeQMP(conn net.Conn, port string) bool {
 		var response interface{} = struct{}{}
 		if cmd.Execute == "human-monitor-command" {
 			response = "TCP[HOST_FORWARD] 10 127.0.0.1 " + port + " 10.0.2.15 22"
+		}
+		if cmd.Execute == "query-block" && port != "" {
+			var drives []map[string]interface{}
+			for i := 0; i+1 < len(args); i++ {
+				if args[i] != "-drive" {
+					continue
+				}
+				opts := map[string]string{}
+				for _, value := range strings.Split(args[i+1], ",") {
+					key, text, _ := strings.Cut(value, "=")
+					opts[key] = text
+				}
+				image := map[string]interface{}{"filename": opts["file"]}
+				id := opts["id"]
+				switch id {
+				case "disk":
+					image["filename"] = filepath.Join(filepath.Dir(argAfter(args, "-pidfile")), "snapshot.qcow2")
+					image["backing-image"] = map[string]string{"filename": opts["file"]}
+				case "reimsdonorscratch", "reimsdonortarget":
+					raw, err := os.ReadFile(opts["file"])
+					if err != nil {
+						return false
+					}
+					image["virtual-size"] = binary.LittleEndian.Uint64(raw[96:104])
+				}
+				if id == "opencore" && os.Getenv("GOLDENGATE_FAKE_BAD_DONOR_MEDIA") != "" {
+					image["filename"] = "opencore.qcow2"
+				}
+				drives = append(drives, map[string]interface{}{"device": id, "qdev": id + "-dev", "inserted": map[string]interface{}{"image": image, "ro": opts["readonly"] == "on"}})
+			}
+			response = drives
 		}
 		if err := write.Encode(map[string]interface{}{"return": response}); err != nil {
 			return false

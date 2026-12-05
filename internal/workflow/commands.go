@@ -44,6 +44,7 @@ type buildArgs struct {
 	hardwareArgs
 	DonorName            string      `json:"donorName"`
 	SSHUser              string      `json:"sshUser"`
+	SSHKeyPath           string      `json:"sshKeyPath"`
 	DownloadIPSW         boolArg     `json:"downloadIPSW"`
 	KDKPath              string      `json:"kdkPath"`
 	ReleaseManifestPath  string      `json:"releaseManifestPath"`
