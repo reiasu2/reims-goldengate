@@ -29,6 +29,7 @@ type hardwareArgs struct {
 	GPU            string     `json:"gpu"`
 	InjectReimsGPU boolArg    `json:"injectReimsGPU"`
 	Start          boolArg    `json:"start"`
+	Wait           boolArg    `json:"wait"`
 }
 
 func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
@@ -81,6 +82,7 @@ type lockedVM struct {
 }
 
 type statusResult struct {
+	goldengate.InputInspection
 	Supported           bool            `json:"supported"`
 	Reason              string          `json:"reason"`
 	DataRoot            string          `json:"dataRoot"`
@@ -114,7 +116,7 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		if args.Kind != "file" && args.Kind != "dir" {
-			return nil, errors.New("pick-path kind must be file or dir")
+			return nil, invalidArguments(errors.New("pick-path kind must be file or dir"))
 		}
 		return w.pick(ctx, args)
 	case "inspect-ipsw":
@@ -125,7 +127,7 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		if args.IPSWPath == "" {
-			return nil, errors.New("choose an IPSW path")
+			return nil, invalidArguments(errors.New("choose an IPSW path"))
 		}
 		info, err := goldengate.InspectIPSW(args.IPSWPath)
 		if err != nil {
@@ -145,7 +147,7 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		if err := args.validate(); err != nil {
-			return nil, err
+			return nil, invalidArguments(err)
 		}
 		return w.run(ctx, "build", args.hardwareArgs, func(ctx context.Context, op *operation) (goldengate.BuildResult, error) {
 			return w.build(ctx, op, args)
@@ -156,10 +158,10 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		if err := args.hardwareArgs.validate(); err != nil {
-			return nil, err
+			return nil, invalidArguments(err)
 		}
 		if args.DiskPath == "" || args.EFIDir == "" && args.OpenCorePath == "" {
-			return nil, errors.New("provide a disk and an OpenCore image or the EFI directory")
+			return nil, invalidArguments(errors.New("provide a disk and an OpenCore image or the EFI directory"))
 		}
 		for _, path := range []*string{&args.DiskPath, &args.OpenCorePath, &args.EFIDir, &args.OVMFDir, &args.TargetDir, &args.IPSWPath} {
 			if err := absolutePath(path); err != nil {
@@ -189,9 +191,10 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if command == "cancel" {
 			return w.cancel(args.OperationID)
 		}
+		state, err := w.operationStatus(args.OperationID)
 		return struct {
 			Operation *operationState `json:"operation"`
-		}{w.snapshot(args.OperationID)}, nil
+		}{state}, err
 	case "launch-vm":
 		var args struct {
 			Name     string `json:"name"`
@@ -201,7 +204,7 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		if !goldengate.ValidVMName(args.Name) {
-			return nil, fmt.Errorf("invalid VM name %q", args.Name)
+			return nil, invalidArguments(fmt.Errorf("invalid VM name %q", args.Name))
 		}
 		rt, _, err := w.runtime(args.DataRoot)
 		if err != nil {
@@ -231,7 +234,7 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		if !goldengate.ValidVMName(args.Name) {
-			return nil, fmt.Errorf("invalid VM name %q", args.Name)
+			return nil, invalidArguments(fmt.Errorf("invalid VM name %q", args.Name))
 		}
 		for _, path := range []*string{&args.OpenCorePath, &args.EFIDir} {
 			if err := absolutePath(path); err != nil {
@@ -264,7 +267,8 @@ func (w *Workflow) status(ctx context.Context, explicit string) statusResult {
 	host := make(chan reimsenv.Host, 1)
 	go func() { host <- reimsenv.InspectHost(ctx) }()
 	result := statusResult{
-		TargetVersion: goldengate.DefaultMacOSVersion, TargetBuild: goldengate.DefaultBuild, DonorBuild: goldengate.DefaultDonorBuild,
+		InputInspection: goldengate.InspectInputs(w.dataDir(), w.manifest),
+		TargetVersion:   goldengate.DefaultMacOSVersion, TargetBuild: goldengate.DefaultBuild, DonorBuild: goldengate.DefaultDonorBuild,
 		MinDiskSizeGiB: goldengate.MinTargetDiskGiB, MinFreeSpaceGiB: goldengate.MinBuildFreeGiB,
 		Donors: []donor{}, LockedVMs: []lockedVM{},
 	}
@@ -276,7 +280,7 @@ func (w *Workflow) status(ctx context.Context, explicit string) statusResult {
 	} else {
 		w.runtimeStatus(ctx, root, settings, &result)
 	}
-	result.ActiveOperation = w.snapshot("")
+	result.ActiveOperation = w.LocalOperation("")
 	return result
 }
 
@@ -412,6 +416,9 @@ func (a *integerArg) UnmarshalJSON(raw []byte) error {
 type boolArg bool
 
 func (a *boolArg) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return errors.New("expected a boolean")
+	}
 	if raw[0] != '"' {
 		return json.Unmarshal(raw, (*bool)(a))
 	}
@@ -432,7 +439,11 @@ func commandArgs(raw json.RawMessage, args interface{}) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, args); err != nil {
-		return &sidecar.RPCError{Code: -32602, Message: err.Error()}
+		return invalidArguments(err)
 	}
 	return nil
+}
+
+func invalidArguments(err error) error {
+	return &sidecar.RPCError{Code: -32602, Message: err.Error()}
 }

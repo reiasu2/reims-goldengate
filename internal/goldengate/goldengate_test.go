@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -735,13 +736,17 @@ func TestCleanupStack(t *testing.T) {
 }
 
 func TestPrepareInputsRejectsReleaseAssetPaths(t *testing.T) {
-	for _, name := range []string{"", ".", "..", "../secret.txt", `..\secret.txt`, "sub/asset.tar", `C:\asset.tar`, "asset.tar:secret", "asset.tar."} {
+	for _, name := range []string{"", ".", "..", "../secret.txt", `..\secret.txt`, "sub/asset.tar", `C:\asset.tar`, `\\server\share`, "asset.tar:secret", "asset.tar.", "asset.tar ", "NUL", "com1.zip", "LPT².bin", "a\x1f", "a*"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "release.json")
-			putTestFile(t, file, fmt.Sprintf(`{"downloads":[{"name":%q}]}`, name))
-			_, err := PrepareInputs(t.Context(), BuildOptions{ReleaseManifestPath: file}, dir, Manifest{}, func(ProgressEvent) {})
-			if err == nil || !strings.Contains(err.Error(), "release asset name must be a single file name") {
+			raw, err := json.Marshal(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			putTestFile(t, file, fmt.Sprintf(`{"downloads":[{"name":%s}]}`, raw))
+			_, err = PrepareInputs(t.Context(), BuildOptions{ReleaseManifestPath: file}, dir, Manifest{}, func(ProgressEvent) {})
+			if err == nil || !strings.Contains(err.Error(), "downloads[0].name must be a single file name") {
 				t.Fatalf("release asset %q returned %v", name, err)
 			}
 		})
@@ -755,7 +760,7 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 		"export NO_PROXY=10.0.2.2,127.0.0.1,localhost\nexport no_proxy=\"$NO_PROXY\"\n",
 		`bridge='http://10.0.2.2:5000'`, `auth='Authorization: Bearer abc'"'"'def'`, "target_gib=95",
 		"df -Pk", `curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"`,
-		`curl --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"`, "fetch_checked hao-patcher",
+		`curl --globoff --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"`, "fetch_checked hao-patcher",
 		"fetch_checked hao-runtime", "fetch_checked ipsw", "fetch_checked kdk", "fetch_checked opencore",
 		"fetch_checked lilu", "fetch_checked cryptexfixup", "fetch_checked virtualsmc", "fetch_checked hfsplus",
 		"fetch_checked tahoe-installer", `fetch psp_2.0.5 "$work/Universal-Binaries.dmg"`, "fetch_checked restore-ipsw",

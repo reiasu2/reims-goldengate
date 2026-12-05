@@ -13,6 +13,9 @@
   const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
   const SSH_USER_RE = /^[A-Za-z0-9._-]+$/;
   const STEP_ORDER = ['download', 'prepare', 'assemble', 'upload', 'complete'];
+  const PSP_DOWNLOAD_URL = 'https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg';
+  const OP_NOT_FOUND_MARKER = 'GG_OPERATION_NOT_FOUND';
+  const OP_NOT_FOUND_CODE = -32004;
 
   const FILE_FILTERS = {
     ipsw: 'IPSW (*.ipsw)|*.ipsw|All Files (*.*)|*.*',
@@ -74,12 +77,12 @@
       guideSubtitle: '3 步完成构建、导入与安全启动',
       guideStep1Title: '准备环境',
       guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间。',
-      guideStep1Line2: '若用「从供体构建」，需先准备好一台已关机的 macOS 26 Tahoe（25G342）虚拟机（已开 SSH 与免密 sudo）及本地 25G342 KDK 文件。',
+      guideStep1Line2: '若用「从供体构建」，需先准备好停机的 macOS 26 Tahoe（25G342）供体（已开 SSH 与免密 sudo）、本地 25G342 KDK，以及默认源材料（cache/source-inputs/）或完整 Release Manifest；补齐文件后点「刷新状态」即可解除拦截。',
       guideStep2Title: '构建或导入',
       guideStep2BuildLabel: '从供体构建：',
-      guideStep2BuildDesc: '填名称 → 选停机供体与 SSH 用户名 → 选自动下载或本地 26B131 IPSW → 选本地 KDK → 点底部「开始构建」并保持面板打开。',
+      guideStep2BuildDesc: '填名称 → 选供体与 SSH 用户名 → 选自动下载或本地 26B131 IPSW → 选本地 KDK（或复用缓存）→ 点「开始构建」并保持面板打开；长时间构建也可在终端前台直接运行 reims-goldengate.exe。',
       guideStep2ImportLabel: '导入已有磁盘：',
-      guideStep2ImportDesc: '填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」。',
+      guideStep2ImportDesc: '无需默认源材料与 KDK，填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」（同样支持终端前台 reims-goldengate.exe import）。',
       guideStep3Title: '安全启动与维护',
       guideStep3Line1: '完成后请在本页「已安装的锁定虚拟机」中点「锁定启动」（勿从主界面直接启动）。',
       guideStep3Line2: '宿主机升级运行时后，点「锁定启动」会自动同步新 GPU 驱动；若引导异常，点「修复引导」即可恢复。',
@@ -173,7 +176,18 @@
       ipswInvalid: '不支持的 IPSW：macOS {version} ({build}) {reason}',
       ipswError: '检查 IPSW 失败：{err}',
       fieldKDK: '本地 Tahoe KDK',
-      fieldKDKDesc: '需本地提供 Tahoe {donorBuild} KDK（Kernel_Debug_Kit_26.7.3_build_25G342.dmg），或提前预置在插件缓存目录中；构建流程不会自动下载 KDK。',
+      fieldKDKDesc: '需本地提供 Tahoe {donorBuild} KDK（Kernel_Debug_Kit_26.7.3_build_25G342.dmg，可从 Apple Developer Downloads 获取），或提前预置在插件缓存目录中；构建流程不会自动下载 KDK。',
+      kdkCachedLabel: '已检测到缓存 KDK（留空即可直接使用，或浏览选择本地 DMG 覆盖）：',
+      kdkCachePathLabel: '预期缓存路径（可放入此处后点刷新，或直接在下方选择本地 DMG）：',
+      errKDKRequired: '未检测到缓存 KDK，请选择本地 Tahoe {donorBuild} KDK (.dmg) 文件。',
+      sourceInputsMissingTitle: '缺少默认构建源材料',
+      sourceInputsErrorTitle: '源材料目录检查失败',
+      sourceInputsBody: '将下列文件放入此目录后点刷新。PSP 2.0.5 可从 Dortania 下载。上游 lythka/hao-assets 的已知发布附件曾返回 404，另外三项需要匹配的本地副本。已有完整发布清单及附件可选「Release Manifest」，已有成品磁盘可选「导入已有磁盘」。',
+      sourceInputsDirLabel: '源材料目录：',
+      sourceInputsDirMissing: '未能确定插件数据目录路径，请检查 Reims-Go 宿主数据目录配置后点刷新，或在终端使用 --data-dir 指定插件目录。',
+      sourceInputsMissingLabel: '缺失文件：',
+      sourceInputsErrorLabel: '检查错误：',
+      sourceInputsPspLabel: 'Dortania PSP 2.0.5 官方地址（可选中复制）：',
       sectionAdvanced: '高级选项（自定义 Release Manifest）',
       fieldReleaseManifest: 'Release Manifest JSON',
       fieldReleaseManifestDesc: '可选：提供自定义构建发布清单。未提供发布清单时，需在插件数据目录的 cache/source-inputs/ 中预先放置源输入文件。',
@@ -236,6 +250,10 @@
       stepComplete: '完成',
       canceledTitle: '已取消 {name}',
       canceledDesc: '操作已中止，你可以调整参数后重新开始。',
+      interruptedTitle: '任务已中断：{name}',
+      interruptedDefaultDesc: '任务进程已退出或连接中断，最终结果未记录。请先检查虚拟机列表和目标目录，再从本面板或终端运行 reims-goldengate.exe 重试。',
+      interruptedNotFoundDesc: '未找到正在轮询的任务（{id}），后台进程可能已退出或重启。请先检查虚拟机列表，再从本面板或终端运行 reims-goldengate.exe 重试。',
+      interruptedMeta: '任务 ID：{id} · 最后阶段：{step} ({progress}%)',
       backToEdit: '返回编辑重试',
       rawDetailsToggle: '查看技术详情',
       resultTitle: '虚拟机 {name} 已准备就绪',
@@ -250,6 +268,11 @@
       startSucceeded: '虚拟机 {name} 已成功启动。',
       footerReadyBuild: '将通过所选停机供体构建并注册新虚拟机。',
       footerReadyImport: '将注册已有磁盘并生成虚拟机配置。',
+      footerRunning: '任务正在执行中…',
+      footerCanceling: '正在取消当前任务…',
+      footerUnsupported: '当前运行时暂不支持 Golden Gate，请先检查环境状态。',
+      footerSourceInputsBlocked: '缺少默认构建源材料，请补齐文件后刷新，或改用 Release Manifest / 导入已有磁盘。',
+      footerKDKRequired: '未检测到缓存 KDK，请先选择本地 Tahoe {donorBuild} KDK (.dmg)。',
       footerBlocked: '请先完善上方必填项或修复校验错误。',
       pickTargetDirTitle: '选择虚拟机目标目录',
       pickWorkDirTitle: '选择构建临时工作目录',
@@ -312,12 +335,12 @@
       guideSubtitle: '3 steps to build, import & launch',
       guideStep1Title: 'Prepare Environment',
       guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, with at least 120 GiB free space.',
-      guideStep1Line2: 'For Build from Donor, prepare a stopped macOS 26 Tahoe (25G342) VM with SSH + passwordless sudo, plus the local 25G342 KDK.',
+      guideStep1Line2: 'For Build from Donor, prepare a stopped macOS 26 Tahoe (25G342) VM with SSH + passwordless sudo, the local 25G342 KDK, and either default source inputs (cache/source-inputs/) or a complete Release Manifest; click Refresh after adding files.',
       guideStep2Title: 'Build or Import',
       guideStep2BuildLabel: 'Build from Donor: ',
-      guideStep2BuildDesc: 'enter a name → pick a stopped donor & SSH user → auto-download or pick the 26B131 IPSW → pick the local KDK → click Start Build and keep this panel open.',
+      guideStep2BuildDesc: 'enter a name → pick a stopped donor & SSH user → auto-download or pick the 26B131 IPSW → pick the local KDK (or reuse cached) → click Build and keep this panel open; for long runs, use reims-goldengate.exe in a terminal.',
       guideStep2ImportLabel: 'Import Existing Disk: ',
-      guideStep2ImportDesc: 'pick your disk and OpenCore / EFI, then click Import.',
+      guideStep2ImportDesc: 'skips default source inputs and KDK — pick your disk and OpenCore / EFI, then click Import (also available via reims-goldengate.exe import in a terminal).',
       guideStep3Title: 'Launch & Maintain',
       guideStep3Line1: 'Always launch from Safe Launch on this page (not the main VM page) to protect custom OpenCore.',
       guideStep3Line2: 'After Reims-Go runtime updates, Safe Launch auto-syncs GPU kexts; use Repair Boot if the boot image is ever damaged.',
@@ -411,7 +434,18 @@
       ipswInvalid: 'Unsupported IPSW: macOS {version} ({build}) {reason}',
       ipswError: 'IPSW inspection failed: {err}',
       fieldKDK: 'Local Tahoe KDK',
-      fieldKDKDesc: 'Provide a local Tahoe {donorBuild} KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg), or pre-place it in the plugin cache directory; KDK is not downloaded automatically.',
+      fieldKDKDesc: 'Provide a local Tahoe {donorBuild} KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg from Apple Developer Downloads), or pre-place it in the plugin cache directory; KDK is not downloaded automatically.',
+      kdkCachedLabel: 'Cached KDK detected (leave blank to reuse it, or browse for a local DMG to override):',
+      kdkCachePathLabel: 'Expected cache path (place the DMG here and refresh, or pick a local DMG below):',
+      errKDKRequired: 'No cached KDK found. Please select a local Tahoe {donorBuild} KDK (.dmg) file.',
+      sourceInputsMissingTitle: 'Missing Default Build Source Inputs',
+      sourceInputsErrorTitle: 'Source Inputs Check Failed',
+      sourceInputsBody: 'Put the listed files in this directory, then refresh. Get PSP 2.0.5 from Dortania. The known lythka/hao-assets release attachments returned 404. Supply matching local copies of the other three files, use a complete Release Manifest with its assets, or import an existing disk.',
+      sourceInputsDirLabel: 'Source Inputs Directory:',
+      sourceInputsDirMissing: 'Plugin data directory path is unavailable. Check the Reims-Go host data directory setup and refresh, or pass --data-dir in the terminal CLI.',
+      sourceInputsMissingLabel: 'Missing Files:',
+      sourceInputsErrorLabel: 'Inspection Error:',
+      sourceInputsPspLabel: 'Dortania PSP 2.0.5 URL (selectable):',
       sectionAdvanced: 'Advanced Options (Custom Release Manifest)',
       fieldReleaseManifest: 'Release Manifest JSON',
       fieldReleaseManifestDesc: 'Optional: provide a custom release manifest. Without a release manifest, source input files must be pre-placed in the plugin data directory (cache/source-inputs/).',
@@ -474,6 +508,10 @@
       stepComplete: 'Complete',
       canceledTitle: 'Canceled {name}',
       canceledDesc: 'Operation was canceled. Adjust settings and try again when ready.',
+      interruptedTitle: 'Interrupted {name}',
+      interruptedDefaultDesc: 'The operation process exited or disconnected before recording a final result. Check the VM list and target directory, then retry from this panel or run reims-goldengate.exe in a terminal.',
+      interruptedNotFoundDesc: 'Operation "{id}" was no longer found on the sidecar. Check the VM list, then retry from this panel or run reims-goldengate.exe in a terminal.',
+      interruptedMeta: 'Operation ID: {id} · Last step: {step} ({progress}%)',
       backToEdit: 'Back to Edit',
       rawDetailsToggle: 'Technical Details',
       resultTitle: 'VM {name} is ready',
@@ -488,6 +526,11 @@
       startSucceeded: 'VM {name} started successfully.',
       footerReadyBuild: 'Builds and registers a new VM using the selected stopped donor.',
       footerReadyImport: 'Registers the existing disk image as a new Reims VM.',
+      footerRunning: 'An operation is currently running…',
+      footerCanceling: 'Canceling current operation…',
+      footerUnsupported: 'Current runtime does not support Golden Gate. Check environment status above.',
+      footerSourceInputsBlocked: 'Default build source inputs are missing. Add the listed files and refresh, or use a Release Manifest or Import mode.',
+      footerKDKRequired: 'No cached KDK found. Select a local Tahoe {donorBuild} KDK (.dmg) file first.',
       footerBlocked: 'Complete required fields or resolve validation errors above.',
       pickTargetDirTitle: 'Choose VM Target Directory',
       pickWorkDirTitle: 'Choose Build Work Directory',
@@ -581,14 +624,36 @@
 
   function normalizeOperationStatus(raw) {
     if (raw === 'failed') return 'error';
-    if (raw === 'done' || raw === 'error' || raw === 'canceled' || raw === 'running') {
+    if (
+      raw === 'done'
+      || raw === 'error'
+      || raw === 'canceled'
+      || raw === 'interrupted'
+      || raw === 'running'
+      || raw === 'canceling'
+    ) {
       return raw;
     }
     return '';
   }
 
+  function isActiveOperationStatus(status) {
+    return status === 'running' || status === 'canceling';
+  }
+
   function isTerminalOperationStatus(status) {
-    return status === 'done' || status === 'error' || status === 'canceled';
+    return status === 'done' || status === 'error' || status === 'canceled' || status === 'interrupted';
+  }
+
+  function isOperationNotFoundError(err, operationId) {
+    const opId = String(operationId || '').trim();
+    if (!err || !opId) return false;
+    const code = typeof err.code === 'number'
+      ? err.code
+      : (typeof err.errorCode === 'number' ? err.errorCode : null);
+    if (code === OP_NOT_FOUND_CODE) return true;
+    const msg = typeof err === 'string' ? err : (err.message ? String(err.message) : String(err));
+    return msg.includes(OP_NOT_FOUND_MARKER) && msg.includes(`operation "${opId}" not found`);
   }
 
   function validateForm(state) {
@@ -596,7 +661,8 @@
     const minDiskGiB = status && status.minDiskSizeGiB > 0 ? status.minDiskSizeGiB : 80;
     const kextsReady = Boolean(status && status.prebuiltKextsReady);
     const supported = Boolean(status && status.supported && !state.statusError);
-    const isRunning = Boolean(state.operation && state.operation.status === 'running');
+    const opStatus = state.operation ? normalizeOperationStatus(state.operation.status) : '';
+    const isRunning = isActiveOperationStatus(opStatus);
 
     const nameError = validateVMName(state.name, { mode: state.mode, donorName: state.donorName });
     const sshUserError = validateSSHUser(state.sshUser, state.mode);
@@ -609,6 +675,19 @@
     const diskSizeError = (state.mode === 'build' && (!Number.isFinite(diskNum) || diskNum < minDiskGiB))
       ? 'tooSmall'
       : '';
+
+    const sourceInputsMissing = Array.isArray(status && status.sourceInputsMissing)
+      ? status.sourceInputsMissing.filter((item) => typeof item === 'string' && item.trim())
+      : [];
+    const sourceInputsError = (status && typeof status.sourceInputsError === 'string')
+      ? status.sourceInputsError.trim()
+      : '';
+    const sourceInputsBlocked = state.mode === 'build'
+      && !hasManifest
+      && (Boolean(sourceInputsError) || sourceInputsMissing.length > 0);
+    const kdkRequired = state.mode === 'build'
+      && !trimPath(state.kdkPath)
+      && !(status && status.cachedKDKPresent === true);
 
     const hasIpsw = Boolean(trimPath(state.ipswPath));
     const hasImportDisk = Boolean(trimPath(state.diskPath));
@@ -627,7 +706,14 @@
       if (state.mode === 'build') {
         const ipswOk = Boolean(state.downloadIPSW) || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
         const gpuInjectOk = !state.buildInjectGPU || kextsReady;
-        canSubmit = Boolean(state.donorName) && !sshUserError && !releaseSigError && !diskSizeError && ipswOk && gpuInjectOk;
+        canSubmit = Boolean(state.donorName)
+          && !sourceInputsBlocked
+          && !kdkRequired
+          && !sshUserError
+          && !releaseSigError
+          && !diskSizeError
+          && ipswOk
+          && gpuInjectOk;
       } else {
         const gpuInjectOk = !state.importInjectGPU || (hasImportBoot && kextsReady);
         const importIpswOk = !hasIpsw || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
@@ -641,6 +727,8 @@
       isRunning,
       kextsReady,
       minDiskGiB,
+      sourceInputsBlocked,
+      kdkRequired,
       nameError,
       sshUserError,
       releaseSigError,
@@ -735,6 +823,11 @@
         } else {
           const err = new Error(typeof msg.error === 'string' && msg.error ? msg.error : 'RPC failed');
           err.detail = msg.errorDetail || '';
+          if (typeof msg.code === 'number') {
+            err.code = msg.code;
+          } else if (typeof msg.errorCode === 'number') {
+            err.code = msg.errorCode;
+          }
           entry.reject(err);
         }
         return;
@@ -922,9 +1015,13 @@
       }
     }
 
+    function isOperationActive(op) {
+      return Boolean(op && isActiveOperationStatus(normalizeOperationStatus(op.status)));
+    }
+
     function startPolling() {
       stopPolling();
-      if (destroyed || !state.visible || !state.operation || state.operation.status !== 'running') {
+      if (destroyed || !state.visible || !isOperationActive(state.operation) || state.operation.accepted === false) {
         return;
       }
       if (pollIntervalMs <= 0) return;
@@ -943,7 +1040,7 @@
         && prev.operationId
         && nextOpId === prev.operationId
         && isTerminalOperationStatus(normalizeOperationStatus(prev.status))
-        && nextStatus === 'running'
+        && isActiveOperationStatus(nextStatus)
       ) {
         return;
       }
@@ -962,16 +1059,20 @@
         step: nextStep,
         progress: Number.isFinite(Number(op.progress)) ? Math.max(0, Math.min(100, Math.round(Number(op.progress)))) : 0,
         message: op.message !== undefined ? (op.message || '') : (prev ? prev.message : ''),
-        cancelable: op.cancelable !== undefined ? Boolean(op.cancelable) : true,
+        cancelable: nextStatus === 'canceling' ? false : (op.cancelable !== undefined ? Boolean(op.cancelable) : true),
         error: op.error || '',
         errorDetail: op.errorDetail || '',
         result: op.result || null,
         autoStarted,
+        accepted: true,
       };
       if (state.operation.mode === 'build' || state.operation.mode === 'import') {
         state.mode = state.operation.mode;
       }
-      if (state.operation.status === 'running') {
+      if (isActiveOperationStatus(state.operation.status)) {
+        if (state.operation.status === 'canceling') {
+          state.canceling = true;
+        }
         startPolling();
       } else {
         stopPolling();
@@ -984,7 +1085,12 @@
 
     async function pollOperationStatus(pollOptions) {
       const force = Boolean(pollOptions && pollOptions.force);
-      if (destroyed || (!force && inFlightPolls > 0) || !state.operation || state.operation.status !== 'running') {
+      if (
+        destroyed
+        || (!force && inFlightPolls > 0)
+        || !isOperationActive(state.operation)
+        || state.operation.accepted === false
+      ) {
         return null;
       }
       const reqOpId = state.operation.operationId || '';
@@ -1007,7 +1113,26 @@
           notify();
         }
         return res;
-      } catch {
+      } catch (err) {
+        if (destroyed || reqSeq !== opPollSeq) return null;
+        const cur = state.operation;
+        if (!cur || !reqOpId || cur.operationId !== reqOpId) return null;
+        if (isTerminalOperationStatus(normalizeOperationStatus(cur.status))) return null;
+        if (isOperationNotFoundError(err, reqOpId)) {
+          stopPolling();
+          state.canceling = false;
+          const errMsg = err && err.message ? err.message : String(err);
+          const errDetail = (err && err.detail) || '';
+          state.operation = Object.assign({}, cur, {
+            status: 'interrupted',
+            cancelable: false,
+            message: t('interruptedNotFoundDesc', { id: reqOpId }),
+            error: errMsg,
+            errorDetail: errDetail,
+            accepted: true,
+          });
+          notify();
+        }
         return null;
       } finally {
         inFlightPolls = Math.max(0, inFlightPolls - 1);
@@ -1089,7 +1214,7 @@
       unsubs.push(bridge.on('view.visibilityChanged', (data) => {
         const nextVisible = data ? Boolean(data.visible) : true;
         state.visible = nextVisible;
-        if (nextVisible && state.operation && state.operation.status === 'running') {
+        if (nextVisible && isOperationActive(state.operation) && state.operation.accepted !== false) {
           void pollOperationStatus();
           startPolling();
         } else if (!nextVisible) {
@@ -1128,10 +1253,10 @@
     }
 
     function setMode(nextMode) {
-      if (state.operation && state.operation.status === 'running') return;
+      if (isOperationActive(state.operation)) return;
       if (nextMode !== 'build' && nextMode !== 'import') return;
       state.mode = nextMode;
-      if (state.operation && state.operation.status !== 'running') {
+      if (state.operation && !isOperationActive(state.operation)) {
         opPollSeq += 1;
         state.operation = null;
         state.startedVM = false;
@@ -1189,7 +1314,7 @@
     }
 
     async function pickPath(field, kind, titleKey, filter) {
-      if (state.operation && state.operation.status === 'running') return null;
+      if (isOperationActive(state.operation)) return null;
       const args = {
         kind: kind === 'dir' ? 'dir' : 'file',
         title: t(titleKey),
@@ -1272,6 +1397,7 @@
         errorDetail: '',
         result: null,
         autoStarted: frozenStart,
+        accepted: false,
       };
       notify();
 
@@ -1289,16 +1415,16 @@
         }
 
         const resStatus = res ? normalizeOperationStatus(res.status) : '';
-        if (resStatus === 'running') {
+        if (isActiveOperationStatus(resStatus)) {
           applyActiveOperation({
             operationId: (res && res.operationId) || operationId,
             mode: frozenMode,
             vmName: frozenName,
-            status: 'running',
+            status: resStatus,
             step: frozenMode === 'build' ? 'download' : 'prepare',
             progress: 0,
             message: '',
-            cancelable: true,
+            cancelable: resStatus !== 'canceling',
             error: '',
             errorDetail: '',
             result: null,
@@ -1324,6 +1450,7 @@
           errorDetail: '',
           result: res,
           autoStarted: frozenStart,
+          accepted: true,
         };
         if (frozenStart && res && !res.startError) {
           state.startedVM = true;
@@ -1351,15 +1478,22 @@
             }
           }
         } catch {
-          // Fallback to RPC error when operation-status is unavailable.
+          // Fallback to RPC error when operation-status is unavailable or not found.
         }
         if (destroyed || !state.operation || state.operation.operationId !== operationId) {
           return null;
         }
 
         const snapStatus = snapshot ? normalizeOperationStatus(snapshot.status) : '';
+        if (snapStatus === 'done') {
+          applyActiveOperation(snapshot, { autoStarted: frozenStart });
+          notify();
+          return null;
+        }
+        const isInterrupted = snapStatus === 'interrupted';
         const isCanceled = snapStatus === 'canceled'
-          || ((!snapStatus || snapStatus === 'running') && (wasCanceling || /\bcancel/i.test(rpcMsg)));
+          || ((!snapStatus || isActiveOperationStatus(snapStatus)) && (wasCanceling || /\bcancel/i.test(rpcMsg)));
+        const finalStatus = isInterrupted ? 'interrupted' : (isCanceled ? 'canceled' : 'error');
         const finalError = isCanceled ? '' : ((snapshot && snapshot.error) || rpcMsg);
         const finalDetail = isCanceled ? '' : ((snapshot && snapshot.errorDetail) || rpcDetail);
         const nextStep = (snapshot && typeof snapshot.step === 'string' && STEP_ORDER.includes(snapshot.step))
@@ -1373,10 +1507,11 @@
             ? Math.max(0, Math.min(100, Math.round(Number(snapshot.progress))))
             : state.operation.progress,
           message: (snapshot && typeof snapshot.message === 'string') ? snapshot.message : state.operation.message,
-          status: isCanceled ? 'canceled' : 'error',
+          status: finalStatus,
           cancelable: false,
           error: finalError,
           errorDetail: finalDetail,
+          accepted: Boolean(snapshot),
         });
         notify();
         return null;
@@ -1384,7 +1519,12 @@
     }
 
     async function cancel() {
-      if (!state.operation || state.operation.status !== 'running' || !state.operation.cancelable || state.canceling) {
+      if (
+        !state.operation
+        || normalizeOperationStatus(state.operation.status) !== 'running'
+        || !state.operation.cancelable
+        || state.canceling
+      ) {
         return null;
       }
       state.canceling = true;
@@ -1395,12 +1535,19 @@
           args: { operationId: state.operation.operationId },
         });
         if (destroyed) return null;
-        if (res && res.status === 'canceled') {
+        const resStatus = res ? normalizeOperationStatus(res.status) : '';
+        if (resStatus === 'canceled') {
           opPollSeq += 1;
           stopPolling();
           state.canceling = false;
           state.operation = Object.assign({}, state.operation, {
             status: 'canceled',
+            cancelable: false,
+          });
+          notify();
+        } else if (resStatus === 'canceling') {
+          state.operation = Object.assign({}, state.operation, {
+            status: 'canceling',
             cancelable: false,
           });
           notify();
@@ -1513,7 +1660,7 @@
     function openRepair(vmName) {
       const name = String(vmName || '').trim();
       if (!name || state.repairingVMName || state.launchingVMName || state.syncingGPUVMName) return;
-      if (state.operation && state.operation.status === 'running') return;
+      if (isOperationActive(state.operation)) return;
       const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
       if (target && String(target.state || '').toLowerCase() === 'running') return;
@@ -1559,7 +1706,7 @@
     }
 
     async function pickRepairPath(field, kind, titleKey, filter) {
-      if (state.repairingVMName || state.syncingGPUVMName || (state.operation && state.operation.status === 'running')) return null;
+      if (state.repairingVMName || state.syncingGPUVMName || isOperationActive(state.operation)) return null;
       const args = {
         kind: kind === 'dir' ? 'dir' : 'file',
         title: t(titleKey),
@@ -1582,7 +1729,7 @@
     async function repairOpenCore(vmName) {
       const name = String(vmName || state.repairOpenVMName || '').trim();
       if (!name || state.repairingVMName || state.launchingVMName || state.syncingGPUVMName) return null;
-      if (state.operation && state.operation.status === 'running') return null;
+      if (isOperationActive(state.operation)) return null;
 
       const kextsReady = Boolean(state.status && state.status.prebuiltKextsReady);
       const openCorePath = trimPath(state.repairOpenCorePath);
@@ -1647,7 +1794,7 @@
     async function syncGPUDriver(vmName) {
       const name = String(vmName || '').trim();
       if (!name || state.syncingGPUVMName || state.repairingVMName || state.launchingVMName) return null;
-      if (state.operation && state.operation.status === 'running') return null;
+      if (isOperationActive(state.operation)) return null;
       if (!state.status || !state.status.prebuiltKextsReady) return null;
       const lockedVMs = Array.isArray(state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
@@ -1714,7 +1861,7 @@
     }
 
     function clearOperation() {
-      if (state.operation && state.operation.status === 'running') return;
+      if (isOperationActive(state.operation)) return;
       opPollSeq += 1;
       state.operation = null;
       state.startedVM = false;
@@ -1749,6 +1896,7 @@
       on('btn-status-retry', 'click', () => { void refreshStatus(); });
       on('btn-unsupported-refresh', 'click', () => { void refreshStatus(); });
       on('btn-donor-refresh', 'click', () => { void refreshStatus(); });
+      on('btn-source-inputs-refresh', 'click', () => { void refreshStatus(); });
       on('btn-switch-import', 'click', () => setMode('import'));
 
       on('tab-build', 'click', () => setMode('build'));
@@ -1756,6 +1904,7 @@
 
       on('btn-cancel-op', 'click', () => { void cancel(); });
       on('btn-canceled-back', 'click', () => clearOperation());
+      on('btn-interrupted-back', 'click', () => clearOperation());
       on('btn-error-back', 'click', () => clearOperation());
       on('btn-result-new', 'click', () => clearOperation());
       on('btn-result-launch', 'click', () => { void retryStart(); });
@@ -2509,10 +2658,12 @@
 
       // Operation panels
       const op = state.operation;
-      const showProgress = Boolean(op && op.status === 'running');
-      const showCanceled = Boolean(op && op.status === 'canceled');
-      const showError = Boolean(op && op.status === 'error');
-      const showResult = Boolean(op && op.status === 'done' && op.result);
+      const opStatus = op ? normalizeOperationStatus(op.status) : '';
+      const showProgress = Boolean(op && isActiveOperationStatus(opStatus));
+      const showCanceled = Boolean(op && opStatus === 'canceled');
+      const showInterrupted = Boolean(op && opStatus === 'interrupted');
+      const showError = Boolean(op && opStatus === 'error');
+      const showResult = Boolean(op && opStatus === 'done' && op.result);
 
       setHidden(el('panel-progress'), !showProgress);
       if (showProgress) {
@@ -2522,10 +2673,11 @@
         const fill = el('op-progress-fill');
         if (fill && fill.style) fill.style.width = `${op.progress}%`;
 
+        const isCanceling = state.canceling || opStatus === 'canceling';
         const cancelBtn = el('btn-cancel-op');
         if (cancelBtn) {
-          cancelBtn.disabled = !op.cancelable || state.canceling;
-          cancelBtn.textContent = state.canceling ? t('cancelingTask') : t('cancelTask');
+          cancelBtn.disabled = !op.cancelable || isCanceling;
+          cancelBtn.textContent = isCanceling ? t('cancelingTask') : t('cancelTask');
         }
 
         const stepper = el('op-stepper');
@@ -2543,6 +2695,29 @@
       setHidden(el('panel-canceled'), !showCanceled);
       if (showCanceled) {
         setText(el('canceled-title'), t('canceledTitle', { name: op.vmName }));
+      }
+
+      setHidden(el('panel-interrupted'), !showInterrupted);
+      if (showInterrupted) {
+        setText(el('interrupted-title'), t('interruptedTitle', { name: op.vmName }));
+        setText(el('interrupted-message'), op.message || t('interruptedDefaultDesc'));
+        const stepKey = op.step === 'download'
+          ? 'stepDownload'
+          : op.step === 'prepare'
+            ? 'stepPrepare'
+            : op.step === 'assemble'
+              ? 'stepAssemble'
+              : op.step === 'upload'
+                ? 'stepUpload'
+                : 'stepComplete';
+        setText(el('interrupted-meta'), t('interruptedMeta', {
+          id: op.operationId || '—',
+          step: t(stepKey),
+          progress: Number.isFinite(Number(op.progress)) ? op.progress : 0,
+        }));
+        const detailText = [op.error, op.errorDetail].filter(Boolean).join('\n\n');
+        setHidden(el('interrupted-detail-wrap'), !detailText);
+        setText(el('interrupted-detail'), detailText);
       }
 
       setHidden(el('panel-error'), !showError);
@@ -2628,6 +2803,63 @@
       setHidden(el('empty-donor-notice'), !showEmptyDonor);
       setHidden(el('row-donor'), donors.length === 0);
 
+      // Default Build source-inputs precheck notice (visible only in default Build mode without releaseManifestPath)
+      const sourceInputsMissing = Array.isArray(st && st.sourceInputsMissing)
+        ? st.sourceInputsMissing.filter((item) => typeof item === 'string' && item.trim())
+        : [];
+      const sourceInputsError = (st && typeof st.sourceInputsError === 'string') ? st.sourceInputsError.trim() : '';
+      const sourceInputsDir = (st && typeof st.sourceInputsDir === 'string') ? st.sourceInputsDir.trim() : '';
+      const showSourceInputsNotice = showStatusCard && state.mode === 'build' && v.sourceInputsBlocked;
+      setHidden(el('source-inputs-notice'), !showSourceInputsNotice);
+      if (showSourceInputsNotice) {
+        setText(
+          el('source-inputs-title'),
+          sourceInputsError && sourceInputsMissing.length === 0
+            ? t('sourceInputsErrorTitle')
+            : t('sourceInputsMissingTitle'),
+        );
+        setText(el('source-inputs-body'), t('sourceInputsBody'));
+
+        const dirWrap = el('source-inputs-dir-wrap');
+        const dirPathEl = el('source-inputs-dir');
+        const dirMissingEl = el('source-inputs-dir-missing');
+        if (sourceInputsDir) {
+          setHidden(dirWrap, false);
+          setText(dirPathEl, sourceInputsDir);
+          setHidden(dirMissingEl, true);
+        } else {
+          setHidden(dirWrap, true);
+          setText(dirPathEl, '');
+          setHidden(dirMissingEl, false);
+          setText(dirMissingEl, t('sourceInputsDirMissing'));
+        }
+
+        const errWrap = el('source-inputs-error-wrap');
+        setHidden(errWrap, !sourceInputsError);
+        setText(el('source-inputs-error-text'), sourceInputsError);
+
+        const missingWrap = el('source-inputs-missing-wrap');
+        const missingList = el('source-inputs-missing-list');
+        setHidden(missingWrap, sourceInputsMissing.length === 0);
+        if (missingList) {
+          missingList.textContent = '';
+          for (const filename of sourceInputsMissing) {
+            const li = doc.createElement('li');
+            const code = doc.createElement('code');
+            code.className = 'gg-source-code';
+            code.textContent = filename;
+            li.appendChild(code);
+            missingList.appendChild(li);
+          }
+        }
+
+        setText(el('source-inputs-psp-url'), PSP_DOWNLOAD_URL);
+        const srcRefreshBtn = el('btn-source-inputs-refresh');
+        if (srcRefreshBtn) {
+          srcRefreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
+        }
+      }
+
       const donorSelect = el('select-donor');
       if (donorSelect) {
         donorSelect.textContent = '';
@@ -2705,6 +2937,25 @@
       renderIpswInspectBox('ipsw-inspect-result', 'ipsw-inspect-title', 'ipsw-inspect-sub');
 
       setText(el('desc-kdk'), t('fieldKDKDesc', { donorBuild }));
+      const cachedKDKPresent = Boolean(st && st.cachedKDKPresent === true);
+      const cachedKDKPath = (st && typeof st.cachedKDKPath === 'string') ? st.cachedKDKPath.trim() : '';
+      const kdkHintWrap = el('kdk-cache-hint');
+      if (kdkHintWrap) {
+        const showKdkHint = showStatusCard && (cachedKDKPresent || Boolean(cachedKDKPath));
+        setHidden(kdkHintWrap, !showKdkHint);
+        if (showKdkHint) {
+          kdkHintWrap.classList.toggle('is-cached', cachedKDKPresent);
+          setText(
+            el('kdk-cache-label'),
+            cachedKDKPresent ? t('kdkCachedLabel') : t('kdkCachePathLabel'),
+          );
+          setHidden(el('kdk-cache-path'), !cachedKDKPath);
+          setText(el('kdk-cache-path'), cachedKDKPath);
+        }
+      }
+      const showKdkRequiredErr = showStatusCard && state.mode === 'build' && v.kdkRequired;
+      setHidden(el('err-kdk'), !showKdkRequiredErr);
+      setText(el('err-kdk'), showKdkRequiredErr ? t('errKDKRequired', { donorBuild }) : '');
       syncPathInput('input-kdk', 'btn-clear-kdk', 'btn-pick-kdk', state.kdkPath, filePh, locked);
 
       // Advanced release manifest
@@ -2884,12 +3135,25 @@
       const submitBtn = el('btn-submit');
       if (submitBtn) submitBtn.disabled = !v.canSubmit;
       setText(el('btn-submit-label'), t(state.mode === 'build' ? 'submitBuild' : 'submitImport'));
-      setText(
-        el('footer-hint'),
-        v.canSubmit
-          ? t(state.mode === 'build' ? 'footerReadyBuild' : 'footerReadyImport')
-          : t('footerBlocked'),
-      );
+      let footerHintText = '';
+      if (v.isRunning) {
+        footerHintText = (state.canceling || opStatus === 'canceling')
+          ? t('footerCanceling')
+          : t('footerRunning');
+      } else if (state.statusLoading) {
+        footerHintText = t('statusLoading');
+      } else if (!v.supported) {
+        footerHintText = t('footerUnsupported');
+      } else if (v.sourceInputsBlocked) {
+        footerHintText = t('footerSourceInputsBlocked');
+      } else if (v.kdkRequired) {
+        footerHintText = t('footerKDKRequired', { donorBuild });
+      } else if (!v.canSubmit) {
+        footerHintText = t('footerBlocked');
+      } else {
+        footerHintText = t(state.mode === 'build' ? 'footerReadyBuild' : 'footerReadyImport');
+      }
+      setText(el('footer-hint'), footerHintText);
     }
 
     bindDOM();
@@ -2954,6 +3218,9 @@
 
   return {
     STEP_ORDER,
+    PSP_DOWNLOAD_URL,
+    OP_NOT_FOUND_MARKER,
+    OP_NOT_FOUND_CODE,
     FILE_FILTERS,
     MESSAGES,
     normalizeLocale,
@@ -2964,6 +3231,10 @@
     memoryMaxGB,
     validateVMName,
     validateSSHUser,
+    normalizeOperationStatus,
+    isActiveOperationStatus,
+    isTerminalOperationStatus,
+    isOperationNotFoundError,
     validateForm,
     buildInvokeArgs,
     createBridgeClient,

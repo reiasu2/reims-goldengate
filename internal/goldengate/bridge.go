@@ -1,6 +1,7 @@
 package goldengate
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,10 +23,12 @@ import (
 const maxEFIUploadBytes = 256 << 20
 
 type BridgeOptions struct {
-	Files         map[string]string
-	FilesBySHA256 map[string]string
-	EFIDestPath   string
-	OnProgress    func(ProgressEvent)
+	Files           map[string]string
+	ReleaseRoot     *os.Root
+	ReleaseMetadata map[string][]byte
+	FilesBySHA256   map[string]string
+	EFIDestPath     string
+	OnProgress      func(ProgressEvent)
 }
 
 type LoopbackBridge struct {
@@ -52,17 +56,24 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 	token := hex.EncodeToString(tokenBytes[:])
 	auth := []byte("Bearer " + token)
 	files := maps.Clone(opts.Files)
+	releaseMetadata := maps.Clone(opts.ReleaseMetadata)
 	mirrored := maps.Clone(opts.FilesBySHA256)
 	uploaded := make(chan struct{})
 	var uploadMu sync.Mutex
 
 	mux := http.NewServeMux()
-	serveFile := func(w http.ResponseWriter, r *http.Request, path string, ok bool) {
+	serveFile := func(w http.ResponseWriter, r *http.Request, path string, ok bool, releaseName string) {
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		file, err := os.Open(path)
+		var file *os.File
+		var err error
+		if releaseName == "" {
+			file, err = os.Open(path)
+		} else {
+			file, err = openLocalReleaseAsset(opts.ReleaseRoot, releaseName)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -80,8 +91,19 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 		http.ServeContent(w, r, stat.Name(), stat.ModTime(), file)
 	}
 	mux.HandleFunc("GET /files/{key}", func(w http.ResponseWriter, r *http.Request) {
-		path, ok := files[r.PathValue("key")]
-		serveFile(w, r, path, ok)
+		key := r.PathValue("key")
+		path, ok := files[key]
+		if raw, exists := releaseMetadata[key]; exists && ok {
+			http.ServeContent(w, r, filepath.Base(path), time.Time{}, bytes.NewReader(raw))
+			return
+		}
+		var releaseName string
+		if opts.ReleaseRoot != nil {
+			if name, found := strings.CutPrefix(key, ReleaseAssetKeyPrefix); found {
+				releaseName = name
+			}
+		}
+		serveFile(w, r, path, ok, releaseName)
 	})
 	mux.HandleFunc("GET /{token}/sha256/{digest}", func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.PathValue("token")), []byte(token)) != 1 {
@@ -89,7 +111,7 @@ func StartLoopbackBridge(opts BridgeOptions) (*LoopbackBridge, error) {
 			return
 		}
 		path, ok := mirrored[r.PathValue("digest")]
-		serveFile(w, r, path, ok)
+		serveFile(w, r, path, ok, "")
 	})
 	mux.HandleFunc("POST /progress", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))

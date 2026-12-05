@@ -7,14 +7,14 @@
 > - 本插件面向基于 x86-64 混合实验路线（Golden Gate `26B131` + Tahoe `25G342` 供体）的 macOS 27.2.1 预览环境，系统本身存在已知兼容性与显示瑕疵（例如「系统设置」侧边栏部分 SF Symbols 矢量图标可能缺失、部分应用/功能不稳定）。
 > - 构建流程对磁盘空间（目标/工作目录各需 `≥ 120 GiB`）、供体版本与运行时版本要求严格，随时可能因上游系统或 `reims-vgpu` 运行时更新发生破坏性变更。
 
-`reims.goldengate`（`0.1.0-alpha.2`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建、导入并安全启动 x86-64 macOS 27 Golden Gate 虚拟机。插件包含原生 Windows Sidecar（`bin/reims-goldengate.exe`）与沙箱侧边栏面板（`panel/index.html`），支持锁定 OpenCore 自动备份自愈、GPT EFI 系统分区封装以及随宿主运行时自动同步 Reims GPU 驱动，可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
+`reims.goldengate`（`0.1.0-alpha.3`）是面向 Windows x64（`windows-x64`）的独立社区实验性 Reims-Go L3 插件（[`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)），用于构建、导入并安全启动 x86-64 macOS 27 Golden Gate 虚拟机。插件包含双入口原生 Windows 可执行文件（`bin/reims-goldengate.exe`，同时承担 Reims-Go JSON-RPC Sidecar 与终端前台直连 CLI）与沙箱侧边栏面板（`panel/index.html`），支持锁定 OpenCore 自动备份自愈、GPT EFI 系统分区封装以及随宿主运行时自动同步 Reims GPU 驱动，可直接安装到公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）使用，无需等待主仓库合入额外 PR。
 
 ## 定位与实验性边界
 
 - **固定构建版本与空间门槛**：当前 `alpha` 版本固定面向目标系统 macOS `27.2.1`（构建号 `26B131`）及 macOS 26 Tahoe 供体环境（构建号 `25G342`）。构建要求目标虚拟磁盘不小于 `80 GiB`（`minDiskSizeGiB: 80`），且目标目录与可选工作目录所在分区均至少具备 `120 GiB` 可用空间（`minFreeSpaceGiB: 120`）。
-- **独立 `pluginApi ^1.2.0` 架构（零主仓 PR 依赖）**：开箱兼容公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）。运行时能力探测、Windows 原生文件与目录选择器（`pick-path`）、`BuildManifest` 校验、绑定 `26B131` 的 Golden Gate 补丁与资源清单（`hao-patcher`、`hao-runtime`、`OpenCore`、`Lilu`、`CryptexFixup`、`VirtualSMC`、`blacktop/ipsw`、`HfsPlus` EFI、Tahoe `InstallAssistant`、Restore IPSW 与 KDK 处理及可选 `PatcherSupportPkg` 发布清单覆盖）、隔离供体会话生命周期管理、本机回环 HTTP 资源桥、客体 SSH 组装、OpenCore 镜像生成、`.reims-go-custom-opencore.json` 与 `.reims-go-custom-opencore.backup.qcow2` 注册、OpenCore 备份自愈修复（`repair-opencore`）以及锁定虚拟机安全启动（`launch-vm`）均自包含在本仓库内。
-- **不打包专有镜像与密钥**：插件包不包含任何 Apple 系统镜像、KDK 或专有密钥字面量。Restore IPSW 可由用户提供本地文件或下载至插件私有数据目录缓存；Tahoe `25G342` 供体 KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`）不会自动下载，须在本地提供。
-- **运行模型说明**：插件清单仅声明最小权限 `permissions: ["ui:slot"]`，面板仅通过标准 `bridgeApi ^1.0.0`（`hello`、`events.subscribe`、`command.invoke`）通信。由于 `reims.goldengate` 含有原生 L3 Sidecar 可执行程序（`bin/reims-goldengate.exe`），启用时需在 Reims-Go 中批准社区 L3 原生执行，且 Sidecar 在操作系统层面以当前 Windows 登录账户权限运行。
+- **独立 `pluginApi ^1.2.0` 架构（零主仓 PR 依赖）**：开箱兼容公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`）。运行时能力探测、输入材料只读预检、Windows 原生文件与目录选择器（`pick-path`）、`BuildManifest` 校验、绑定 `26B131` 的 Golden Gate 补丁与资源清单（`hao-patcher`、`hao-runtime`、`OpenCore`、`Lilu`、`CryptexFixup`、`VirtualSMC`、`blacktop/ipsw`、`HfsPlus` EFI、Tahoe `InstallAssistant`、Restore IPSW 与 KDK 处理及已签名/未签名发布清单本地附件桥接）、隔离供体会话生命周期管理、本机回环 HTTP 资源桥、客体 SSH 组装、OpenCore 镜像生成、`.reims-go-custom-opencore.json` 与 `.reims-go-custom-opencore.backup.qcow2` 注册、跨进程操作记录持久化、OpenCore 备份自愈修复（`repair-opencore`）以及锁定虚拟机安全启动（`launch-vm`）均自包含在本仓库内。
+- **不打包专有镜像与密钥**：插件包不包含任何 Apple 系统镜像、KDK 或专有密钥字面量。Restore IPSW 可由用户提供本地文件或下载至 `<pluginDataDir>/cache/`；Tahoe `25G342` 供体 KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`）不会自动下载，须在本地指定或预先放入 `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`。
+- **运行模型说明**：插件清单仅声明最小权限 `permissions: ["ui:slot"]`，面板仅通过标准 `bridgeApi ^1.0.0`（`hello`、`events.subscribe`、`command.invoke`）通信。由于 `reims.goldengate` 含有原生 L3 可执行程序（`bin/reims-goldengate.exe`），启用时需在 Reims-Go 中批准社区 L3 原生执行，且程序在操作系统层面以当前 Windows 登录账户权限运行。
 
 ## 前置条件
 
@@ -33,17 +33,57 @@
 2. **已弹出安装盘并开启网络**：已弹出安装介质，且虚拟机网络已启用。
 3. **免交互 SSH 与免密 `sudo`**：客体 macOS 已开启「远程登录」（SSH），并为登录账户配置免密 `sudo`，以便插件通过宿主分配的回环端口以非交互 `BatchMode` 执行组装脚本。可在插件逐虚拟机设置中配置默认 `ssh_user`，或在每次构建时传入 `sshUser`。
 
-### 首次构建输入准备（仅「从供体构建」模式需要）
+### 各模式输入材料对照（默认 `source-inputs` vs 发布清单 vs 导入磁盘）
 
-- **Tahoe 供体 KDK（须本地提供）**：准备 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（macOS 26.7.3，构建号 `25G342`）。插件不会自动下载 KDK，须在构建时选取本地文件（CLI 下传 `kdkPath=...`），或预先放入插件数据目录的 `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`。
-- **目标 Restore IPSW**：本地提供 `UniversalMac_27.2.1_26B131_Restore.ipsw`（`ipswPath=...`）、预先放入 `cache/UniversalMac_27.2.1_26B131_Restore.ipsw`，或开启在线下载 IPSW（`downloadIPSW=true`）。
-- **Golden Gate 组装输入（二选一）**：
-  1. **发布清单模式**：提供 `generic-26B131` 发布清单（`releaseManifestPath=...`，并配对 `releaseSigPath=...` 或显式设置 `allowUnsignedRelease=true`）及该清单引用的本地资产（如 `PatcherSupportPkg` 2.0.5 的 `Universal-Binaries.dmg`）。
-  2. **源文件缓存模式（不提供发布清单）**：预先在插件数据目录的 `cache/source-inputs/` 下放入以下 4 个常规文件（其余固定版本归档会自动下载至 `cache/`）：
-     - `kernel_repair_efi.tar`
-     - `kernel_repair_binding.tar`
-     - `intel_commpage_abi.hpp`
-     - `Universal-Binaries.dmg`
+| 模式 | `<pluginDataDir>/cache/source-inputs/` | Tahoe `25G342` KDK | 供体虚拟机（`25G342`）与 `26B131` IPSW | 其他模式专属输入 |
+| :--- | :--- | :--- | :--- | :--- |
+| **从供体构建（默认 `source-inputs` 模式，不选发布清单）** | **必需**（下述 4 个常规文件齐全，`sourceInputsMissing` 与 `sourceInputsError` 均为空） | **必需**（显式指定 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**（停机供体 + 本地/缓存 IPSW 或 `downloadIPSW=true`） | 无（其余固定版本公开归档会自动下载至 `<pluginDataDir>/cache/`） |
+| **从供体构建（Release Manifest 发布清单模式）** | **不需要**（跳过） | **必需**（显式指定 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**（停机供体 + 本地/缓存 IPSW 或 `downloadIPSW=true`） | `generic-26B131` 发布清单（`releaseManifestPath`）+ SSH 签名（`releaseSigPath`）或显式 `allowUnsignedRelease=true`，以及清单同目录引用的本地附件 |
+| **导入已有磁盘（Import Existing Disk）** | **不需要**（跳过） | **不需要**（跳过） | **不需要**（可选传 `ipswPath` 做版本校验） | 已有 Golden Gate 系统盘（`diskPath`）+ `openCorePath`（配对 `ovmfDir` / 同目录 `OVMF_CODE.fd` 与 `OVMF_VARS.fd`）或 `efiDir` |
+
+#### 1. Tahoe 供体 KDK（仅两种构建模式需要，须本地提供）
+
+- 准备 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（macOS 26.7.3，构建号 `25G342`，SHA-256 为 `219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0`，可从 Apple Developer Downloads 获取）。
+- 插件不会自动下载 KDK。请在构建时传入 `kdkPath=...`（或在面板中选取本地 DMG，显式 `kdkPath` 始终优先），或预先将该常规文件放入：
+  `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`
+
+#### 2. 目标 Restore IPSW（构建模式必需；导入模式可选校验）
+
+- 本地提供 `UniversalMac_27.2.1_26B131_Restore.ipsw`（`ipswPath=...`）、预先放入 `<pluginDataDir>/cache/UniversalMac_27.2.1_26B131_Restore.ipsw`，或在构建模式下开启在线下载 IPSW（`downloadIPSW=true`）。
+
+#### 3. 默认构建模式（`<pluginDataDir>/cache/source-inputs/`）
+
+未指定 `releaseManifestPath` 时，须预先在 `<pluginDataDir>/cache/source-inputs/` 下放入以下 **4 个**常规文件（按固定顺序逐项检查）：
+
+1. `kernel_repair_efi.tar`
+2. `kernel_repair_binding.tar`
+3. `intel_commpage_abi.hpp`
+4. `Universal-Binaries.dmg` —— Dortania 官方 `PatcherSupportPkg` 2.0.5 发布包：
+   - 下载地址：`https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg`
+   - SHA-256：`1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3`
+
+> [!IMPORTANT]
+> **关于上游 `lythka/hao-assets` 附件 `404` 的说明**：目前已知的上游 `lythka/hao-assets` 发布附件请求返回 HTTP `404`。在上游恢复公开分发这三项文件（`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`）或后续落地客体在线生成流程前，**默认构建模式**需要用户自行准备匹配的上述 3 个本地副本并连同 `Universal-Binaries.dmg` 一并放入 `cache/source-inputs/`。若没有 `cache/source-inputs/`，请改用 **Release Manifest 发布清单模式**（配合完整清单及同目录本地附件）或 **导入已有磁盘** 模式——这两种模式均不需要 `<pluginDataDir>/cache/source-inputs/`。
+
+#### 4. Release Manifest 发布清单模式（无需 `cache/source-inputs/`）
+
+- 传入与固定 `hao-patcher` 提交（`dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc`）匹配的 `generic-26B131` 发布清单（`releaseManifestPath=...`）。
+- **签名校验要求**：默认要求提供配套 SSH 签名文件（`releaseSigPath=...`）；未签名清单除非显式传入 `allowUnsignedRelease=true`，否则会被拒绝。
+- **同目录本地附件桥接**：清单中 `downloads[].name`、`assets[].file` 与 `bundle.file` 声明的常规文件只要直接放在**与清单相同的目录下**，就会自动桥接传输至供体客体（`--assets-from`）并完成大小与 SHA-256 校验。
+  - 附件名必须是位于清单同目录的单段合法常规文件名（禁止子目录、路径分隔符、`.` / `..`、盘符/UNC 前缀、Windows 保留设备名、符号链接/重解析点或仅大小写不同的同名冲突）。
+  - 若清单 `downloads` 中声明了 `row == "psp_2.0.5"`，仍须在清单旁放置对应的本地文件（如 `Universal-Binaries.dmg`）。
+
+#### 5. `status` 顶层只读预检字段
+
+`status` 命令会执行无副作用的 `os.Stat` 预检（不创建目录、不读取文件内容、不发起网络下载），并在顶层固定输出以下 5 个字段：
+
+| 字段名 | 类型 | 含义说明 |
+| :--- | :--- | :--- |
+| `sourceInputsDir` | `string` | 解析后的 `<pluginDataDir>/cache/source-inputs` 完整路径（缺少 `pluginDataDir` 时为空串）。 |
+| `sourceInputsMissing` | `string[]` | 按固定顺序（`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`、`Universal-Binaries.dmg`）列出的缺失或非常规文件名；4 项齐全时为 `[]`。 |
+| `sourceInputsError` | `string` | 检查 `source-inputs` 时遇到的目录/权限/I/O 错误或缺少 `pluginDataDir` 提示（正常时为 `""`；KDK 检查结果不会污染 `sourceInputsError`）。 |
+| `cachedKDKPresent` | `bool` | 仅当 `cachedKDKPath` 存在且为常规文件时严格为 `true`。 |
+| `cachedKDKPath` | `string` | 期望的 `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg` 完整路径（缺少 `pluginDataDir` 时为空串）。 |
 
 ## 使用方式
 
@@ -52,54 +92,77 @@
 ### 使用提醒
 
 1. **从插件页面或 `launch-vm` 启动锁定虚拟机**：未合入主仓通用锁定保护前，在 Reims-Go 主列表直接触发普通启动（或执行 `reims-go vm start`）会运行标准启动准备流程并覆盖自定义 OpenCore。请始终从 **Golden Gate (macOS 27)** 插件页面，或通过 `reims-go plugin run reims.goldengate launch-vm name=<vm>` 安全启动锁定虚拟机。
-2. **构建期间保持插件面板打开**：公版 `Reims-Go` 会在插件无请求满 5 分钟时空闲回收 Sidecar。执行 `build` 或 `import` 期间请保持 **Golden Gate (macOS 27)** 插件面板处于打开状态，让面板每约 2.5 秒一次的 `operation-status` 轮询维持 Sidecar 活跃，防止 5 分钟空闲回收。
+2. **长时间运行的 `build` 与 `import` 请使用侧边栏面板或前台直连 CLI**：
+   - 在公版 `Reims-Go`（`95236d6`）上，`reims-go plugin run` 每次调用都会拉起独立的一次性 Sidecar，强制施加 **30 秒单命令超时**，并在 CLI 退出时立即关闭 Sidecar 及其 Windows Job Object。因此通过 `reims-go plugin run reims.goldengate build ...` 或 `import ...` 默认异步启动仅会打印一条受理回执（`status: "running"`），随后在命令返回瞬间被宿主关停并标记为中断（`status: "interrupted"`，`error: "sidecar shutdown"`），**无法**在后台继续运行，也**不能**随后切到 GUI 面板轮询或接管。
+   - 请通过以下两种受支持的入口执行耗时的 `build` 或 `import`：
+     1. **Reims-Go 侧边栏面板**：在 **Golden Gate (macOS 27)** 面板发起操作，并在完成前保持 `Reims-Go` 客户端与插件面板处于打开状态（面板约每 2.5 秒轮询一次 `operation-status`，可避免宿主满 5 分钟无请求时空闲回收 Sidecar）。
+     2. **终端前台直连 CLI（`bin/reims-goldengate.exe`）**：在 PowerShell / Windows 终端直接运行插件可执行文件，前台进程不受宿主 30 秒命令超时和一次性 Sidecar 回收限制。
 
 ### 桌面侧边栏面板
 
-启用插件后，Reims-Go 侧边栏会显示 **Golden Gate (macOS 27)** 入口。打开面板时通过 `status` 查询宿主运行时兼容性、预编译 GPU kext 就绪状态、宿主机硬件上限、停机供体列表（`donors`）、已登记的锁定 Golden Gate 虚拟机列表（`lockedVMs`）及当前活动任务（`activeOperation`）。
+启用插件后，Reims-Go 侧边栏会显示 **Golden Gate (macOS 27)** 入口。打开面板时通过 `status` 查询宿主运行时兼容性、输入材料预检（`sourceInputs*`、`cachedKDK*`）、预编译 GPU kext 就绪状态、宿主机硬件上限、停机供体列表（`donors`）、已登记的锁定 Golden Gate 虚拟机列表（`lockedVMs`）及当前面板 Sidecar 持有的活动任务（`activeOperation`）。
 
 - **从供体构建（Build from Donor）**：
-  - 选择停机的 Tahoe 供体虚拟机，可按需覆盖本次构建的 SSH 用户名。
-  - 选择在线下载 IPSW，或通过 `pick-path` 选取并通过 `inspect-ipsw` 检查本地 `27.2.1`（`26B131`）Restore IPSW；选取本地 Tahoe `25G342` 供体 KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`，不会自动下载；仅当已预置在 `cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg` 时可留空）；并选择已签名/未签名发布清单覆盖项（含清单引用的本地资产），或预先在 `cache/source-inputs/` 放入所需的 4 个源文件。
-  - 填写虚拟机名称（`1–64` 字符，默认 `macos-goldengate`，不可与供体同名）、可选目标目录（`targetDir`）与暂存工作目录（`workDir`）、目标磁盘大小（`>= 80 GiB`）、CPU 核数、内存、分辨率、GPU（`auto` 或物理显卡）、Reims GPU kext 注入开关（kext 就绪时默认开启）以及注册后立即启动开关（默认关闭）。
-  - `build` 会立即返回 `operationId`（`< 100ms`）；进度通过 `operation-status` 按 `download -> prepare -> assemble -> upload -> complete` 五个阶段推进，并支持通过 `cancel` 协作取消。
+  - 默认构建模式（未选择发布清单）下，若 `sourceInputsMissing` 或 `sourceInputsError` 非空，表单常显区会直接列出精确缺件、解析后的 `sourceInputsDir` 完整路径、Dortania `PatcherSupportPkg` 2.0.5 官方下载链接以及「刷新」按钮；选取发布清单或切换到「导入已有磁盘」会立即解除 `source-inputs` 拦截。
+  - 选择停机的 Tahoe 供体虚拟机及可选 SSH 用户名覆盖；开启在线下载 IPSW，或通过 `pick-path` 选取并通过 `inspect-ipsw` 检查本地 `27.2.1`（`26B131`）Restore IPSW；选取本地 Tahoe `25G342` KDK DMG（当 `cachedKDKPresent` 为 `true` 时可直接使用缓存路径 `cachedKDKPath`）；按需选择已签名（或显式允许未签名的）发布清单。
+  - 填写虚拟机名称（`1–64` 字符，默认 `macos-goldengate`，不可与供体同名）、可选 `targetDir` 与 `workDir`、目标磁盘大小（`>= 80 GiB`）、CPU 核数、内存、分辨率、GPU（`auto` 或物理显卡）、Reims GPU kext 注入开关及注册后立即启动开关（`start`）。
+  - `build` 会在 `< 100ms` 内返回 `operationId`；面板按 `download -> prepare -> assemble -> upload -> complete` 轮询进度，并支持协作取消（**取消**）。
 - **导入已有磁盘（Import Existing Disk）**：
-  - 选择已有的 Golden Gate 系统磁盘（支持 `qcow2`、`img`、`vmdk`、`raw`）。
-  - 提供自定义 OpenCore 镜像（`qcow2`、`img`、`raw`，需附带配套 OVMF 目录 `ovmfDir`）或 `EFI` 目录树（`efiDir`），并可选提供源 Restore IPSW（`ipswPath`）用于版本校验。
+  - 选择已有的 Golden Gate 系统磁盘（支持 `qcow2`、`img`、`vmdk`、`raw`），提供自定义 OpenCore 镜像（`qcow2`、`img`、`raw`，配对 `ovmfDir` / 同目录 OVMF 固件）或 `EFI` 目录树（`efiDir`），并可选提供源 Restore IPSW（`ipswPath`）做版本校验。
   - 导入模式下 Reims GPU kext 注入默认关闭；开启时须同时提供 `EFI` 目录树与就绪的运行时预编译 kext。
-  - 若虚拟机完成注册后自动首次启动失败（`startError`），已登记的虚拟机仍会保留，可通过 `launch-vm` 安全启动。
+  - 虚拟机完成注册即视为提交成功：若此后可选自动启动失败（`result.startError` 非空），任务仍以 `done` 完成并提示「已注册，启动失败」——**切勿重复导入**，直接在列表或通过 `launch-vm` 安全启动该虚拟机即可。
 - **锁定虚拟机列表（Locked VMs）**：
   - 已登记的 Golden Gate 虚拟机会展示在面板的锁定虚拟机列表（显示每台虚拟机的 `backupReady` 与 `opencoreTampered` 备份及篡改状态）与结果页中。点击启动会直接调用 `launch-vm`（若 `opencore.qcow2` 曾被覆盖或删除会自动从 `.reims-go-custom-opencore.backup.qcow2` 恢复），停机状态下还可展开修复面板调用 `repair-opencore` 恢复或重建锁定备份保护。
 
 ### 命令行（CLI）
 
-可通过以下命令调用插件命令：
+同一个 `bin/reims-goldengate.exe` 可执行文件提供两种运行入口：
+
+- **无参数启动（`reims-goldengate.exe`）**：进入标准 `stdin`/`stdout` Content-Length 帧 JSON-RPC Sidecar 模式，供 `Reims-Go` 宿主调用。
+- **带参数启动（`reims-goldengate.exe [--data-dir <pluginDataDir>] <command> [key=value ...]`）**：在当前终端前台直接调用 `Workflow.Invoke`，无需宿主 RPC 管理器或反向桥，不受 `Reims-Go` 30 秒命令超时与一次性 Sidecar Job 回收影响。
+
+所有文件路径、目录路径与虚拟机名称均以 `key=value` 形式按第一个 `=` 切分传递（完整保留值内的空格、盘符、反斜线与后续 `=`；值含空格时请在 PowerShell 中将整个 `'key=value with spaces'` 用引号包裹）。重复键、缺值选项与未知开关均会报错拒绝（`--help` 打印用法并以 `0` 退出）。
+
+#### 1. 终端前台直连 CLI（`reims-goldengate.exe` —— 推荐用于 `build` 与 `import`）
+
+请将下方 PowerShell 示例中的 Reims-Go 数据根目录（`$root`）、供体虚拟机名（`Tahoe`）、SSH 用户名（`rei`）、本地输入文件/目录路径与 `operationId` 替换为你的实际值；后续查询 `operation-status` 时须指定与启动时相同的 `--data-dir`（`<pluginDataDir>`）：
 
 ```powershell
-reims-go plugin run reims.goldengate <command> [key=value...]
+$root = 'E:\Data\Reims-Go'
+$dir = Join-Path $root 'plugins\data\reims.goldengate'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.3\bin\reims-goldengate.exe'
+& $gg --data-dir $dir status
+& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=rei downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
+& $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files\EFI'
+& $gg --data-dir $dir operation-status operationId=import-01
 ```
 
-所有文件路径、目录路径与虚拟机名称均以普通 `key=value` 直接传递（`ipswPath=...`、`kdkPath=...`、`diskPath=...`、`openCorePath=...`、`ovmfDir=...`、`efiDir=...`、`workDir=...`、`targetDir=...`、`releaseManifestPath=...`、`releaseSigPath=...`、`donorName=...`、`dataRoot=...`），不再使用 `@file`、`@efi`、`@work` 或 `@target` 句柄后缀；Sidecar 会自动转换 `bool` 与 `int` 字段。
+- **`<pluginDataDir>` 解析优先级**（`--data-dir` 写在 `<command>` 前或后均可）：
+  1. `--data-dir <pluginDataDir>`（显式指定完整插件数据目录；当 `.exe` 被复制到别处或宿主通过临时 `-data-root` 启动时推荐显式传入）。
+  2. 环境变量 `REIMS_GOLDENGATE_DATA_DIR`（完整插件数据目录）。
+  3. 环境变量 `REIMS_GO_DATA_ROOT` + `\plugins\data\reims.goldengate`。
+  4. 已安装包路径反推：当程序位于 `<root>\plugins\pkgs\reims.goldengate\<version>\bin\reims-goldengate.exe` 时，自动使用 `<root>\plugins\data\reims.goldengate`（便携模式 `-data-root` 安装同样可直接命中）。
+  5. 宿主位置指针（`REIMS_GO_LOCATION_FILE` 或 `%APPDATA%\reims-go\location.json` 中的 `data_root`）+ `\plugins\data\reims.goldengate`。
+  6. 公版宿主默认目录（Windows 存在 `D:` 盘时为 `D:\Data\reims-go`，否则为 `<用户主目录>\reims-go-data`）+ `\plugins\data\reims.goldengate`。
+  - 开工前可先运行 `status` 查看返回的 `sourceInputsDir` 核对实际命中的 `<pluginDataDir>`。命令参数 `dataRoot=...`（或插件设置 `data_root`）仅用于定位 Reims-Go **运行时与虚拟机目录**，不会改变 `<pluginDataDir>/operations/` 的存储位置。
+- **前台 `wait` 生命周期（默认 `wait=true` vs 显式 `wait=false`）**：
+  - 直连 CLI 对 `build` 与 `import` 默认注入 `wait=true`，在前台阻塞等待直至终态落盘。
+  - 若显式传入 `wait=false`，CLI 会立即向 `stderr` 打印已受理的 `operationId`，但**仍会在同一前台进程中持有 Workflow 直至任务到达终态**（避免提前退出导致任务中断），且 `stdout` 依然只输出最终的一行 JSON。若需要立即腾出当前命令行提示符，请在新终端标签页或由调用方自行管理的后台作业中运行该进程。
+- **`Ctrl+C` 协作取消**：在前台终端按 `Ctrl+C`（`SIGINT`）会将任务从 `running` 置为 `canceling`，回收供体会话与临时暂存目录，落盘最终 `canceled` 快照（若此时虚拟机已完成注册提交则保留 `done`）后退出。
+- **`stdout` / `stderr` 分工与退出码**：
+  - `stdout`：至多输出**单行 JSON**——成功命令结果，或已受理 `build`/`import` 任务的终态 envelope（`done`、`error`、`interrupted` 或 `canceled`；尚未创建任务前的参数/用法错误或查询未命中时 `stdout` 为空，`--help` 例外输出用法文本）。
+  - `stderr`：在阶段/进度/消息变化时输出带 `operationId` 的实时进度、`wait=false` 的早期受理 `operationId` 以及错误或用法诊断信息。
+  - 退出码：
+    - `0`：命令成功完成（`build`/`import` 到达 `done`，包括已完成注册但附带 `result.startError` 的情况；或 `--help`）。
+    - `1`：执行错误、显式查询未命中（`GG_OPERATION_NOT_FOUND`），或已受理的 `build`/`import` 以 `error` / `interrupted` 结束。
+    - `2`：尚未建立任务前的 CLI 开关、重复键、缺少命令或参数校验/用法错误。
+    - `130`：虚拟机尚未提交注册前被用户 `Ctrl+C` 取消（`canceled`）。
 
-`build` 与 `import` 采用异步启动并立即返回 `{ "operationId": "op-...", "status": "running", "operation": { ... } }`（`< 100ms`）。可通过 `operation-status` 查看进度、用 `cancel` 取消操作、用 `launch-vm name=<vm>` 安全启动（并自动自愈）锁定虚拟机，或用 `repair-opencore name=<vm>` 为停机的锁定虚拟机修复或建立 OpenCore 备份保护。
+#### 2. 宿主 CLI（`reims-go plugin run` —— 30 秒以内的短命令）
 
-#### Sidecar 命令一览
+在公版 `Reims-Go`（`95236d6`）上，`reims-go plugin run` 设有 **30 秒命令超时**并在返回时回收一次性 Sidecar。请仅将其用于快速同步命令、带显式 `operationId` 的跨进程结果查询，或确保能在 30 秒内完成的本地快速 `import ... wait=true`：
 
-| 命令 | 调用模式 | 用途与主要参数 |
-| :--- | :--- | :--- |
-| `status` | 同步 | 返回运行时兼容性（`supported`、`runtimeCommit`）、`prebuiltKextsReady`、`27.2.1` / `26B131` / `25G342` 目标版本信息、空间门槛、宿主机硬件摘要、停机供体 `donors`、锁定虚拟机 `lockedVMs`（含逐虚拟机的 `backupReady` 与 `opencoreTampered`）与 `activeOperation`（可选 `dataRoot`）。 |
-| `pick-path` | 同步 | 打开 Windows 原生文件或目录选择框（`kind` = `file` 或 `dir`，可选 `title`、`filter`、`initialPath`），返回 `path`、`name` 与 `canceled`。 |
-| `inspect-ipsw` | 同步 | 检查本地 Restore IPSW（`ipswPath`），返回 `name`、`sizeBytes`、`version`、`build`、`supported` 与 `reason`。 |
-| `build` | 异步（`operationId`） | 从停机的 Tahoe 供体开始组装并注册 Golden Gate 虚拟机（`name`、`donorName`、`sshUser`、`downloadIPSW`、`ipswPath`、`kdkPath`、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`、`diskSizeGiB`、`workDir`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`）。 |
-| `import` | 异步（`operationId`） | 导入已有 Golden Gate 磁盘并注册虚拟机（`name`、`diskPath`、`openCorePath`、`efiDir`、`ovmfDir`、`ipswPath`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`）。 |
-| `operation-status` | 同步 | 查询指定 `operationId`（省略时为当前或最近一次操作）的阶段（`download`、`prepare`、`assemble`、`upload`、`complete`）、百分比进度与 `result`，同时重置宿主 5 分钟 Sidecar 空闲计时器。 |
-| `cancel` | 同步 | 请求协作取消指定 `operationId`，并回收供体会话与临时文件。 |
-| `launch-vm` | 同步 | 通过内置 `startLockedOpenCore` 安全启动锁定自定义 OpenCore 的虚拟机（`name`，可选 `dataRoot`），不调用 `reims-ctl start`、不覆盖 OpenCore；若 `opencore.qcow2` 被覆盖或删除，会自动校验并从 `.reims-go-custom-opencore.backup.qcow2` 恢复（返回 `restored: true`）。 |
-| `repair-opencore` | 同步 | 为停机的锁定虚拟机修复或建立锁定的 `opencore.qcow2` 镜像及 `.reims-go-custom-opencore.backup.qcow2` + `opencore_sha256` 保护（`name`，可选 `openCorePath`、`efiDir`、`injectReimsGPU`、`dataRoot`；支持 `.qcow2`、原始 `.img`/`.raw` 自动转换、`EFI` 目录重建，或直接从现有备份/已保存的 EFI 恢复）。 |
-
-#### CLI 调用示例
-
-检查宿主机运行时状态、停机供体与已登记的锁定虚拟机：
+检查宿主机运行时状态、输入预检（`sourceInputs*`、`cachedKDK*`）、停机供体与已登记的锁定虚拟机：
 
 ```powershell
 reims-go plugin run reims.goldengate status
@@ -112,30 +175,17 @@ reims-go plugin run reims.goldengate inspect-ipsw `
   ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
 ```
 
-从停机的 Tahoe 供体虚拟机启动 Golden Gate 构建（立即返回 `operationId`；需先在插件数据目录预置 `cache/source-inputs/`，或传入 `releaseManifestPath=...` 与 `releaseSigPath=...`）：
+跨进程按显式 `operationId` 查询已持久化的操作记录：
 
 ```powershell
-reims-go plugin run reims.goldengate build `
-  name=macos-goldengate `
-  donorName=tahoe-donor `
-  sshUser=admin `
-  ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw `
-  kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg `
-  workDir=D:\Scratch\goldengate-work `
-  targetDir=D:\VMs\macos-goldengate `
-  diskSizeGiB=128 `
-  cpus=4 `
-  memory=8G `
-  resolution=1920x1080 `
-  gpu=auto `
-  injectReimsGPU=true `
-  start=false
+reims-go plugin run reims.goldengate operation-status operationId=import-01
 ```
 
-使用已有系统磁盘与 `EFI` 目录树启动导入（立即返回 `operationId`）：
+使用 `wait=true` 同步执行可在短时间内完成的本地 `import`（**含磁盘/EFI 处理在内的整次调用须在 30 秒内完成**；磁盘较大或存储较慢时请改用侧边栏面板或前台直连 `reims-goldengate.exe import`）：
 
 ```powershell
 reims-go plugin run reims.goldengate import `
+  operationId=import-quick-01 `
   name=macos-goldengate `
   diskPath=D:\Images\goldengate-system.qcow2 `
   efiDir=D:\Images\EFI `
@@ -145,25 +195,8 @@ reims-go plugin run reims.goldengate import `
   resolution=1920x1080 `
   gpu=auto `
   injectReimsGPU=false `
-  start=false
-```
-
-使用已有系统磁盘、预制 OpenCore 镜像与配套 OVMF 目录启动导入（立即返回 `operationId`）：
-
-```powershell
-reims-go plugin run reims.goldengate import `
-  name=macos-goldengate `
-  diskPath=D:\Images\goldengate-system.qcow2 `
-  openCorePath=D:\Images\OpenCore.qcow2 `
-  ovmfDir=D:\Images\ovmf `
-  ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
-```
-
-查询操作进度或发起取消：
-
-```powershell
-reims-go plugin run reims.goldengate operation-status operationId=op-123456
-reims-go plugin run reims.goldengate cancel operationId=op-123456
+  start=false `
+  wait=true
 ```
 
 在不覆盖自定义 OpenCore 的前提下安全启动已登记的锁定虚拟机（必要时自动从 `.reims-go-custom-opencore.backup.qcow2` 恢复）：
@@ -182,6 +215,34 @@ reims-go plugin run reims.goldengate repair-opencore `
   injectReimsGPU=true
 ```
 
+#### 3. 操作记录持久化、跨进程查询与取消语义
+
+- **持久化快照与单写者锁**：每次启动 `build` 或 `import` 时，插件都会持有 `<pluginDataDir>/operations/.writer.lock` 独占锁（同一 `<pluginDataDir>` 下跨 GUI 与 CLI 同时只允许运行一个 `build` 或 `import`），并以临时文件原子替换方式写入 `<pluginDataDir>/operations/<id>.json`（含 `schemaVersion: 1`、`pid`、`startedAt`、`updatedAt` 及任务状态）。自定义 `operationId` 须符合 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`（无尾点、非 Windows 保留设备名，大小写不敏感判重；已存在的 ID 绝不覆盖）。
+- **历史保留数量**：`<pluginDataDir>/operations/` 按 `updatedAt` 倒序保留最近 **32 条**有效终态快照（`done`、`error`、`canceled`、`interrupted`），每次新任务落盘终态后自动清理更早的终态记录。
+- **省略 ID 与显式 `operationId` 查询的区别**：
+  - `status.activeOperation` 以及省略/传空 `operationId` 的 `operation-status` **仅返回当前进程/Sidecar 自身持有且仍处于 `running` 或 `canceling` 的活动任务**（其他情况返回 `null`，不会翻查历史或其他进程的任务）。
+  - `operation-status operationId=<id>` 支持**跨进程查询**（先查内存，再查 `<pluginDataDir>/operations/<id>.json`）；若目标任务正由另一存活进程持有，则返回只读快照（`cancelable: false`）。
+  - 显式查询不存在的 `operationId` 会返回 RPC 错误 `-32004`，固定消息格式为 `GG_OPERATION_NOT_FOUND: operation "<id>" not found`（ID 格式非法返回 `-32602`；快照损坏或版本不支持返回存储错误，不会伪装成 `not-found`）。
+- **Sidecar 回收或异常崩溃时的 `interrupted` 终态**：
+  - 若宿主关闭 Sidecar、`stdin` 结束或一次性 `reims-go plugin run` 退出时仍有未提交的活动任务，Sidecar 会在清理后将状态写为 `status: "interrupted"`（`error: "sidecar shutdown"`）。
+  - 若原持有进程被强杀或崩溃而未写入终态，下次显式执行 `operation-status operationId=<id>` 或下次启动新任务取得 `.writer.lock` 时，会将遗留的 `running`/`canceling` 记录原子收敛为 `status: "interrupted"`（保留 `pid`、`startedAt` 与最后进度），提示先检查虚拟机列表与目标目录后再重试。
+- **仅持有者可取消（`cancel`）**：取消操作仅限发起该任务的进程/Sidecar 执行；外部进程调用 `cancel` 不会向快照中的 PID 发送信号，而是提示前往发起该操作的 GUI 面板点击取消，或在原前台终端按 `Ctrl+C`。
+- **虚拟机注册提交点与 `result.startError`**：一旦 `result.name` 非空（虚拟机注册成功）即到达提交点；即便随后 `start=true` 的首次自动启动失败，任务依然以 `status: "done"`（`step: "complete"`、`progress: 100`）结束，并在 `result.startError` 中保留启动报错。此时虚拟机已成功登记，切勿重复导入或重建，直接通过 `launch-vm` 启动即可。
+
+#### Sidecar 命令一览
+
+| 命令 | 调用模式 | 用途与主要参数 |
+| :--- | :--- | :--- |
+| `status` | 同步 | 返回运行时兼容性（`supported`、`runtimeCommit`）、输入材料预检五字段（`sourceInputsDir`、`sourceInputsMissing`、`sourceInputsError`、`cachedKDKPresent`、`cachedKDKPath`）、`prebuiltKextsReady`、`27.2.1` / `26B131` / `25G342` 目标版本信息、空间门槛、宿主机硬件摘要、停机供体 `donors`、锁定虚拟机 `lockedVMs`（含逐虚拟机的 `backupReady` 与 `opencoreTampered`）以及当前进程自身的 `activeOperation`（可选 `dataRoot`）。 |
+| `pick-path` | 同步 | 打开 Windows 原生文件或目录选择框（`kind` = `file` 或 `dir`，可选 `title`、`filter`、`initialPath`），返回 `path`、`name` 与 `canceled`。 |
+| `inspect-ipsw` | 同步 | 检查本地 Restore IPSW（`ipswPath`），返回 `name`、`sizeBytes`、`version`、`build`、`supported` 与 `reason`。 |
+| `build` | RPC 异步 / `wait=true` 同步 | 从停机的 Tahoe 供体组装并注册 Golden Gate 虚拟机（`name`、`donorName`、`sshUser`、`downloadIPSW`、`ipswPath`、`kdkPath`、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`、`diskSizeGiB`、`workDir`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
+| `import` | RPC 异步 / `wait=true` 同步 | 导入已有 Golden Gate 磁盘并注册虚拟机（`name`、`diskPath`、`openCorePath`、`efiDir`、`ovmfDir`、`ipswPath`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
+| `operation-status` | 同步 | 传入显式 `operationId` 时跨进程读取内存或 `<pluginDataDir>/operations/<id>.json` 快照（未找到返回 `-32004` `GG_OPERATION_NOT_FOUND`）；省略或传空 `operationId` 时仅返回当前 Sidecar 持有的 `running`/`canceling` 活动任务（否则为 `{"operation": null}`），并重置宿主 5 分钟 Sidecar 空闲计时器。 |
+| `cancel` | 同步（仅限持有者） | 在发起该任务的 Sidecar/进程内请求协作取消（`operationId`）并回收供体会话与临时文件；外部进程调用时提示回原面板取消或在原终端按 `Ctrl+C`。 |
+| `launch-vm` | 同步 | 通过内置 `startLockedOpenCore` 安全启动锁定自定义 OpenCore 的虚拟机（`name`，可选 `dataRoot`），不调用 `reims-ctl start`、不覆盖 OpenCore；若 `opencore.qcow2` 被覆盖或删除，会自动校验并从 `.reims-go-custom-opencore.backup.qcow2` 恢复（返回 `restored: true`）。 |
+| `repair-opencore` | 同步 | 为停机的锁定虚拟机修复或建立锁定的 `opencore.qcow2` 镜像及 `.reims-go-custom-opencore.backup.qcow2` + `opencore_sha256` 保护（`name`，可选 `openCorePath`、`efiDir`、`injectReimsGPU`、`dataRoot`；支持 `.qcow2`、原始 `.img`/`.raw` 自动转换、`EFI` 目录重建，或直接从现有备份/已保存的 EFI 恢复）。 |
+
 ## 权限清单与插件设置
 
 ### 清单声明权限
@@ -194,7 +255,7 @@ reims-go plugin run reims.goldengate repair-opencore `
 
 ### 插件设置
 
-- `data_root`（`string`，默认 `""`，应用级）：可选覆盖 Reims-Go 便携数据目录；留空时由插件从 `dataDir` 自动向上定位。
+- `data_root`（`string`，默认 `""`，应用级）：可选覆盖 Reims-Go 便携运行时与虚拟机目录位置；留空时由插件从 `<pluginDataDir>` 自动向上定位（不会改变 `<pluginDataDir>/cache/` 或 `<pluginDataDir>/operations/` 的位置）。
 - `ssh_user`（`string`，默认 `""`，`x-scope: "vm"`）：连接指定供体虚拟机时默认使用的客体 SSH 用户名。
 
 ## 锁定 OpenCore 与安全启动
@@ -228,17 +289,17 @@ Copy-Item -Recurse panel $stage
 Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
 
 reims-go plugin doctor $stage
-reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.2.zip $stage
+reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.3.zip $stage
 ```
 
 将打包生成的 `.zip` 归档安装到公版 Reims-Go（本地开发调试也可使用 `reims-go plugin link .`）并启用：
 
 ```powershell
-reims-go plugin install .\reims.goldengate-0.1.0-alpha.2.zip
+reims-go plugin install .\reims.goldengate-0.1.0-alpha.3.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack` 会生成 `reims.goldengate-0.1.0-alpha.2.zip` 并输出其 SHA-256 摘要，可直接通过公版 `Reims-Go`（`pluginApi ^1.2.0`）的 `plugin doctor` 与 `plugin pack` 校验。[`docs/registry-entry.example.json`](docs/registry-entry.example.json) 提供了对应 [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` 的社区 `alpha` 频道登记示例（`"trust": "community"`、`"repo": "reiasu2/reims-goldengate"`、`"id": "reims.goldengate"`）；市场会自动跟踪新的 GitHub Pre-release 归档。
+`reims-go plugin pack` 会生成 `reims.goldengate-0.1.0-alpha.3.zip` 并输出其 SHA-256 摘要，可直接通过公版 `Reims-Go`（`pluginApi ^1.2.0`）的 `plugin doctor` 与 `plugin pack` 校验。[`docs/registry-entry.example.json`](docs/registry-entry.example.json) 提供了对应 [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` 的社区 `alpha` 频道登记示例（`"trust": "community"`、`"repo": "reiasu2/reims-goldengate"`、`"id": "reims.goldengate"`）；市场会自动跟踪新的 GitHub Pre-release 归档。
 
 ## 许可证
 

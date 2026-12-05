@@ -30,10 +30,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 			return result, err
 		}
 	}
-	data := w.dataDir()
-	if data == "" {
-		return result, errors.New("the host did not provide the plugin data directory")
-	}
+	data := filepath.Dir(op.store.dir)
 	cache := filepath.Join(data, "cache")
 	size := int64(goldengate.MinTargetDiskGiB)
 	if args.DiskSizeGiB != nil {
@@ -59,11 +56,11 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	if args.TargetDir != "" {
 		req.TargetDir = opts.Dir
 	}
+	if opts.KDKPath == "" {
+		opts.KDKPath = goldengate.CachedKDKPath(cache, w.manifest)
+	}
 	for _, asset := range w.manifest.SystemAssets {
-		switch {
-		case asset.ID == "kdk" && opts.KDKPath == "":
-			opts.KDKPath = filepath.Join(cache, asset.Name)
-		case asset.ID == "restore-ipsw" && !opts.DownloadIPSW && opts.IPSWPath == "":
+		if asset.ID == "restore-ipsw" && !opts.DownloadIPSW && opts.IPSWPath == "" {
 			opts.IPSWPath = filepath.Join(cache, asset.Name)
 		}
 	}
@@ -74,11 +71,14 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	if err != nil {
 		return result, err
 	}
-	files, err := goldengate.PrepareInputs(ctx, opts, cache, w.manifest, func(event goldengate.ProgressEvent) {
+	inputs, err := goldengate.PrepareInputs(ctx, opts, cache, w.manifest, func(event goldengate.ProgressEvent) {
 		w.progress(op, event.Step, event.Percent/5, event.Message)
 	})
 	if err != nil {
 		return result, err
+	}
+	if inputs.ReleaseRoot != nil {
+		defer inputs.ReleaseRoot.Close()
 	}
 	workspace, err := os.MkdirTemp(opts.WorkDir, "goldengate-")
 	if err != nil {
@@ -100,7 +100,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	}
 	archive := filepath.Join(workspace, "EFI.tar.gz")
 	w.progress(op, goldengate.StepPrepare, 30, "Waiting for donor SSH")
-	assemblyErr := w.assembleEFI(session.Context, op, opts, session.SSH, workspace, archive, files)
+	assemblyErr := w.assembleEFI(session.Context, op, opts, session.SSH, workspace, archive, inputs)
 	if assemblyErr == nil {
 		w.progress(op, goldengate.StepUpload, 90, "Finalizing the donor disk and EFI")
 		assemblyErr = session.Finish(ctx)
@@ -112,14 +112,15 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	if err := goldengate.ExtractEFI(ctx, archive, efi); err != nil {
 		return result, err
 	}
-	req.DiskPath, req.EFIDir, req.DonorName, req.IPSWPath = session.Disk, efi, args.DonorName, files["restore-ipsw"]
+	req.DiskPath, req.EFIDir, req.DonorName, req.IPSWPath = session.Disk, efi, args.DonorName, inputs.Files["restore-ipsw"]
 	w.progress(op, goldengate.StepUpload, 95, "Importing Golden Gate disk and OpenCore")
 	return rt.Import(ctx, req)
 }
 
 func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldengate.BuildOptions, ssh reimsenv.DonorSSH,
-	workspace, archive string, files map[string]string,
+	workspace, archive string, inputs goldengate.PreparedInputs,
 ) (err error) {
+	files := inputs.Files
 	restoreByHash := make(map[string]string)
 	for _, asset := range w.manifest.SystemAssets {
 		if asset.ID == "restore-ipsw" {
@@ -127,7 +128,8 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 		}
 	}
 	bridge, err := goldengate.StartLoopbackBridge(goldengate.BridgeOptions{
-		Files: files, FilesBySHA256: restoreByHash, EFIDestPath: archive,
+		Files: files, ReleaseRoot: inputs.ReleaseRoot, ReleaseMetadata: inputs.ReleaseMetadata,
+		FilesBySHA256: restoreByHash, EFIDestPath: archive,
 		OnProgress: func(event goldengate.ProgressEvent) {
 			percent := clampPercent(event.Percent)
 			switch event.Step {

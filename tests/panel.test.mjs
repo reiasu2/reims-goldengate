@@ -56,6 +56,7 @@ function createMockHost(handlers = {}) {
             ok: false,
             error: err && err.message ? err.message : String(err),
             errorDetail: err && err.detail ? err.detail : '',
+            code: err && typeof err.code === 'number' ? err.code : undefined,
           });
         });
     },
@@ -98,6 +99,11 @@ function sampleStatus(overrides = {}) {
     ],
     lockedVMs: [],
     activeOperation: null,
+    sourceInputsDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache\\source-inputs',
+    sourceInputsMissing: [],
+    sourceInputsError: '',
+    cachedKDKPresent: true,
+    cachedKDKPath: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache\\Kernel_Debug_Kit_26.7.3_build_25G342.dmg',
   }, overrides);
 }
 
@@ -106,9 +112,18 @@ test('static assets obey Reims-Go CSP, CSS safety, and bridgeApi 1.0.0 rules', (
   const css = fs.readFileSync(path.join(repoRoot, 'panel', 'styles.css'), 'utf8');
   const js = fs.readFileSync(path.join(repoRoot, 'panel', 'app.js'), 'utf8');
 
-  for (const [name, content] of [['index.html', html], ['styles.css', css], ['app.js', js]]) {
-    assert.equal(/https?:\/\//i.test(content), false, `${name} must not reference external http(s) URLs`);
+  assert.equal(/https?:\/\//i.test(css), false, 'styles.css must not reference external http(s) URLs');
+  assert.equal(/<a\b/i.test(html), false, 'index.html must not contain external <a> links');
+  assert.equal(/(?:href|src|action)\s*=\s*["']\s*https?:/i.test(html), false, 'index.html must not contain external http(s) resource attributes');
+  assert.equal(/url\s*\(\s*['"]?\s*https?:/i.test(html), false, 'index.html must not contain external CSS url() references');
+  const allowedPlainUrls = new Set([panel.PSP_DOWNLOAD_URL]);
+  for (const [name, content] of [['index.html', html], ['app.js', js]]) {
+    const urls = content.match(/https?:\/\/[^\s"'`<>)]+/gi) || [];
+    for (const u of urls) {
+      assert.equal(allowedPlainUrls.has(u), true, `${name} contains unexpected URL: ${u}`);
+    }
   }
+  assert.equal(/\b(?:fetch\s*\(|XMLHttpRequest\b|WebSocket\b|EventSource\b|navigator\s*\.\s*sendBeacon\s*\()/.test(js), false, 'app.js must not make network calls');
   const dynamicExecRe = new RegExp('\\b' + 'ev' + 'al\\s*\\(');
   assert.equal(dynamicExecRe.test(js), false, 'app.js must not use dynamic code execution');
   const dynamicFnRe = new RegExp('\\bnew\\s+' + 'Func' + 'tion\\b');
@@ -1831,6 +1846,423 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideSshTitle').textContent, 'How to set up donor passwordless SSH & sudo (Build mode only)');
   assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub');
   assert.ok(byKey.get('guideFootnote').textContent.includes('Experimental alpha'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('source-inputs precheck, Release Manifest bypass, Import mode bypass, KDK gate, legacy status, and bilingual notice sync', async () => {
+  const missingFour = [
+    'kernel_repair_efi.tar',
+    'kernel_repair_binding.tar',
+    'intel_commpage_abi.hpp',
+    'Universal-Binaries.dmg',
+  ];
+  let currentStatus = sampleStatus({
+    sourceInputsDir: 'D:\\Reims\\plugins\\data\\reims.goldengate\\cache\\source-inputs',
+    sourceInputsMissing: missingFour,
+    sourceInputsError: '',
+    cachedKDKPresent: false,
+    cachedKDKPath: 'D:\\Reims\\plugins\\data\\reims.goldengate\\cache\\Kernel_Debug_Kit_26.7.3_build_25G342.dmg',
+  });
+  let statusCalls = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return currentStatus;
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'source-inputs-notice',
+    'source-inputs-title',
+    'source-inputs-body',
+    'source-inputs-dir-wrap',
+    'source-inputs-dir',
+    'source-inputs-dir-missing',
+    'source-inputs-error-wrap',
+    'source-inputs-error-text',
+    'source-inputs-missing-wrap',
+    'source-inputs-missing-list',
+    'source-inputs-psp-url',
+    'btn-source-inputs-refresh',
+    'desc-kdk',
+    'kdk-cache-hint',
+    'kdk-cache-label',
+    'kdk-cache-path',
+    'err-kdk',
+    'footer-hint',
+    'btn-submit',
+  ]);
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // 1. Default Build mode with 4 missing files and no cached KDK
+  let v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, true);
+  assert.equal(v.kdkRequired, true);
+  assert.equal(v.canSubmit, false);
+  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('source-inputs-dir').textContent, currentStatus.sourceInputsDir);
+  assert.equal(doc.getElementById('source-inputs-psp-url').textContent, panel.PSP_DOWNLOAD_URL);
+  assert.equal(doc.getElementById('source-inputs-missing-list').children.length, 4);
+  assert.deepEqual(
+    doc.getElementById('source-inputs-missing-list').children.map((li) => li.children[0].textContent),
+    missingFour,
+  );
+  assert.equal(doc.getElementById('footer-hint').textContent, panel.translate('zh-CN', 'footerSourceInputsBlocked'));
+  assert.equal(doc.getElementById('btn-submit').disabled, true);
+  assert.equal(doc.getElementById('err-kdk').classList.contains('is-hidden'), false);
+
+  // 2. Pick valid Release Manifest + signature -> clears source-inputs block, KDK still required
+  ctrl.setPath('releaseManifestPath', 'D:\\Release\\manifest.json');
+  ctrl.setPath('releaseSigPath', 'D:\\Release\\manifest.json.sig');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, false);
+  assert.equal(v.kdkRequired, true);
+  assert.equal(v.canSubmit, false);
+  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), true);
+  assert.equal(
+    doc.getElementById('footer-hint').textContent,
+    panel.translate('zh-CN', 'footerKDKRequired', { donorBuild: '25G342' }),
+  );
+
+  // 3. Pick local KDK -> Build becomes submittable
+  ctrl.setPath('kdkPath', 'D:\\KDK\\Kernel_Debug_Kit_26.7.3_build_25G342.dmg');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.kdkRequired, false);
+  assert.equal(v.canSubmit, true);
+  assert.equal(doc.getElementById('err-kdk').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('btn-submit').disabled, false);
+  assert.equal(doc.getElementById('footer-hint').textContent, panel.translate('zh-CN', 'footerReadyBuild'));
+
+  // 4. Clear Release Manifest -> returns to default Build mode and blocks on source-inputs again
+  ctrl.setPath('releaseManifestPath', '');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, true);
+  assert.equal(v.kdkRequired, false);
+  assert.equal(v.canSubmit, false);
+  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), false);
+
+  // 5. Switch to Import mode -> skips both source-inputs and KDK gates completely
+  ctrl.setPath('kdkPath', '');
+  ctrl.setMode('import');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, false);
+  assert.equal(v.kdkRequired, false);
+  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), true);
+
+  // 6. Switch back to Build mode -> source-inputs notice returns
+  ctrl.setMode('build');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, true);
+  assert.equal(v.kdkRequired, true);
+  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), false);
+
+  // 7. sourceInputsError with empty sourceInputsDir shows missing-dataDir guidance and exact error
+  currentStatus = sampleStatus({
+    sourceInputsDir: '',
+    sourceInputsMissing: [],
+    sourceInputsError: 'plugin data directory is not configured',
+    cachedKDKPresent: false,
+    cachedKDKPath: '',
+  });
+  await ctrl.refreshStatus();
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, true);
+  assert.equal(doc.getElementById('source-inputs-dir-wrap').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('source-inputs-dir-missing').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('source-inputs-error-wrap').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('source-inputs-error-text').textContent, 'plugin data directory is not configured');
+
+  // 8. Refresh after files + cached KDK are placed -> unblocks cleanly
+  currentStatus = sampleStatus({
+    sourceInputsMissing: [],
+    sourceInputsError: '',
+    cachedKDKPresent: true,
+  });
+  await ctrl.refreshStatus();
+  assert.equal(statusCalls, 3);
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, false);
+  assert.equal(v.kdkRequired, false);
+  assert.equal(v.canSubmit, true);
+  assert.equal(doc.getElementById('source-inputs-notice').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('kdk-cache-hint').classList.contains('is-cached'), true);
+
+  // 9. Legacy status payload omitting new fields: skips sourceInputsBlocked, still prompts KDK when kdkPath empty
+  const legacyStatus = sampleStatus();
+  delete legacyStatus.sourceInputsDir;
+  delete legacyStatus.sourceInputsMissing;
+  delete legacyStatus.sourceInputsError;
+  delete legacyStatus.cachedKDKPresent;
+  delete legacyStatus.cachedKDKPath;
+  currentStatus = legacyStatus;
+  await ctrl.refreshStatus();
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.sourceInputsBlocked, false);
+  assert.equal(v.kdkRequired, true);
+  assert.equal(v.canSubmit, false);
+  ctrl.setPath('kdkPath', 'D:\\KDK\\local.dmg');
+  v = panel.validateForm(ctrl.getState());
+  assert.equal(v.kdkRequired, false);
+  assert.equal(v.canSubmit, true);
+
+  // 10. Bilingual en-US notice & Quick Start copy verification
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  assert.ok(panel.translate('en-US', 'sourceInputsBody').includes('lythka/hao-assets'));
+  assert.ok(panel.translate('zh-CN', 'sourceInputsBody').includes('lythka/hao-assets'));
+  assert.ok(panel.translate('en-US', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
+  assert.ok(panel.translate('zh-CN', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('polling handles GG_OPERATION_NOT_FOUND and -32004 with exact ID guard, while retrying transient errors and null', async () => {
+  let pollMode = 'transient';
+  let opSeq = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'build') {
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'assemble',
+            progress: 42,
+            message: 'Assembling',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        if (pollMode === 'transient') {
+          throw new Error('RPC timeout: host did not respond');
+        }
+        if (pollMode === 'generic-not-found') {
+          throw new Error('file not found');
+        }
+        if (pollMode === 'wrong-id') {
+          throw new Error('GG_OPERATION_NOT_FOUND: operation "op-other" not found');
+        }
+        if (pollMode === 'legacy-null') {
+          return { operation: null };
+        }
+        if (pollMode === 'exact-marker') {
+          throw new Error(`plugin command failed: GG_OPERATION_NOT_FOUND: operation "${args.operationId}" not found`);
+        }
+        if (pollMode === 'structured-code') {
+          const err = new Error('operation missing');
+          err.code = -32004;
+          throw err;
+        }
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'panel-progress',
+    'panel-interrupted',
+    'interrupted-title',
+    'interrupted-message',
+    'interrupted-meta',
+    'interrupted-detail-wrap',
+    'interrupted-detail',
+    'btn-cancel-op',
+    'btn-submit',
+  ]);
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    pollIntervalMs: 0,
+    generateOperationId: () => `op-nf-${++opSeq}`,
+  });
+  await ctrl.init();
+  await ctrl.submit();
+  assert.equal(ctrl.getState().operation.operationId, 'op-nf-1');
+
+  // Transient, generic not-found, wrong-id, and legacy null all keep operation running
+  for (const mode of ['transient', 'generic-not-found', 'wrong-id', 'legacy-null']) {
+    pollMode = mode;
+    await ctrl.pollOperationStatus();
+    assert.equal(ctrl.getState().operation.status, 'running', `pollMode=${mode} must keep running`);
+    assert.equal(panel.validateForm(ctrl.getState()).isRunning, true);
+  }
+
+  // Exact marker + matching operationId transitions to interrupted and unlocks form
+  pollMode = 'exact-marker';
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.status, 'interrupted');
+  assert.equal(ctrl.getState().operation.operationId, 'op-nf-1');
+  assert.equal(ctrl.getState().operation.step, 'assemble');
+  assert.equal(ctrl.getState().operation.progress, 42);
+  assert.equal(ctrl.getState().canceling, false);
+  assert.equal(panel.validateForm(ctrl.getState()).isRunning, false);
+  assert.equal(doc.getElementById('panel-interrupted').classList.contains('is-hidden'), false);
+  assert.ok(doc.getElementById('interrupted-message').textContent.includes('op-nf-1'));
+  assert.ok(doc.getElementById('interrupted-message').textContent.includes('reims-goldengate.exe'));
+  assert.ok(doc.getElementById('interrupted-meta').textContent.includes('op-nf-1'));
+
+  // Structured -32004 error also transitions to interrupted
+  ctrl.clearOperation();
+  await ctrl.submit();
+  assert.equal(ctrl.getState().operation.operationId, 'op-nf-2');
+  pollMode = 'structured-code';
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.status, 'interrupted');
+  assert.equal(ctrl.getState().operation.operationId, 'op-nf-2');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('unaccepted optimistic op skips visibility polling, canceling locks & disables cancel, and stale catch/running cannot overwrite terminal', async () => {
+  let resolveBuild = null;
+  const pollDeferred = [];
+  let opSeq = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'build') {
+        if (opSeq === 1) {
+          return new Promise((resolve) => {
+            resolveBuild = () => resolve({
+              operationId: args.operationId,
+              status: 'running',
+              operation: {
+                operationId: args.operationId,
+                mode: 'build',
+                vmName: args.name,
+                status: 'running',
+                step: 'prepare',
+                progress: 15,
+                message: 'Preparing',
+                cancelable: true,
+              },
+            });
+          });
+        }
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'download',
+            progress: 5,
+            message: 'Started',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'cancel') {
+        return { ok: true, operationId: args.operationId, status: 'canceling' };
+      }
+      if (command === 'operation-status') {
+        return new Promise((resolve, reject) => {
+          pollDeferred.push({ operationId: args.operationId, resolve, reject });
+        });
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['panel-progress', 'panel-interrupted', 'btn-cancel-op', 'footer-hint']);
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    pollIntervalMs: 0,
+    generateOperationId: () => `op-guard-${++opSeq}`,
+  });
+  await ctrl.init();
+
+  // 1. Start build (unaccepted yet) and emit view.visibilityChanged -> must NOT poll
+  const submitPromise = ctrl.submit();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(ctrl.getState().operation.accepted, false);
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'view.visibilityChanged',
+    data: { visible: true },
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pollDeferred.length, 0, 'unaccepted optimistic operation must not trigger explicit-ID poll on visibility');
+
+  // Resolve build -> now accepted, visibility event triggers poll
+  resolveBuild();
+  await submitPromise;
+  assert.equal(ctrl.getState().operation.accepted, true);
+
+  // 2. Canceling status keeps polling & form locked, and disables Cancel button
+  await ctrl.cancel();
+  assert.equal(ctrl.getState().operation.status, 'canceling');
+  assert.equal(panel.validateForm(ctrl.getState()).isRunning, true);
+  assert.equal(doc.getElementById('btn-cancel-op').disabled, true);
+  assert.equal(doc.getElementById('footer-hint').textContent, panel.translate('zh-CN', 'footerCanceling'));
+
+  // Poll while canceling is still allowed
+  const stalePoll = ctrl.pollOperationStatus();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pollDeferred.length, 1);
+
+  // Transition op-guard-1 to interrupted; delayed running snapshot must NOT overwrite interrupted
+  ctrl.applyActiveOperation({
+    operationId: 'op-guard-1',
+    mode: 'build',
+    vmName: 'macos-goldengate',
+    status: 'interrupted',
+    step: 'prepare',
+    progress: 15,
+    message: 'Host closed sidecar',
+    cancelable: false,
+  });
+  assert.equal(ctrl.getState().operation.status, 'interrupted');
+  ctrl.applyActiveOperation({
+    operationId: 'op-guard-1',
+    mode: 'build',
+    vmName: 'macos-goldengate',
+    status: 'running',
+    step: 'assemble',
+    progress: 50,
+    message: 'Late running snapshot',
+    cancelable: true,
+  });
+  assert.equal(ctrl.getState().operation.status, 'interrupted');
+
+  // Start op-guard-2; delayed GG_OPERATION_NOT_FOUND catch from op-guard-1 must be ignored
+  ctrl.clearOperation();
+  await ctrl.submit();
+  assert.equal(ctrl.getState().operation.operationId, 'op-guard-2');
+  pollDeferred[0].reject(new Error('GG_OPERATION_NOT_FOUND: operation "op-guard-1" not found'));
+  await stalePoll;
+  assert.equal(ctrl.getState().operation.operationId, 'op-guard-2');
+  assert.equal(ctrl.getState().operation.status, 'running');
 
   ctrl.destroy();
   host.bridge.destroy();

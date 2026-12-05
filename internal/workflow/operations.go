@@ -4,10 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"log"
+	"os"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
 	"github.com/reims-go/reims-goldengate/internal/reimsenv"
+	"github.com/reims-go/reims-goldengate/internal/sidecar"
 )
 
 type Workflow struct {
@@ -17,9 +23,12 @@ type Workflow struct {
 	assemble      func(context.Context, reimsenv.DonorSSH, string, string) error
 	pick          func(context.Context, reimsenv.PickRequest) (reimsenv.PickResult, error)
 
-	mu     sync.Mutex
-	active *operation
-	closed bool
+	mu            sync.Mutex
+	starting      chan struct{}
+	active        *operation
+	recent        *operation
+	storageFailed map[string]*operation
+	closed        bool
 }
 
 func New(dataDir func() string) *Workflow {
@@ -41,18 +50,59 @@ type operationState struct {
 	Error       string                  `json:"error"`
 	ErrorDetail string                  `json:"errorDetail"`
 	Result      *goldengate.BuildResult `json:"result"`
+	PID         int                     `json:"pid"`
+	StartedAt   time.Time               `json:"startedAt"`
+	UpdatedAt   time.Time               `json:"updatedAt"`
+}
+
+func (state operationState) inProgress() bool {
+	return state.Status == "running" || state.Status == "canceling"
 }
 
 type operation struct {
-	state  operationState
-	cancel context.CancelFunc
-	done   chan struct{}
+	id           string
+	store        operationStore
+	ctx          context.Context
+	cancel       context.CancelCauseFunc
+	stopWatching func() bool
+	done         chan struct{}
+
+	mu         sync.Mutex
+	record     operationRecord
+	storageErr error
+	dirty      bool
 }
 
-type startResult struct {
+type OperationResult struct {
 	OperationID string         `json:"operationId"`
 	Status      string         `json:"status"`
 	Operation   operationState `json:"operation"`
+	op          *operation
+}
+
+func operationEnvelope(state operationState) OperationResult {
+	return OperationResult{OperationID: state.OperationID, Status: state.Status, Operation: state}
+}
+
+// Wait completes a start receipt in the calling process.
+func (result OperationResult) Wait() (OperationResult, error) {
+	if result.op == nil {
+		return result, nil
+	}
+	<-result.op.done
+	state, storageErr := result.op.snapshot()
+	final := operationEnvelope(state)
+	if storageErr != nil {
+		return final, storageErr
+	}
+	if state.Status != "done" {
+		message := fmt.Sprintf("Golden Gate operation %q %s: %s", state.OperationID, state.Status, state.Message)
+		if state.ErrorDetail != "" {
+			message += " (" + state.ErrorDetail + ")"
+		}
+		return final, &sidecar.RPCError{Code: -32000, Message: message}
+	}
+	return final, nil
 }
 
 type cancelResult struct {
@@ -61,31 +111,91 @@ type cancelResult struct {
 	Status      string `json:"status"`
 }
 
-func (w *Workflow) snapshot(id string) *operationState {
+func (w *Workflow) localOperation(id string) *operation {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.active == nil || id != "" && id != w.active.state.OperationID {
-		return nil
+	if id == "" {
+		return w.active
 	}
-	state := w.active.state
-	return &state
+	if w.active != nil && strings.EqualFold(w.active.id, id) {
+		return w.active
+	}
+	if w.recent != nil && strings.EqualFold(w.recent.id, id) {
+		return w.recent
+	}
+	return w.storageFailed[strings.ToLower(id)]
+}
+
+func (op *operation) snapshot() (operationState, error) {
+	op.mu.Lock()
+	defer op.mu.Unlock()
+	return op.record.operationState, op.storageErr
+}
+
+// LocalOperation reports a snapshot owned by this Workflow without reading the operation store.
+func (w *Workflow) LocalOperation(id string) *operationState {
+	if op := w.localOperation(id); op != nil {
+		state, _ := op.snapshot()
+		if id != "" || state.inProgress() {
+			return &state
+		}
+	}
+	return nil
+}
+
+func (w *Workflow) operationStatus(id string) (*operationState, error) {
+	if id == "" {
+		return w.LocalOperation(""), nil
+	}
+	if err := validateOperationID(id); err != nil {
+		return nil, err
+	}
+	if op := w.localOperation(id); op != nil {
+		state, err := op.snapshot()
+		return &state, err
+	}
+	store, err := newOperationStore(w.dataDir())
+	if err != nil {
+		return nil, err
+	}
+	state, err := store.externalOperation(id)
+	return &state, err
 }
 
 func (w *Workflow) cancel(id string) (cancelResult, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if id == "" || w.active == nil || w.active.state.OperationID != id {
-		return cancelResult{}, errors.New("operation is not available")
+	if err := validateOperationID(id); err != nil {
+		return cancelResult{}, err
 	}
-	switch w.active.state.Status {
-	case "canceled":
-		return cancelResult{OK: true, OperationID: id, Status: "canceled"}, nil
-	case "canceling":
-		return cancelResult{OK: true, OperationID: id, Status: "canceling"}, nil
+	if op := w.localOperation(id); op != nil {
+		return op.requestStop(context.Canceled)
+	}
+	state, err := w.operationStatus(id)
+	if err != nil {
+		return cancelResult{}, err
+	}
+	if state.inProgress() {
+		return cancelResult{}, errors.New("cancel from the Golden Gate panel that started the operation, or press Ctrl+C in the original terminal")
+	}
+	return cancelResult{}, errors.New("operation has already finished")
+}
+
+func (op *operation) requestStop(cause error) (cancelResult, error) {
+	op.mu.Lock()
+	defer op.mu.Unlock()
+	switch op.record.Status {
 	case "running":
-		w.active.state.Status, w.active.state.Cancelable = "canceling", false
-		w.active.cancel()
-		return cancelResult{OK: true, OperationID: id, Status: "canceling"}, nil
+		op.record.Status, op.record.Cancelable = "canceling", false
+		if errors.Is(cause, sidecar.ErrShutdown) {
+			op.record.Message = "The host is closing the sidecar. Cleaning up the Golden Gate operation"
+			op.record.Error = sidecar.ErrShutdown.Error()
+		} else {
+			op.record.Message = "Canceling the Golden Gate operation"
+		}
+		err := op.publish()
+		op.cancel(cause)
+		return cancelResult{OK: true, OperationID: op.id, Status: "canceling"}, err
+	case "canceled", "canceling":
+		return cancelResult{OK: true, OperationID: op.id, Status: op.record.Status}, op.storageErr
 	default:
 		return cancelResult{}, errors.New("operation has already finished")
 	}
@@ -93,61 +203,206 @@ func (w *Workflow) cancel(id string) (cancelResult, error) {
 
 func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 	run func(context.Context, *operation) (goldengate.BuildResult, error),
-) (startResult, error) {
+) (OperationResult, error) {
 	id := args.OperationID
 	if id == "" {
 		id = "op-" + rand.Text()
+	} else if err := validateOperationID(id); err != nil {
+		return OperationResult{}, err
+	}
+	w.mu.Lock()
+	if w.closed || parent.Err() != nil {
+		w.mu.Unlock()
+		if cause := context.Cause(parent); cause != nil {
+			return OperationResult{}, cause
+		}
+		return OperationResult{}, sidecar.ErrShutdown
+	}
+	if w.active != nil || w.starting != nil {
+		w.mu.Unlock()
+		return OperationResult{}, errWriterBusy
+	}
+	starting := make(chan struct{})
+	w.starting = starting
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		if w.starting == starting {
+			w.starting = nil
+			close(starting)
+		}
+		w.mu.Unlock()
+	}()
+
+	store, err := newOperationStore(w.dataDir())
+	if err != nil {
+		return OperationResult{}, err
+	}
+	if err := os.MkdirAll(store.dir, 0o755); err != nil {
+		return OperationResult{}, err
+	}
+	writer, err := store.lock()
+	if err != nil {
+		return OperationResult{}, err
+	}
+	op, initial, err := beginOperation(parent, store, id, mode, args.Name)
+	if err != nil {
+		writer.Close()
+		return OperationResult{}, err
+	}
+
+	w.mu.Lock()
+	w.active = op
+	delete(w.storageFailed, strings.ToLower(id))
+	closed := w.closed
+	w.starting = nil
+	close(starting)
+	w.mu.Unlock()
+	if closed {
+		_, _ = op.requestStop(sidecar.ErrShutdown)
+	}
+	go func() {
+		defer op.stopWatching()
+		var result goldengate.BuildResult
+		runErr := op.ctx.Err()
+		if runErr == nil {
+			result, runErr = run(op.ctx, op)
+		}
+		// Local callers can start again as soon as they observe the terminal snapshot.
+		op.mu.Lock()
+		defer op.mu.Unlock()
+		if op.finishLocked(result, runErr) == nil {
+			if err := store.prune(id); err != nil {
+				log.Printf("prune Golden Gate operation history: %v", err)
+			}
+		}
+		writer.Close()
+		w.mu.Lock()
+		w.active, w.recent = nil, op
+		if op.storageErr != nil {
+			if w.storageFailed == nil {
+				w.storageFailed = make(map[string]*operation)
+			}
+			w.storageFailed[strings.ToLower(id)] = op
+		}
+		close(op.done)
+		w.mu.Unlock()
+	}()
+
+	receipt := operationEnvelope(initial)
+	receipt.op = op
+	if args.Wait {
+		return receipt.Wait()
+	}
+	return receipt, nil
+}
+
+func beginOperation(parent context.Context, store operationStore, id, mode, name string) (*operation, operationState, error) {
+	if err := store.recoverOrphans(); err != nil {
+		return nil, operationState{}, fmt.Errorf("recover Golden Gate operations: %w", err)
+	}
+	if path, err := store.find(id); err != nil {
+		return nil, operationState{}, err
+	} else if path != "" {
+		return nil, operationState{}, fmt.Errorf("operation ID %q already exists. Use operation-status operationId=%s to query it", id, id)
+	}
+	if cause := context.Cause(parent); cause != nil {
+		return nil, operationState{}, cause
 	}
 	step := goldengate.StepPrepare
 	if mode == "build" {
 		step = goldengate.StepDownload
 	}
-	initial := operationState{
-		OperationID: id, Mode: mode, VMName: args.Name, Status: "running", Step: step,
+	now := time.Now().UTC()
+	state := operationState{
+		OperationID: id, Mode: mode, VMName: name, Status: "running", Step: step,
 		Message: "Preparing Golden Gate " + mode, Cancelable: true,
+		PID: os.Getpid(), StartedAt: now, UpdatedAt: now,
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed || parent.Err() != nil {
-		return startResult{}, errors.New("the sidecar is shutting down")
+	record := operationRecord{operationState: state, SchemaVersion: operationSchemaVersion}
+	if err := store.publish(record); err != nil {
+		return nil, operationState{}, err
 	}
-	if w.active != nil && (w.active.state.Status == "running" || w.active.state.Status == "canceling") {
-		return startResult{}, errors.New("a Golden Gate operation is already running")
+	// The worker must see cancellation only after its cause and canceling snapshot are set.
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(parent))
+	op := &operation{id: id, store: store, ctx: ctx, cancel: cancel, done: make(chan struct{}), record: record}
+	op.stopWatching = context.AfterFunc(parent, func() { _, _ = op.requestStop(context.Cause(parent)) })
+	if cause := context.Cause(parent); cause != nil {
+		_, _ = op.requestStop(cause)
 	}
-	ctx, cancel := context.WithCancel(parent)
-	op := &operation{state: initial, cancel: cancel, done: make(chan struct{})}
-	w.active = op
-	go func() {
-		defer cancel()
-		result, err := run(ctx, op)
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		op.state.Cancelable = false
-		switch {
-		case result.Name != "":
-			op.state.Status, op.state.Step, op.state.Progress = "done", goldengate.StepComplete, 100
-			op.state.Message, op.state.Result = "Golden Gate VM registered", &result
-		case ctx.Err() != nil:
-			op.state.Status, op.state.Message = "canceled", "Golden Gate operation canceled"
-			if err != nil {
-				op.state.ErrorDetail = err.Error()
-			}
-		default:
-			op.state.Status, op.state.Message = "error", "Golden Gate operation failed"
-			op.state.Error, op.state.ErrorDetail = err.Error(), err.Error()
+	return op, state, nil
+}
+
+func (op *operation) finishLocked(result goldengate.BuildResult, err error) error {
+	state := &op.record.operationState
+	state.Cancelable = false
+	switch {
+	case result.Name != "":
+		state.Status, state.Step, state.Progress = "done", goldengate.StepComplete, 100
+		state.Message, state.Result = "Golden Gate VM registered", &result
+		if result.StartError != "" {
+			state.Message = "Golden Gate VM registered, but failed to start"
 		}
-		close(op.done)
-	}()
-	return startResult{OperationID: id, Status: initial.Status, Operation: initial}, nil
+		state.Error, state.ErrorDetail = "", ""
+	case op.storageErr != nil && !errors.Is(context.Cause(op.ctx), sidecar.ErrShutdown) && !errors.Is(context.Cause(op.ctx), context.Canceled):
+		state.Status, state.Message = "error", "Golden Gate operation stopped because a snapshot could not be saved"
+		state.Error = op.storageErr.Error()
+	case errors.Is(context.Cause(op.ctx), sidecar.ErrShutdown):
+		state.Status, state.Error = "interrupted", sidecar.ErrShutdown.Error()
+		state.Message = "The host closed the sidecar. Check the VM list, then retry from the Golden Gate panel or run reims-goldengate.exe " + state.Mode + " in a terminal."
+	case op.ctx.Err() != nil:
+		state.Status, state.Message = "canceled", "Golden Gate operation canceled"
+	default:
+		state.Status, state.Message = "error", "Golden Gate operation failed"
+		if err != nil {
+			state.Error = err.Error()
+		}
+	}
+	if err != nil && state.Status != "done" {
+		state.ErrorDetail = err.Error()
+	}
+	publishErr := op.publish()
+	op.cancel(context.Canceled)
+	return publishErr
+}
+
+func (op *operation) publish() error {
+	op.record.UpdatedAt = time.Now().UTC()
+	if err := op.store.publish(op.record); err != nil {
+		message := fmt.Errorf("operation %q could not save status %s: %w", op.id, op.record.Status, err)
+		if result := op.record.Result; result != nil {
+			message = fmt.Errorf("%w. VM %q was registered in %s", message, result.Name, result.Dir)
+			if result.StartError != "" {
+				message = fmt.Errorf("%w. Start failed: %s", message, result.StartError)
+			}
+		}
+		op.storageErr = errors.Join(op.storageErr, message)
+		log.Print(message)
+		return op.storageErr
+	}
+	op.dirty = false
+	return nil
 }
 
 func (w *Workflow) progress(op *operation, step goldengate.BuildStep, percent int, message string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if op.state.Status == "running" {
-		op.state.Step, op.state.Progress = step, max(op.state.Progress, clampPercent(percent))
-		if message != "" {
-			op.state.Message = message
+	op.mu.Lock()
+	defer op.mu.Unlock()
+	state := &op.record.operationState
+	if state.Status != "running" || op.storageErr != nil {
+		return
+	}
+	stepChanged := step != state.Step
+	percent = max(state.Progress, clampPercent(percent))
+	changed := stepChanged || percent != state.Progress || message != "" && message != state.Message
+	state.Step, state.Progress = step, percent
+	if message != "" {
+		state.Message = message
+	}
+	op.dirty = op.dirty || changed
+	if stepChanged || op.dirty && time.Since(state.UpdatedAt) >= time.Second {
+		if err := op.publish(); err != nil {
+			state.Status, state.Cancelable = "canceling", false
+			op.cancel(err)
 		}
 	}
 }
@@ -155,10 +410,13 @@ func (w *Workflow) progress(op *operation, step goldengate.BuildStep, percent in
 func (w *Workflow) Close() {
 	w.mu.Lock()
 	w.closed = true
-	op := w.active
+	starting := w.starting
 	w.mu.Unlock()
-	if op != nil {
-		op.cancel()
+	if starting != nil {
+		<-starting
+	}
+	if op := w.localOperation(""); op != nil {
+		_, _ = op.requestStop(sidecar.ErrShutdown)
 		<-op.done
 	}
 }

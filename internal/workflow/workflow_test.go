@@ -208,10 +208,10 @@ func invoke(t *testing.T, w *Workflow, cmd string, args map[string]interface{}) 
 	return result
 }
 
-func startOperation(t *testing.T, w *Workflow, cmd string, args map[string]interface{}) startResult {
+func startOperation(t *testing.T, w *Workflow, cmd string, args map[string]interface{}) OperationResult {
 	t.Helper()
 	started := time.Now()
-	result := invoke(t, w, cmd, args).(startResult)
+	result := invoke(t, w, cmd, args).(OperationResult)
 	if elapsed := time.Since(started); elapsed >= 100*time.Millisecond || result.OperationID == "" ||
 		result.Status != "running" || result.Operation.OperationID != result.OperationID || !result.Operation.Cancelable {
 		t.Fatalf("%s returned %+v after %s", cmd, result, elapsed)
@@ -235,7 +235,7 @@ func waitOperation(t *testing.T, w *Workflow, id, status string) *operationState
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("operation %s did not reach %s: %+v", id, status, w.snapshot(id))
+	t.Fatalf("operation %s did not reach %s: %+v", id, status, w.LocalOperation(id))
 	return nil
 }
 
@@ -274,7 +274,7 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("did not reach staging create: %+v", w.snapshot(canceling.OperationID))
+			t.Fatalf("did not reach staging create: %+v", w.LocalOperation(canceling.OperationID))
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -673,13 +673,13 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			}
 			op := startOperation(t, w, "build", map[string]interface{}{
 				"name": "golden", "donorName": "tahoe", "downloadIPSW": true, "kdkPath": kdk,
-				"releaseManifestPath": release, "allowUnsignedRelease": true, "wait": true,
+				"releaseManifestPath": release, "allowUnsignedRelease": true,
 			})
 			var port int
 			select {
 			case port = <-assembled:
 			case <-time.After(90 * time.Second):
-				t.Fatalf("did not reach donor SSH: %+v", w.snapshot(op.OperationID))
+				t.Fatalf("did not reach donor SSH: %+v", w.LocalOperation(op.OperationID))
 			}
 			want := "done"
 			switch scenario {
@@ -691,7 +691,7 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 				want = "canceled"
 			case "shutdown":
 				w.Close()
-				want = "canceled"
+				want = "interrupted"
 			case "ssh-error":
 				want = "error"
 			}
@@ -890,7 +890,9 @@ func fakeControl(args []string) error {
 			}
 		}
 		if ms := os.Getenv("GOLDENGATE_FAKE_SLOW_CREATE"); ms != "" {
-			if ms == "block" {
+			if duration, err := time.ParseDuration(ms); err == nil {
+				time.Sleep(duration)
+			} else if ms == "block" {
 				time.Sleep(15 * time.Second)
 			} else {
 				time.Sleep(300 * time.Millisecond)

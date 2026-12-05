@@ -16,6 +16,8 @@ const PluginAPI = "1.2.0"
 const MethodNotFound = -32601
 const maxFrameBytes = 8 << 20
 
+var ErrShutdown = errors.New("sidecar shutdown")
+
 type RPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
@@ -53,10 +55,10 @@ func (s *Server) DataDir() string {
 }
 
 func (s *Server) Serve(handle CommandHandler, closeWorkflow func()) error {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	var invoked sync.WaitGroup
 	shutdown := sync.OnceFunc(func() {
-		cancel()
+		cancel(ErrShutdown)
 		closeWorkflow()
 		invoked.Wait()
 	})

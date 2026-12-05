@@ -1814,6 +1814,118 @@ button {
   font-size: 11.5px;
 }
 
+/* ── Source Inputs Precheck Notice, KDK Cache Hint & Interrupted Meta ── */
+.gg-source-notice {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.gg-source-notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gg-source-notice-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.gg-source-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  user-select: text;
+}
+
+.gg-source-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gg-source-label {
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+}
+
+.gg-source-code {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-code);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.gg-source-code-block {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-code);
+  user-select: text;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.gg-source-code-error {
+  border-color: var(--err-border);
+  background: var(--err-soft);
+  color: var(--err-text);
+}
+
+.gg-source-error-note {
+  color: var(--err-text);
+}
+
+.gg-source-missing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.gg-kdk-hint {
+  margin-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  min-width: 0;
+}
+
+.gg-kdk-hint.is-cached .gg-kdk-hint-label {
+  color: var(--ok-text);
+  font-weight: var(--fw-medium);
+}
+
+.gg-interrupted-meta {
+  margin-top: 4px;
+  color: var(--text-3);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
 /* ── Main Form & Sticky Bottom Action Footer ── */
 .gg-form {
   flex: 1;

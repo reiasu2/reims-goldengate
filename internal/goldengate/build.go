@@ -324,7 +324,7 @@ progress() {
         curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"
 }
 fetch() {
-    curl --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"
+    curl --globoff --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"
 }
 fetch_checked() {
     fetch "$1" "$2"
@@ -393,6 +393,10 @@ fi
 	} else {
 		for _, id := range []string{"opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "tahoe-installer"} {
 			fmt.Fprintf(&script, "fetch_checked %s \"$cache/sha256/%s\" %s\n", id, digests[id], digests[id])
+		}
+		for _, input := range sourceInputs {
+			fmt.Fprintf(&script, "fetch %s \"$work/%s\" || die %s\n", input.Key, input.Filename,
+				quote("provide "+input.Filename+" in the host Golden Gate cache (source-inputs/)"))
 		}
 		script.WriteString(guestSourceInputs)
 	}
@@ -466,12 +470,6 @@ const ReleaseAssetKeyPrefix = "release-asset-"
 const PatcherSupportPkgFilename = "Universal-Binaries.dmg"
 
 const guestSourceInputs = `
-for input in kernel_repair_efi.tar kernel_repair_binding.tar intel_commpage_abi.hpp; do
-    fetch "$input" "$work/$input" ||
-        die "the pinned kernel repair input $input is missing from the host Golden Gate cache (source-inputs/)"
-done
-fetch psp_2.0.5 "$work/` + PatcherSupportPkgFilename + `" ||
-    die "provide a local PatcherSupportPkg 2.0.5 ` + PatcherSupportPkgFilename + ` in the host Golden Gate cache (source-inputs/)"
 fetch_checked restore-ipsw "$restore" "$restore_hash"
 "$python" -I -B - "$work" "$cache" "$release" <<'PY'
 import json

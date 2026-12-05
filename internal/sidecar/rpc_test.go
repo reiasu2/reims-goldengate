@@ -2,10 +2,12 @@ package sidecar
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -29,7 +31,7 @@ func TestServerInterleavesCommandsAndWaitsForShutdown(t *testing.T) {
 			case "build":
 				close(entered)
 				<-ctx.Done()
-				return "canceled", nil
+				return context.Cause(ctx).Error(), nil
 			case "status":
 				return srv.DataDir(), nil
 			default:
@@ -75,7 +77,7 @@ func TestServerInterleavesCommandsAndWaitsForShutdown(t *testing.T) {
 		t.Fatalf("unknown method: %+v", reply)
 	}
 	send(`{"jsonrpc":"2.0","id":104,"method":"plugin/shutdown"}`)
-	if reply := receive(); string(reply.ID) != "101" || string(reply.Result) != `"canceled"` {
+	if reply := receive(); string(reply.ID) != "101" || string(reply.Result) != `"sidecar shutdown"` {
 		t.Fatalf("build: %+v", reply)
 	}
 	if reply := receive(); string(reply.ID) != "104" || string(reply.Result) != "null" {
@@ -84,6 +86,58 @@ func TestServerInterleavesCommandsAndWaitsForShutdown(t *testing.T) {
 	<-closed
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestServerEOFAndFramingFailurePropagateShutdownCause(t *testing.T) {
+	for _, trailing := range []string{"", "partial header"} {
+		t.Run(trailing, func(t *testing.T) {
+			reader, writer := io.Pipe()
+			defer reader.Close()
+			defer writer.Close()
+			var output bytes.Buffer
+			rpc := New(reader, &output)
+			entered := make(chan context.Context, 1)
+			closed := make(chan struct{})
+			done := make(chan error, 1)
+			go func() {
+				done <- rpc.Serve(func(ctx context.Context, _ string, _ json.RawMessage) (interface{}, error) {
+					entered <- ctx
+					<-ctx.Done()
+					return nil, &RPCError{Code: -32004, Message: `GG_OPERATION_NOT_FOUND: operation "id" not found`}
+				}, func() { close(closed) })
+			}()
+			body := `{"jsonrpc":"2.0","id":1,"method":"command/invoke","params":{"command":"operation-status"}}`
+			if _, err := fmt.Fprintf(writer, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
+				t.Fatal(err)
+			}
+			ctx := <-entered
+			if _, err := fmt.Fprint(writer, trailing); err != nil {
+				t.Fatal(err)
+			}
+			writer.Close()
+			select {
+			case err := <-done:
+				if trailing == "" && err != nil || trailing != "" && !errors.Is(err, io.ErrUnexpectedEOF) {
+					t.Fatalf("unexpected Serve error: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Serve hung on shutdown")
+			}
+			<-closed
+			if !errors.Is(context.Cause(ctx), ErrShutdown) {
+				t.Fatalf("invocation context lost shutdown cause: %v", context.Cause(ctx))
+			}
+			response, err := readFrame(bufio.NewReader(&output))
+			var reply message
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(response, &reply); err != nil || reply.Error == nil ||
+				reply.Error.Code != -32004 || reply.Error.Message != `GG_OPERATION_NOT_FOUND: operation "id" not found` {
+				t.Fatalf("unexpected error response: %s", response)
+			}
+		})
 	}
 }
 

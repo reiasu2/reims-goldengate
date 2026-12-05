@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const pluginID = "reims.goldengate"
+const PluginID = "reims.goldengate"
 const macOSDriver = "builtin.driver.reims-macos"
 
 type Settings struct {
@@ -56,7 +56,7 @@ func Locate(dataDir, explicit string) (string, Settings, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", settings, err
 		}
-		settings = state.Plugins[pluginID]
+		settings = state.Plugins[PluginID]
 	}
 	root := explicit
 	if root == "" {
@@ -71,8 +71,12 @@ func Locate(dataDir, explicit string) (string, Settings, error) {
 	if root == "" {
 		return "", settings, errors.New("Reims-Go data root is unavailable")
 	}
-	root, err := filepath.Abs(expandHome(root))
+	root, err := AbsolutePath(root)
 	return root, settings, err
+}
+
+func AbsolutePath(path string) (string, error) {
+	return filepath.Abs(expandHome(path))
 }
 
 type Runtime struct {
