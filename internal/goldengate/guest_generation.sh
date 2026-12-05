@@ -267,14 +267,14 @@ test_firmlink() {
     "$tool" || rc=$?
     [[ $rc == 2 ]] || die "GG_FIRMLINK_TOOL rc=$rc: fl cannot run on this Tahoe donor"
     gg_stage='GG_FIRMLINK_TOOL: APFS System/Data smoke test'
-    hdiutil create -size 1024m -fs APFS -volname GGFirmlink -type SPARSE "$work/fl-root"
-    local anchor="$work/fl-anchor" system="$work/fl-system" data="$work/fl-data" info="$work/fl-anchor.plist"
-    attach_private "$anchor" "$work/fl-root.sparseimage"
-    diskutil info -plist "$anchor" > "$info"
+    hdiutil create -size 2048m -fs APFS -volname GGFirmlinkData -type SPARSE "$work/fl-root"
+    local system="$work/fl-system" data="$work/fl-data" info="$work/fl-data.plist"
+    attach_private "$data" "$work/fl-root.sparseimage"
+    diskutil info -plist "$data" > "$info"
+    data_volume=$(plutil -extract DeviceIdentifier raw -o - "$info")
     container=$(plutil -extract APFSContainerReference raw -o - "$info")
-    mkdir "$data" "$system"
-    sudo -n diskutil apfs addVolume "$container" APFS GGFirmlinkData -role D -mountpoint "$data" >/dev/null
-    data_volume=$(diskutil info -plist "$data" | plutil -extract DeviceIdentifier raw -o - -)
+    mkdir "$system"
+    sudo -n diskutil apfs changeVolumeRole "$data_volume" D >/dev/null
     sudo -n diskutil apfs addVolume "$container" APFS GGFirmlinkSystem -role S -groupWith "$data_volume" -mountpoint "$system" >/dev/null
     "$python" -I -B - "$system" "$data" "$container" "${mounts[$((mount_count - 1))]}" <<'PY'
 import plistlib
@@ -304,7 +304,6 @@ PY
     test_data=$(sudo -n "$tool" get "$system/probe") || die 'GG_FIRMLINK_TOOL: get failed on the private APFS volume'
     [[ $test_data == *"rc=0 errno=0() target='probe'"* ]] || die 'GG_FIRMLINK_TOOL: firmlink readback differs from the target just written'
     sudo -n diskutil unmount "$system"
-    sudo -n diskutil unmount "$data"
     detach_last
     rm "$work/fl-root.sparseimage"
 }
