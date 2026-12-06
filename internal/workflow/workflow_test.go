@@ -147,6 +147,7 @@ func fixture(t *testing.T) (*Workflow, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var exeBytes []byte
 	for _, exePath := range []string{"bin/reims-ctl", "bin/reims-util", "qemu/bin/qemu-img", "qemu/bin/qemu-system-x86_64", "qemu/bin/reims-vgpu-compile"} {
 		dest := filepath.Join(bundle, filepath.FromSlash(exePath))
 		if runtime.GOOS == "windows" {
@@ -155,12 +156,16 @@ func fixture(t *testing.T) (*Workflow, string, string) {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Link(exe, dest); err != nil {
-			raw, err := os.ReadFile(exe)
-			if err != nil {
-				t.Fatal(err)
+		// On Windows NTFS a hard link to the running test executable cannot be deleted
+		// while the test process holds the image section open; copy the binary instead.
+		if runtime.GOOS == "windows" || os.Link(exe, dest) != nil {
+			if exeBytes == nil {
+				exeBytes, err = os.ReadFile(exe)
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := os.WriteFile(dest, raw, 0o755); err != nil {
+			if err := os.WriteFile(dest, exeBytes, 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
