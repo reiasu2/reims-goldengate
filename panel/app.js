@@ -292,6 +292,10 @@
       footerSourceInputsBlocked: '缺少默认构建源材料，请补齐文件后刷新，或改用 Release Manifest / 导入已有磁盘。',
       footerKDKRequired: '未检测到缓存 KDK，请先选择本地 Tahoe {donorBuild} KDK (.dmg)。',
       footerBlocked: '请先完善上方必填项或修复校验错误。',
+      footerError: '上次操作失败，请查看上方报错详情后重试。',
+      footerErrorWithSummary: '操作失败（请查看上方详情）：{err}',
+      footerInterrupted: '上次任务已中断，请查看上方说明后重试。',
+      footerInterruptedWithSummary: '任务已中断（请查看上方说明）：{err}',
       pickTargetDirTitle: '选择虚拟机目标目录',
       pickSSHKeyTitle: '选择本机 SSH 私钥文件',
       pickWorkDirTitle: '选择构建临时工作目录',
@@ -569,6 +573,10 @@
       footerSourceInputsBlocked: 'Default build source inputs are missing. Add the listed files and refresh, or use a Release Manifest or Import mode.',
       footerKDKRequired: 'No cached KDK found. Select a local Tahoe {donorBuild} KDK (.dmg) file first.',
       footerBlocked: 'Complete required fields or resolve validation errors above.',
+      footerError: 'Last operation failed. Review the error details above and retry.',
+      footerErrorWithSummary: 'Failed (see details above): {err}',
+      footerInterrupted: 'Last operation was interrupted. Review the details above and retry.',
+      footerInterruptedWithSummary: 'Interrupted (see details above): {err}',
       pickTargetDirTitle: 'Choose VM Target Directory',
       pickSSHKeyTitle: 'Choose Local SSH Private Key File',
       pickWorkDirTitle: 'Choose Build Work Directory',
@@ -1046,6 +1054,7 @@
     let inFlightPolls = 0;
     let pollTimer = null;
     let destroyed = false;
+    let lastFailureScrollKey = '';
     const unsubs = [];
 
     function notify() {
@@ -1457,6 +1466,7 @@
         accepted: false,
       };
       notify();
+      scrollElementIntoView(el('panel-progress'));
 
       try {
         const res = await bridge.call('command.invoke', {
@@ -1941,6 +1951,12 @@
       if (node) node.textContent = text;
     }
 
+    function scrollElementIntoView(node) {
+      if (node && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
     function bindDOM() {
       if (!doc) return;
 
@@ -2168,6 +2184,10 @@
       on('toggle-start', 'change', (e) => {
         state.startAfter = Boolean(e.target.checked);
         notify();
+      });
+
+      on('btn-submit', 'click', () => {
+        void submit();
       });
 
       on('gg-form', 'submit', (e) => {
@@ -2788,6 +2808,16 @@
         setText(el('error-detail'), op.errorDetail || '');
       }
 
+      if (showError || showInterrupted) {
+        const failureScrollKey = `${opStatus}:${op.operationId || ''}`;
+        if (lastFailureScrollKey !== failureScrollKey) {
+          lastFailureScrollKey = failureScrollKey;
+          scrollElementIntoView(el(showError ? 'panel-error' : 'panel-interrupted'));
+        }
+      } else {
+        lastFailureScrollKey = '';
+      }
+
       setHidden(el('panel-result'), !showResult);
       if (showResult) {
         const res = op.result;
@@ -3270,6 +3300,7 @@
       if (submitBtn) submitBtn.disabled = !v.canSubmit;
       setText(el('btn-submit-label'), t(state.mode === 'build' ? 'submitBuild' : 'submitImport'));
       let footerHintText = '';
+      let footerHintIsError = false;
       if (v.isRunning) {
         footerHintText = (state.canceling || opStatus === 'canceling')
           ? t('footerCanceling')
@@ -3282,10 +3313,31 @@
         footerHintText = t('footerKDKRequired', { donorBuild });
       } else if (!v.canSubmit) {
         footerHintText = t('footerBlocked');
+      } else if (showError || showInterrupted) {
+        footerHintIsError = true;
+        const summary = String(showError ? (op.error || '') : (op.error || op.message || ''))
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (showError) {
+          footerHintText = summary
+            ? t('footerErrorWithSummary', { err: summary })
+            : t('footerError');
+        } else {
+          footerHintText = summary
+            ? t('footerInterruptedWithSummary', { err: summary })
+            : t('footerInterrupted');
+        }
       } else {
         footerHintText = t(state.mode === 'build' ? 'footerReadyBuild' : 'footerReadyImport');
       }
-      setText(el('footer-hint'), footerHintText);
+      const footerHintEl = el('footer-hint');
+      setText(footerHintEl, footerHintText);
+      if (footerHintEl) {
+        if (footerHintEl.classList) {
+          footerHintEl.classList.toggle('is-error', footerHintIsError);
+        }
+        footerHintEl.title = footerHintIsError ? footerHintText : '';
+      }
     }
 
     bindDOM();

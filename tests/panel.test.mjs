@@ -1348,6 +1348,8 @@ function createMinimalDoc(ids) {
     const attrs = new Map();
     const classes = new Set();
     const children = [];
+    const eventListeners = new Map();
+    const scrollIntoViewCalls = [];
     const node = {
       tagName: tag.toUpperCase(),
       id: id || '',
@@ -1391,7 +1393,37 @@ function createMinimalDoc(ids) {
       setAttribute(k, v) { attrs.set(k, String(v)); },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
       hasAttribute(k) { return attrs.has(k); },
-      addEventListener() {},
+      addEventListener(type, fn) {
+        if (!eventListeners.has(type)) eventListeners.set(type, new Set());
+        eventListeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        const set = eventListeners.get(type);
+        if (set) set.delete(fn);
+      },
+      dispatchEvent(ev) {
+        const event = typeof ev === 'string'
+          ? { type: ev, target: node, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } }
+          : ev;
+        if (!event.target) event.target = node;
+        if (typeof event.preventDefault !== 'function') {
+          event.defaultPrevented = Boolean(event.defaultPrevented);
+          event.preventDefault = () => { event.defaultPrevented = true; };
+        }
+        if (event.type === 'click' && node.disabled) return false;
+        const set = eventListeners.get(event.type);
+        if (set) {
+          for (const fn of set) fn(event);
+        }
+        return !event.defaultPrevented;
+      },
+      scrollIntoViewCalls,
+      scrollIntoView(opts) {
+        scrollIntoViewCalls.push({
+          opts,
+          wasHidden: classes.has('is-hidden'),
+        });
+      },
       appendChild(child) {
         child.parentElement = node;
         children.push(child);
@@ -2670,6 +2702,545 @@ test('Build mode optional sshKeyPath input (#build-ssh-key-path) picks file, pre
   assert.equal(buildPayloads[1].sshKeyPath, 'C:\\Users\\alice\\.ssh\\my key\\id_ed25519');
   assert.equal(keyInput.disabled, true);
   assert.equal(pickBtn.disabled, true);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('panel/index.html HTML markup contains no type="submit" and every <button> explicitly sets type="button"', () => {
+  const rawHtml = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const styleBlockRe = new RegExp('<style\\b[^>]*>[\\s\\S]*?<\\/style>', 'gi');
+  const scriptBlockRe = new RegExp('<' + 'script\\b[^>]*>[\\s\\S]*?<' + '\\/script>', 'gi');
+  const markupOnly = rawHtml.replace(styleBlockRe, '').replace(scriptBlockRe, '');
+
+  assert.equal(/\btype\s*=\s*["']?submit["']?/i.test(markupOnly), false, 'HTML markup must not contain type="submit" (blocked by sandbox="allow-scripts" without allow-forms)');
+
+  const buttonTags = markupOnly.match(/<button\b[^>]*>/gi) || [];
+  assert.ok(buttonTags.length > 0, 'HTML markup must contain button elements');
+  for (const tag of buttonTags) {
+    assert.equal(
+      /\btype\s*=\s*["']button["']/i.test(tag),
+      true,
+      `Every <button> must explicitly specify type="button": ${tag}`,
+    );
+  }
+
+  const submitTag = buttonTags.find((tag) => /\bid\s*=\s*["']btn-submit["']/i.test(tag));
+  assert.ok(submitTag, 'HTML markup must contain #btn-submit button');
+  assert.equal(/\btype\s*=\s*["']button["']/i.test(submitTag), true, '#btn-submit must have type="button"');
+});
+
+test('clicking #btn-submit triggers build & import without native form submit, prevents duplicate submit, scrolls progress/error/interrupted into view, and syncs #footer-hint error state', async () => {
+  async function flushMicrotasks(turns = 12) {
+    for (let i = 0; i < turns; i += 1) {
+      await Promise.resolve();
+    }
+  }
+
+  const invoked = [];
+  let failBuildError = null;
+  let pollMode = 'done';
+  let opSeq = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'build') {
+        invoked.push({ command, args });
+        if (failBuildError) {
+          throw failBuildError;
+        }
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'download',
+            progress: 5,
+            message: 'Starting build',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'import') {
+        invoked.push({ command, args });
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            message: 'Starting import',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        if (pollMode === 'not-found') {
+          const err = new Error(`GG_OPERATION_NOT_FOUND: operation "${args.operationId}" not found`);
+          err.code = -32004;
+          throw err;
+        }
+        if (pollMode === 'interrupted') {
+          return {
+            operation: {
+              operationId: args.operationId,
+              mode: 'build',
+              vmName: 'macos-goldengate',
+              status: 'interrupted',
+              step: 'assemble',
+              progress: 40,
+              message: 'Sidecar process exited unexpectedly',
+              error: 'Sidecar exited',
+              cancelable: false,
+            },
+          };
+        }
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            message: 'Done',
+            cancelable: false,
+            result: {
+              name: 'macos-goldengate',
+              dir: 'D:\\VMs\\macos-goldengate',
+              startError: '',
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'gg-form',
+    'btn-submit',
+    'btn-submit-label',
+    'footer-hint',
+    'panel-progress',
+    'panel-error',
+    'error-summary',
+    'error-detail-wrap',
+    'error-detail',
+    'btn-error-back',
+    'panel-interrupted',
+    'interrupted-title',
+    'interrupted-message',
+    'interrupted-meta',
+    'interrupted-detail-wrap',
+    'interrupted-detail',
+    'btn-interrupted-back',
+    'panel-result',
+    'result-title',
+  ]);
+
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    pollIntervalMs: 0,
+    generateOperationId: () => `op-click-${++opSeq}`,
+  });
+  await ctrl.init();
+
+  const submitBtn = doc.getElementById('btn-submit');
+  const formEl = doc.getElementById('gg-form');
+  const progressPanel = doc.getElementById('panel-progress');
+  const errorPanel = doc.getElementById('panel-error');
+  const interruptedPanel = doc.getElementById('panel-interrupted');
+  const footerHint = doc.getElementById('footer-hint');
+  const errBackBtn = doc.getElementById('btn-error-back');
+  const interruptedBackBtn = doc.getElementById('btn-interrupted-back');
+
+  assert.equal(submitBtn.disabled, false);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+
+  // 1. Trigger Build via #btn-submit click (not ctrl.submit())
+  submitBtn.dispatchEvent('click');
+  await flushMicrotasks();
+
+  assert.equal(invoked.length, 1);
+  assert.equal(invoked[0].command, 'build');
+  assert.equal(ctrl.getState().operation.status, 'running');
+  assert.equal(progressPanel.classList.contains('is-hidden'), false);
+  assert.equal(progressPanel.scrollIntoViewCalls.length, 1);
+  assert.equal(progressPanel.scrollIntoViewCalls[0].wasHidden, false, '#panel-progress must be visible before scrollIntoView');
+  assert.equal(submitBtn.disabled, true);
+
+  // Attempting duplicate click or form submit while running must NOT re-invoke command
+  submitBtn.disabled = false;
+  submitBtn.dispatchEvent('click');
+  const submitEvent = { type: 'submit', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  formEl.dispatchEvent(submitEvent);
+  await flushMicrotasks();
+  assert.equal(submitEvent.defaultPrevented, true);
+  assert.equal(invoked.length, 1, 'must not submit duplicate build while running');
+
+  // Complete first build and switch to Import mode
+  await ctrl.pollOperationStatus();
+  ctrl.clearOperation();
+
+  // 2. Trigger Import via #btn-submit click
+  ctrl.setMode('import');
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  assert.equal(submitBtn.disabled, false);
+
+  submitBtn.dispatchEvent('click');
+  await flushMicrotasks();
+
+  assert.equal(invoked.length, 2);
+  assert.equal(invoked[1].command, 'import');
+  assert.equal(invoked[1].args.diskPath, 'D:\\Disks\\macos27.qcow2');
+  assert.equal(invoked[1].args.efiDir, 'D:\\Boot\\EFI');
+  assert.equal(progressPanel.scrollIntoViewCalls.length, 2);
+  assert.equal(progressPanel.scrollIntoViewCalls[1].wasHidden, false);
+
+  await ctrl.pollOperationStatus();
+  ctrl.clearOperation();
+
+  // 3. Fast-fail Build via #btn-submit click -> #panel-error scrolls once & #footer-hint shows error state
+  ctrl.setMode('build');
+  pollMode = 'not-found';
+  failBuildError = new Error('SSH precheck failed: permission denied');
+  submitBtn.dispatchEvent('click');
+  await flushMicrotasks();
+
+  assert.equal(invoked.length, 3);
+  assert.equal(ctrl.getState().operation.status, 'error');
+  assert.equal(errorPanel.classList.contains('is-hidden'), false);
+  assert.equal(errorPanel.scrollIntoViewCalls.length, 1);
+  assert.equal(errorPanel.scrollIntoViewCalls[0].wasHidden, false, '#panel-error must be visible before scrollIntoView');
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.ok(footerHint.textContent.includes('SSH precheck failed: permission denied'));
+
+  // Subsequent unrelated renders (e.g. locale change) must NOT steal scroll again, and en-US copy stays in error state
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  ctrl.render();
+  assert.equal(errorPanel.scrollIntoViewCalls.length, 1, 'unrelated render() must not re-scroll #panel-error');
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.ok(footerHint.textContent.includes('Failed (see details above):'));
+  assert.ok(footerHint.textContent.includes('SSH precheck failed: permission denied'));
+
+  // Closing error banner restores normal ready state in #footer-hint
+  errBackBtn.dispatchEvent('click');
+  assert.equal(errorPanel.classList.contains('is-hidden'), true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('en-US', 'footerReadyBuild'));
+
+  // 4. Polling transition from running -> interrupted scrolls #panel-interrupted once & shows error state in #footer-hint
+  failBuildError = null;
+  pollMode = 'interrupted';
+  submitBtn.dispatchEvent('click');
+  await flushMicrotasks();
+  assert.equal(ctrl.getState().operation.status, 'running');
+  assert.equal(interruptedPanel.scrollIntoViewCalls.length, 0);
+
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.status, 'interrupted');
+  assert.equal(interruptedPanel.classList.contains('is-hidden'), false);
+  assert.equal(interruptedPanel.scrollIntoViewCalls.length, 1);
+  assert.equal(interruptedPanel.scrollIntoViewCalls[0].wasHidden, false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.ok(footerHint.textContent.includes('Interrupted (see details above):'));
+
+  // Unrelated render must not re-scroll #panel-interrupted
+  ctrl.render();
+  assert.equal(interruptedPanel.scrollIntoViewCalls.length, 1);
+
+  // Dismissing interrupted banner restores ready state
+  interruptedBackBtn.dispatchEvent('click');
+  assert.equal(interruptedPanel.classList.contains('is-hidden'), true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('en-US', 'footerReadyBuild'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('footer hint prioritizes statusLoading, unsupported, kdkRequired, and !canSubmit over error/interrupted banners, and formats long multiline summaries with leading guidance', async () => {
+  async function flushMicrotasks(turns = 12) {
+    for (let i = 0; i < turns; i += 1) {
+      await Promise.resolve();
+    }
+  }
+
+  let statusHandler = () => sampleStatus({ cachedKDKPresent: false, cachedKDKPath: '' });
+  let failBuildError = null;
+  let pollMode = 'not-found';
+  let opSeq = 0;
+
+  const multilineLongError =
+    'SSH precheck failed on C:\\Users\\Administrator\\Documents\\Reims\\cache\\source-inputs\\macos-27\\very-long-nested-directory\\ssh_key:\r\n'
+    + '  Permission denied (publickey,keyboard-interactive)\n\tstderr: connection closed by remote host';
+  const expectedCollapsedError =
+    'SSH precheck failed on C:\\Users\\Administrator\\Documents\\Reims\\cache\\source-inputs\\macos-27\\very-long-nested-directory\\ssh_key: '
+    + 'Permission denied (publickey,keyboard-interactive) stderr: connection closed by remote host';
+
+  const multilineInterruptedError =
+    'Sidecar exited unexpectedly\n  code=137\r\n  path=D:\\Reims\\data\\plugins\\data\\reims.goldengate\\work\\long-step-output.log';
+  const expectedCollapsedInterrupted =
+    'Sidecar exited unexpectedly code=137 path=D:\\Reims\\data\\plugins\\data\\reims.goldengate\\work\\long-step-output.log';
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return statusHandler();
+      if (command === 'build') {
+        if (failBuildError) throw failBuildError;
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'download',
+            progress: 5,
+            message: 'Starting build',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        if (pollMode === 'interrupted') {
+          return {
+            operation: {
+              operationId: args.operationId,
+              mode: 'build',
+              vmName: 'macos-goldengate',
+              status: 'interrupted',
+              step: 'assemble',
+              progress: 40,
+              message: 'Sidecar process exited unexpectedly',
+              error: multilineInterruptedError,
+              cancelable: false,
+            },
+          };
+        }
+        const err = new Error(`GG_OPERATION_NOT_FOUND: operation "${args.operationId}" not found`);
+        err.code = -32004;
+        throw err;
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'gg-form',
+    'input-name',
+    'btn-submit',
+    'btn-submit-label',
+    'footer-hint',
+    'panel-progress',
+    'panel-error',
+    'error-summary',
+    'error-detail-wrap',
+    'error-detail',
+    'btn-error-back',
+    'panel-interrupted',
+    'interrupted-title',
+    'interrupted-message',
+    'interrupted-meta',
+    'interrupted-detail-wrap',
+    'interrupted-detail',
+    'btn-interrupted-back',
+  ]);
+
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    pollIntervalMs: 0,
+    generateOperationId: () => `op-prio-${++opSeq}`,
+  });
+  await ctrl.init();
+
+  const submitBtn = doc.getElementById('btn-submit');
+  const nameInput = doc.getElementById('input-name');
+  const footerHint = doc.getElementById('footer-hint');
+  const errorPanel = doc.getElementById('panel-error');
+  const errBackBtn = doc.getElementById('btn-error-back');
+  const interruptedPanel = doc.getElementById('panel-interrupted');
+  const interruptedBackBtn = doc.getElementById('btn-interrupted-back');
+
+  // Initially no cached KDK -> blocked with footerKDKRequired
+  assert.equal(submitBtn.disabled, true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('zh-CN', 'footerKDKRequired', { donorBuild: '25G342' }));
+
+  // Provide local KDK -> ready to submit
+  ctrl.setPath('kdkPath', 'D:\\Downloads\\KDK_25G342.dmg');
+  assert.equal(submitBtn.disabled, false);
+
+  // 1. Trigger fast-fail build with long multiline error
+  failBuildError = new Error(multilineLongError);
+  submitBtn.dispatchEvent('click');
+  await flushMicrotasks();
+
+  assert.equal(errorPanel.classList.contains('is-hidden'), false);
+  assert.equal(submitBtn.disabled, false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(
+    footerHint.textContent,
+    `操作失败（请查看上方详情）：${expectedCollapsedError}`,
+  );
+  assert.equal(footerHint.textContent.startsWith('操作失败（请查看上方详情）：'), true);
+  assert.equal(/[\r\n]/.test(footerHint.textContent), false);
+  assert.equal(footerHint.title, footerHint.textContent);
+
+  // Verify en-US prefix and collapsed single-line formatting
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  ctrl.render();
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(
+    footerHint.textContent,
+    `Failed (see details above): ${expectedCollapsedError}`,
+  );
+  assert.equal(footerHint.textContent.startsWith('Failed (see details above): '), true);
+  assert.equal(/[\r\n]/.test(footerHint.textContent), false);
+
+  // Switch back to zh-CN for blocking checks
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'zh-CN', dir: 'ltr' },
+  });
+  ctrl.render();
+
+  // 2. While error banner is visible, clearing local KDK must disable submit and show KDK required hint (no .is-error)
+  ctrl.setPath('kdkPath', '');
+  assert.equal(errorPanel.classList.contains('is-hidden'), false);
+  assert.equal(submitBtn.disabled, true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('zh-CN', 'footerKDKRequired', { donorBuild: '25G342' }));
+  assert.equal(footerHint.title, '');
+
+  // Restoring local KDK brings back error state in #footer-hint
+  ctrl.setPath('kdkPath', 'D:\\Downloads\\KDK_25G342.dmg');
+  assert.equal(submitBtn.disabled, false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(footerHint.textContent.startsWith('操作失败（请查看上方详情）：'), true);
+
+  // 3. While error banner is visible, clearing VM name (!v.canSubmit) must disable submit and show footerBlocked (no .is-error)
+  const originalName = ctrl.getState().name;
+  assert.ok(originalName, 'default VM name must be non-empty');
+  nameInput.value = '';
+  nameInput.dispatchEvent('input');
+  assert.equal(submitBtn.disabled, true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('zh-CN', 'footerBlocked'));
+
+  // Restoring VM name brings back error state in #footer-hint
+  nameInput.value = originalName;
+  nameInput.dispatchEvent('input');
+  assert.equal(submitBtn.disabled, false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(footerHint.textContent.startsWith('操作失败（请查看上方详情）：'), true);
+
+  // 4. While error banner is visible, refreshing status (statusLoading) and unsupported runtime (!supported) take precedence
+  let resolveStatus;
+  statusHandler = () => new Promise((resolve) => { resolveStatus = resolve; });
+  const refreshPromise = ctrl.refreshStatus();
+  await flushMicrotasks(2);
+  assert.equal(ctrl.getState().statusLoading, true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('zh-CN', 'statusLoading'));
+
+  resolveStatus(sampleStatus({
+    supported: false,
+    reason: 'WHPX unavailable',
+    cachedKDKPresent: false,
+    cachedKDKPath: '',
+  }));
+  await refreshPromise;
+  assert.equal(submitBtn.disabled, true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('zh-CN', 'footerUnsupported'));
+
+  // Recover runtime to supported -> error banner still visible, form still valid -> error hint returns
+  statusHandler = () => sampleStatus({ cachedKDKPresent: false, cachedKDKPath: '' });
+  await ctrl.refreshStatus();
+  assert.equal(submitBtn.disabled, false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(footerHint.textContent.startsWith('操作失败（请查看上方详情）：'), true);
+
+  // Closing error banner restores normal ready state
+  errBackBtn.dispatchEvent('click');
+  assert.equal(errorPanel.classList.contains('is-hidden'), true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('zh-CN', 'footerReadyBuild'));
+
+  // 5. Interrupted banner: verify multiline formatting (zh-CN & en-US) and blocking priority
+  failBuildError = null;
+  pollMode = 'interrupted';
+  submitBtn.dispatchEvent('click');
+  await flushMicrotasks();
+  await ctrl.pollOperationStatus();
+
+  assert.equal(interruptedPanel.classList.contains('is-hidden'), false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(
+    footerHint.textContent,
+    `任务已中断（请查看上方说明）：${expectedCollapsedInterrupted}`,
+  );
+  assert.equal(footerHint.textContent.startsWith('任务已中断（请查看上方说明）：'), true);
+  assert.equal(/[\r\n]/.test(footerHint.textContent), false);
+
+  // en-US interrupted prefix
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  ctrl.render();
+  assert.equal(
+    footerHint.textContent,
+    `Interrupted (see details above): ${expectedCollapsedInterrupted}`,
+  );
+  assert.equal(footerHint.textContent.startsWith('Interrupted (see details above): '), true);
+  assert.equal(/[\r\n]/.test(footerHint.textContent), false);
+
+  // Clearing local KDK while interrupted banner is visible shows KDK required (no .is-error)
+  ctrl.setPath('kdkPath', '');
+  assert.equal(submitBtn.disabled, true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('en-US', 'footerKDKRequired', { donorBuild: '25G342' }));
+
+  // Restoring local KDK restores interrupted error hint
+  ctrl.setPath('kdkPath', 'D:\\Downloads\\KDK_25G342.dmg');
+  assert.equal(submitBtn.disabled, false);
+  assert.equal(footerHint.classList.contains('is-error'), true);
+  assert.equal(footerHint.textContent.startsWith('Interrupted (see details above): '), true);
+
+  // Dismissing interrupted banner restores ready state
+  interruptedBackBtn.dispatchEvent('click');
+  assert.equal(interruptedPanel.classList.contains('is-hidden'), true);
+  assert.equal(footerHint.classList.contains('is-error'), false);
+  assert.equal(footerHint.textContent, panel.translate('en-US', 'footerReadyBuild'));
 
   ctrl.destroy();
   host.bridge.destroy();

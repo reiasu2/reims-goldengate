@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 > - This plugin targets an experimental x86-64 hybrid macOS 27.2.1 Golden Gate (`26B131`) environment assembled with a Tahoe (`25G342`) donor. The guest OS itself has known experimental quirks (for example, missing SF Symbols glyphs in System Settings sidebar icons and general instability in some apps).
 > - Building requires strict pinned versions, sufficient free space on Windows host workspace and target drives (`≥ 120 GiB` on `targetDir` and a `260 GiB + diskSizeGiB + 8 GiB` conservative admission budget on `workDir` during donor assembly; the donor VM's own internal disk needs no resizing), and compatible `reims-vgpu` runtimes; upstream macOS or runtime changes may break compatibility without notice.
 
-`reims.goldengate` (`0.1.0-alpha.4`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building, importing, and safely launching x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a dual-entry native Windows executable (`bin/reims-goldengate.exe`, acting as both the Reims-Go JSON-RPC sidecar and a direct foreground CLI) and a sandboxed sidebar view (`panel/index.html`), supports automatic OpenCore backup self-healing, GPT EFI System Partition wrapping, and automatic Reims GPU kext syncing on launch, and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
+`reims.goldengate` (`0.1.0-alpha.5`) is a standalone community experimental Reims-Go L3 plugin ([`reiasu2/reims-goldengate`](https://github.com/reiasu2/reims-goldengate)) for building, importing, and safely launching x86-64 macOS 27 Golden Gate virtual machines on Windows x64 (`windows-x64`). It ships a dual-entry native Windows executable (`bin/reims-goldengate.exe`, acting as both the Reims-Go JSON-RPC sidecar and a direct foreground CLI) and a sandboxed sidebar view (`panel/index.html`), supports automatic OpenCore backup self-healing, GPT EFI System Partition wrapping, and automatic Reims GPU kext syncing on launch, and installs directly into stock `Reims-Go` (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) without waiting for any extra main-repository PRs.
 
 ## Scope and Experimental Boundaries
 
@@ -169,7 +169,7 @@ Replace the example Reims-Go data root (`$root`), donor VM name (`Tahoe`), SSH u
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.4\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.5\bin\reims-goldengate.exe'
 & $gg --data-dir $dir status
 & $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=admin 'sshKeyPath=C:\Users\<user>\.ssh\id_ed25519' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
 & $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files\EFI'
@@ -345,17 +345,17 @@ Copy-Item -Recurse panel $stage
 Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
 
 reims-go plugin doctor $stage
-reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.4.zip $stage
+reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.5.zip $stage
 ```
 
 Install the packaged `.zip` archive (or link a local checkout with `reims-go plugin link .`) and enable the plugin in stock Reims-Go:
 
 ```powershell
-reims-go plugin install .\reims.goldengate-0.1.0-alpha.4.zip
+reims-go plugin install .\reims.goldengate-0.1.0-alpha.5.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 
-`reims-go plugin pack` produces `reims.goldengate-0.1.0-alpha.4.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); the marketplace automatically tracks new GitHub Pre-releases.
+`reims-go plugin pack` produces `reims.goldengate-0.1.0-alpha.5.zip` and prints its SHA-256 digest, passing stock `Reims-Go` (`pluginApi ^1.2.0`) `plugin doctor` and `plugin pack` checks directly. A community `alpha` channel template (`"trust": "community"`, `"repo": "reiasu2/reims-goldengate"`, `"id": "reims.goldengate"`) for [`reims-go/plugins`](https://github.com/reims-go/plugins) `registry.json` is provided in [`docs/registry-entry.example.json`](docs/registry-entry.example.json); the marketplace automatically tracks new GitHub Pre-releases.
 
 ## License
 

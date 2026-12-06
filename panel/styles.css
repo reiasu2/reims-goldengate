@@ -1990,6 +1990,11 @@ button {
   white-space: nowrap;
 }
 
+.gg-footer-hint.is-error {
+  color: var(--err-text);
+  font-weight: var(--fw-medium);
+}
+
 /* ── Spinner ── */
 .gg-spinner {
   width: 15px;
