@@ -36,49 +36,73 @@ read_marker() {
 }
 
 find_disks() {
-    local wanted=$1 roots listing count i key disk content parts mark role gib serial info actual
-    local scratch_match='' target_match=''
-    roots=$(root_disks | sort -u) || disk_error 'could not resolve all startup System and Data physical stores'
-    [[ -n $roots ]] || disk_error 'startup disk exclusion set is empty'
-    listing=$(diskutil list -plist internal physical) || disk_error 'could not list internal physical disks'
-    count=$(plist_value AllDisksAndPartitions array <<< "$listing") || disk_error 'invalid disk listing'
-    [[ $count =~ ^[1-9][0-9]*$ ]] || disk_error 'no internal physical disks'
-    for ((i=0; i<count; i++)); do
-        key=AllDisksAndPartitions.$i
-        disk=$(plist_value "$key.DeviceIdentifier" string <<< "$listing") || disk_error 'missing whole disk identifier'
-        [[ $disk =~ ^disk[0-9]+$ ]] || disk_error 'invalid whole disk identifier'
-        if grep -Fxq -- "$disk" <<< "$roots"; then continue; fi
-        content=$(plist_value "$key.Content" string <<< "$listing" 2>/dev/null || true)
-        parts=$(plist_value "$key.Partitions" array <<< "$listing" 2>/dev/null || true)
-        [[ -z $content && ( -z $parts || $parts == 0 ) ]] || continue
-        info=$(diskutil info -plist "$disk") || disk_error "could not inspect $disk"
-        [[ $(plist_value DeviceIdentifier string <<< "$info") == "$disk" &&
-           $(plist_value WholeDisk bool <<< "$info") == true &&
-           $(plist_value Internal bool <<< "$info") == true ]] || disk_error "unverified whole disk $disk"
-        mark=$(read_marker "$disk") || disk_error "could not read the marker sector on $disk"
-        [[ ${#mark} == 1024 ]] || disk_error "short marker sector on $disk"
-        if [[ $mark == "$scratch_marker" ]]; then
-            [[ -z $scratch_match ]] || disk_error 'duplicate scratch marker'
-            role=scratch gib=$scratch_gib serial=REIMS-SCRATCH scratch_match=$disk
-        elif [[ $mark == "$target_marker" ]]; then
-            [[ -z $target_match ]] || disk_error 'duplicate target marker'
-            role=target gib=$target_gib serial=REIMS-TARGET target_match=$disk
-        else
-            continue
-        fi
-        actual=$(plist_value TotalSize integer <<< "$info") || disk_error "missing $role disk capacity"
-        [[ $actual == "$((gib * 1073741824))" ]] || disk_error "unexpected $role disk capacity"
-        actual=$(plist_value SerialNumber string <<< "$info" 2>/dev/null ||
-                 plist_value DeviceSerialNumber string <<< "$info" 2>/dev/null || true)
-        [[ -z $actual || $actual == "$serial" ]] || disk_error "unexpected $role disk serial"
-    done
-    [[ -n $target_match ]] || disk_error 'target marker missing'
-    if [[ $wanted == both ]]; then
-        [[ -n $scratch_match && $scratch_match != "$target_match" ]] || disk_error 'scratch marker missing or conflicts with target'
-        printf '%s %s\n' "$scratch_match" "$target_match"
-    else
-        printf '%s\n' "$target_match"
+    local wanted=$1 retry=${2:-0} attempt=0 max_attempts=1 last_err=''
+    local roots listing count i key disk content parts mark role gib serial info actual
+    local scratch_match target_match
+    if [[ $retry == 1 ]]; then
+        max_attempts=15
     fi
+    while (( attempt < max_attempts )); do
+        attempt=$((attempt + 1))
+        scratch_match=''
+        target_match=''
+        last_err=''
+        if ! roots=$(root_disks | sort -u); then
+            last_err='could not resolve all startup System and Data physical stores'
+        elif [[ -z $roots ]]; then
+            last_err='startup disk exclusion set is empty'
+        elif ! listing=$(diskutil list -plist internal physical); then
+            last_err='could not list internal physical disks'
+        elif ! count=$(plist_value AllDisksAndPartitions array <<< "$listing") || [[ ! $count =~ ^[1-9][0-9]*$ ]]; then
+            last_err='no internal physical disks'
+        else
+            for ((i=0; i<count; i++)); do
+                key=AllDisksAndPartitions.$i
+                disk=$(plist_value "$key.DeviceIdentifier" string <<< "$listing") || disk_error 'missing whole disk identifier'
+                [[ $disk =~ ^disk[0-9]+$ ]] || disk_error 'invalid whole disk identifier'
+                if grep -Fxq -- "$disk" <<< "$roots"; then continue; fi
+                content=$(plist_value "$key.Content" string <<< "$listing" 2>/dev/null || true)
+                parts=$(plist_value "$key.Partitions" array <<< "$listing" 2>/dev/null || true)
+                [[ -z $content && ( -z $parts || $parts == 0 ) ]] || continue
+                info=$(diskutil info -plist "$disk") || disk_error "could not inspect $disk"
+                [[ $(plist_value DeviceIdentifier string <<< "$info") == "$disk" &&
+                   $(plist_value WholeDisk bool <<< "$info") == true &&
+                   $(plist_value Internal bool <<< "$info") == true ]] || disk_error "unverified whole disk $disk"
+                mark=$(read_marker "$disk") || disk_error "could not read the marker sector on $disk"
+                [[ ${#mark} == 1024 ]] || disk_error "short marker sector on $disk"
+                if [[ $mark == "$scratch_marker" ]]; then
+                    [[ -z $scratch_match ]] || disk_error 'duplicate scratch marker'
+                    role=scratch gib=$scratch_gib serial=REIMS-SCRATCH scratch_match=$disk
+                elif [[ $mark == "$target_marker" ]]; then
+                    [[ -z $target_match ]] || disk_error 'duplicate target marker'
+                    role=target gib=$target_gib serial=REIMS-TARGET target_match=$disk
+                else
+                    continue
+                fi
+                actual=$(plist_value TotalSize integer <<< "$info") || disk_error "missing $role disk capacity"
+                [[ $actual == "$((gib * 1073741824))" ]] || disk_error "unexpected $role disk capacity"
+                actual=$(plist_value SerialNumber string <<< "$info" 2>/dev/null ||
+                         plist_value DeviceSerialNumber string <<< "$info" 2>/dev/null || true)
+                [[ -z $actual || $actual == "$serial" ]] || disk_error "unexpected $role disk serial"
+            done
+            if [[ -z $target_match ]]; then
+                last_err='target marker missing'
+            elif [[ $wanted == both && ( -z $scratch_match || $scratch_match == "$target_match" ) ]]; then
+                last_err='scratch marker missing or conflicts with target'
+            else
+                if [[ $wanted == both ]]; then
+                    printf '%s %s\n' "$scratch_match" "$target_match"
+                else
+                    printf '%s\n' "$target_match"
+                fi
+                return 0
+            fi
+        fi
+        if (( attempt < max_attempts )); then
+            sleep 2
+        fi
+    done
+    disk_error "${last_err:-target marker missing}"
 }
 
 scratch_point=/Volumes/GGScratch
@@ -98,7 +122,7 @@ prepare_scratch() {
     [[ ${#scratch_marker} == 1024 && ${#target_marker} == 1024 &&
        $scratch_marker != *[!a-f0-9]* && $target_marker != *[!a-f0-9]* &&
        $scratch_marker != "$target_marker" ]] || disk_error 'missing or conflicting session markers'
-    matches=$(find_disks both) || exit 1
+    matches=$(find_disks both 1) || exit 1
     read -r scratch target <<< "$matches"
     [[ ! -e $scratch_point && ! -L $scratch_point ]] || disk_error 'GGScratch mount point already exists'
     [[ $(find_disks both) == "$matches" ]] || disk_error 'disk identity changed before scratch formatting'
