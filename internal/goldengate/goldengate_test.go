@@ -872,7 +872,7 @@ func TestBuildGuestAssemblyScript(t *testing.T) {
 		`verify "$group" "$work/verify-cached" generated-candidate`, "donor_smoke", "generate_repairs",
 		`test_firmlink "$work/tool-staged/common/fl/fl"`, `"$work/tools.py" "$work" seal`,
 		`fetch_checked psp_2.0.5 "$work/Universal-Binaries.dmg"`, "fetch_checked restore-ipsw", `check("psp_2.0.5")`, "choose_repairs",
-		"GG_TOOL_PIN", `gg_post tool-provenance`, "--stage-kit --link-on-target",
+		"GG_PATCH_DONOR_INPUTS", "com.apple.rootless", "GG_TOOL_PIN", `gg_post tool-provenance`, "--stage-kit --link-on-target",
 		`--disk "$target" --confirm-disk "$target"`, `"$source_mode" "$fingerprint" verify`,
 		`record > "$work/EFI.tar.gz"`, "final-binder-record application/json", "$bridge/upload-efi", "progress upload 100",
 	}

@@ -637,6 +637,26 @@ choose_repairs
 	script.WriteString(`
 gg_stage='GG_REPAIR_INPUT: preparing the final generic inputs'
 progress prepare 95 'Preparing the final Golden Gate and Tahoe inputs'
+"$python" -I -B - <<'GG_PATCH_DONOR_INPUTS'
+from pathlib import Path
+p = Path("pipeline/unpack/donor-inputs")
+text = p.read_text()
+anchor = "    steps.run('chmod-tree', ['/bin/chmod', '-R', 'u+rwX', os.path.join(out, 'tree')])\n"
+if text.count(anchor) != 1:
+    raise SystemExit("GG_REPAIR_INPUT: unexpected pipeline/unpack/donor-inputs anchor")
+strip_block = (
+    "    import ctypes as _gg_ct\n"
+    "    _gg_libc = _gg_ct.CDLL(None, use_errno=True)\n"
+    "    _gg_libc.removexattr.argtypes = [_gg_ct.c_char_p, _gg_ct.c_char_p, _gg_ct.c_int]\n"
+    "    _gg_libc.removexattr.restype = _gg_ct.c_int\n"
+    "    for _gg_d, _gg_dirs, _gg_fs in os.walk(os.path.join(out, 'tree')):\n"
+    "        for _gg_n in _gg_dirs + _gg_fs:\n"
+    "            _gg_p = os.path.join(_gg_d, _gg_n)\n"
+    "            if _gg_libc.removexattr(os.fsencode(_gg_p), b'com.apple.rootless', 1) != 0 and _gg_ct.get_errno() not in (2, 45, 93):\n"
+    "                raise OSError(_gg_ct.get_errno(), 'removexattr com.apple.rootless', _gg_p)\n"
+)
+p.write_text(text.replace(anchor, anchor + strip_block, 1))
+GG_PATCH_DONOR_INPUTS
 "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/prepare"
 `)
 	if opts.ReleaseManifestPath != "" {
