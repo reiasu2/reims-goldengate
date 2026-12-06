@@ -123,6 +123,9 @@ func fixture(t *testing.T) (*Workflow, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
 	t.Cleanup(func() {
 		var err error
 		for range 30 {
