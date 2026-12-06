@@ -36,9 +36,13 @@ func TestLocalSSHIdentity(t *testing.T) {
 	if err := os.WriteFile(key, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"", key} {
-		if got, err := localSSHIdentity(path); err != nil || got != path {
-			t.Fatalf("valid key path: %q %v", got, err)
+	wantKey, err := filepath.EvalSymlinks(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ in, want string }{{"", ""}, {key, wantKey}} {
+		if got, err := localSSHIdentity(tc.in); err != nil || got != tc.want {
+			t.Fatalf("valid key path %q: got %q want %q err=%v", tc.in, got, tc.want, err)
 		}
 	}
 	for _, path := range []string{dir, filepath.Join(dir, "missing"), "relative", `\\server\share\key`, `\\.\NUL`, `\\?\C:\key`} {

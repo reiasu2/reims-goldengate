@@ -124,9 +124,14 @@ func fixture(t *testing.T) (*Workflow, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(root); err != nil {
-			t.Error(err)
+		var err error
+		for range 30 {
+			if err = os.RemoveAll(root); err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
+		t.Error(err)
 	})
 	t.Setenv("REIMS_GO_DATA_ROOT", "")
 	t.Setenv("REIMS_CTL_CONFIG_DIR", "")
