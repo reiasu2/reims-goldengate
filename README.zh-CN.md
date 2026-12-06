@@ -143,7 +143,7 @@
 
 - **从供体构建（Build from Donor）**：
   - 默认构建模式（未选择发布清单）下，未准备 `cache/source-inputs/` **不再阻塞提交按钮**。表单内嵌提示条会根据 `sourceInputsMode` 与 `cachedPSPReady` 展示当前状态：手工原版 `r44` 已验证时标绿（`manual-r44`）；已有本机生成缓存组时提示构建时核对供体身份（`generated-candidate`）；首次冷构建时以普通信息样式提示首次构建会自动获取独立版 `CPython 3.14.10` 与 `PatcherSupportPkg 2.0.5` 并在 `/Volumes/GGScratch` 编译开源辅助工具与内核修补材料（提醒先在供体安装 Xcode Command Line Tools、配置免交互 SSH / 免密 `sudo`、正常关机并选择空间充足的宿主工作目录 `workDir`，同时保留「刷新」按钮与可展开的旧目录 I/O 诊断）。选取发布清单或切换到「导入已有磁盘」会隐藏默认提示条，并按对应模式的约束校验。
-  - 选择停机的 Tahoe 供体虚拟机、可选 SSH 用户名覆盖（`sshUser`）及可选**本机 SSH 私钥路径**（`sshKeyPath`，例如 `C:\Users\Rei\.ssh\id_ed25519_spark`，可通过 `pick-path` 选取；留空则沿用 Windows OpenSSH 默认密钥/`ssh-agent`；宿主仅校验本机常规文件元数据并以 `-i <path> -o IdentitiesOnly=yes` 传入，私钥内容不会读入内存、写入日志或落盘保存）；开启在线下载 IPSW，或通过 `pick-path` 选取并通过 `inspect-ipsw` 检查本地 `27.2.1`（`26B131`）Restore IPSW；选取本地 Tahoe `25G342` KDK DMG（当 `cachedKDKPresent` 为 `true` 时可直接使用缓存路径 `cachedKDKPath`）；按需选择已签名（或显式允许未签名的）发布清单。
+  - 选择停机的 Tahoe 供体虚拟机、可选 SSH 用户名覆盖（`sshUser`）及可选**本机 SSH 私钥路径**（`sshKeyPath`，例如 `C:\Users\<user>\.ssh\id_ed25519`，可通过 `pick-path` 选取；留空则沿用 Windows OpenSSH 默认密钥/`ssh-agent`；宿主仅校验本机常规文件元数据并以 `-i <path> -o IdentitiesOnly=yes` 传入，私钥内容不会读入内存、写入日志或落盘保存）；开启在线下载 IPSW，或通过 `pick-path` 选取并通过 `inspect-ipsw` 检查本地 `27.2.1`（`26B131`）Restore IPSW；选取本地 Tahoe `25G342` KDK DMG（当 `cachedKDKPresent` 为 `true` 时可直接使用缓存路径 `cachedKDKPath`）；按需选择已签名（或显式允许未签名的）发布清单。
   - 填写虚拟机名称（`1–64` 字符，默认 `macos-goldengate`，不可与供体同名）、可选 `targetDir` 与 `workDir`、目标磁盘大小（`>= 80 GiB`）、CPU 核数、内存、分辨率、GPU（`auto` 或物理显卡）、Reims GPU kext 注入开关及注册后立即启动开关（`start`）。
   - `build` 会在 `< 100ms` 内返回 `operationId`；面板按 `download -> prepare -> assemble -> upload -> complete` 轮询进度，并支持协作取消（**取消**）。
 - **导入已有磁盘（Import Existing Disk）**：
@@ -164,14 +164,14 @@
 
 #### 1. 终端前台直连 CLI（`reims-goldengate.exe` —— 推荐用于 `build` 与 `import`）
 
-请将下方 PowerShell 示例中的 Reims-Go 数据根目录（`$root`）、供体虚拟机名（`Tahoe`）、SSH 用户名（`rei`）、可选本机 SSH 私钥路径（`sshKeyPath`，留空沿用 OpenSSH 默认密钥/`ssh-agent`，私钥内容不会读入日志或落盘）、本地输入文件/目录路径与 `operationId` 替换为你的实际值；后续查询 `operation-status` 时须指定与启动时相同的 `--data-dir`（`<pluginDataDir>`）：
+请将下方 PowerShell 示例中的 Reims-Go 数据根目录（`$root`）、供体虚拟机名（`Tahoe`）、SSH 用户名（`admin`）、可选本机 SSH 私钥路径（`sshKeyPath`，留空沿用 OpenSSH 默认密钥/`ssh-agent`，私钥内容不会读入日志或落盘）、本地输入文件/目录路径与 `operationId` 替换为你的实际值；后续查询 `operation-status` 时须指定与启动时相同的 `--data-dir`（`<pluginDataDir>`）：
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
 $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.4\bin\reims-goldengate.exe'
 & $gg --data-dir $dir status
-& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=rei 'sshKeyPath=C:\Users\Rei\.ssh\id_ed25519_spark' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
+& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=admin 'sshKeyPath=C:\Users\<user>\.ssh\id_ed25519' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg'
 & $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files\EFI'
 & $gg --data-dir $dir operation-status operationId=import-01
 ```
@@ -275,7 +275,7 @@ reims-go plugin run reims.goldengate repair-opencore `
 | `status` | 同步 | 返回运行时兼容性（`supported`、`runtimeCommit`）、输入材料预检七字段（`sourceInputsDir`、`sourceInputsMissing`、`sourceInputsError`、`cachedKDKPresent`、`cachedKDKPath`、`sourceInputsMode`、`cachedPSPReady`）、`prebuiltKextsReady`、`27.2.1` / `26B131` / `25G342` 目标版本信息、空间门槛、宿主机硬件摘要、停机供体 `donors`、锁定虚拟机 `lockedVMs`（含逐虚拟机的 `backupReady` 与 `opencoreTampered`）以及当前进程自身的 `activeOperation`（可选 `dataRoot`）。 |
 | `pick-path` | 同步 | 打开 Windows 原生文件或目录选择框（`kind` = `file` 或 `dir`，可选 `title`、`filter`、`initialPath`），返回 `path`、`name` 与 `canceled`。 |
 | `inspect-ipsw` | 同步 | 检查本地 Restore IPSW（`ipswPath`），返回 `name`、`sizeBytes`、`version`、`build`、`supported` 与 `reason`。 |
-| `build` | RPC 异步 / `wait=true` 同步 | 从停机的 Tahoe 供体组装并注册 Golden Gate 虚拟机（`name`、`donorName`、`sshUser`、可选 `sshKeyPath`［本机 SSH 私钥文件，如 `C:\Users\Rei\.ssh\id_ed25519_spark`；留空沿用 OpenSSH 默认密钥/`ssh-agent`，私钥内容不会读入日志或落盘］、`downloadIPSW`、`ipswPath`、`kdkPath`、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`、`diskSizeGiB`、`workDir`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
+| `build` | RPC 异步 / `wait=true` 同步 | 从停机的 Tahoe 供体组装并注册 Golden Gate 虚拟机（`name`、`donorName`、`sshUser`、可选 `sshKeyPath`［本机 SSH 私钥文件，如 `C:\Users\<user>\.ssh\id_ed25519`；留空沿用 OpenSSH 默认密钥/`ssh-agent`，私钥内容不会读入日志或落盘］、`downloadIPSW`、`ipswPath`、`kdkPath`、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`、`diskSizeGiB`、`workDir`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
 | `import` | RPC 异步 / `wait=true` 同步 | 导入已有 Golden Gate 磁盘并注册虚拟机（`name`、`diskPath`、`openCorePath`、`efiDir`、`ovmfDir`、`ipswPath`、`targetDir`、`cpus`、`memory`、`resolution`、`gpu`、`injectReimsGPU`、`start`，可选 `dataRoot`、`operationId`、`wait`；RPC 默认 `wait=false`，直连前台 CLI 默认 `wait=true`）。 |
 | `operation-status` | 同步 | 传入显式 `operationId` 时跨进程读取内存或 `<pluginDataDir>/operations/<id>.json` 快照（未找到返回 `-32004` `GG_OPERATION_NOT_FOUND`）；省略或传空 `operationId` 时仅返回当前 Sidecar 持有的 `running`/`canceling` 活动任务（否则为 `{"operation": null}`），并重置宿主 5 分钟 Sidecar 空闲计时器。 |
 | `cancel` | 同步（仅限持有者） | 在发起该任务的 Sidecar/进程内请求协作取消（`operationId`）并回收供体会话与临时文件；外部进程调用时提示回原面板取消或在原终端按 `Ctrl+C`。 |

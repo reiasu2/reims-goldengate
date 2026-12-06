@@ -2534,7 +2534,7 @@ test('Build mode optional sshKeyPath input (#build-ssh-key-path) picks file, pre
   const buildSectionHtml = html.slice(buildSectionStart, importSectionStart);
   assert.ok(buildSectionHtml.includes('id="build-ssh-key-path"'), '#build-ssh-key-path must live inside #section-build');
   assert.ok(buildSectionHtml.includes('id="btn-pick-ssh-key"'), '#btn-pick-ssh-key must live inside #section-build');
-  assert.ok(buildSectionHtml.includes('C:\\Users\\Rei\\.ssh\\id_ed25519_spark'), '#build-ssh-key-path must show example placeholder');
+  assert.ok(buildSectionHtml.includes('C:\\Users\\&lt;user&gt;\\.ssh\\id_ed25519') || buildSectionHtml.includes('C:\\Users\\<user>\\.ssh\\id_ed25519'), '#build-ssh-key-path must show example placeholder');
   assert.ok(buildSectionHtml.includes('data-i18n="fieldSSHKeyPath"'));
   assert.ok(buildSectionHtml.includes('data-i18n="fieldSSHKeyPathDesc"'));
 
@@ -2552,8 +2552,8 @@ test('Build mode optional sshKeyPath input (#build-ssh-key-path) picks file, pre
         pickCalls.push(args);
         if (cancelNextPick) return { canceled: true };
         return {
-          path: 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark',
-          name: 'id_ed25519_spark',
+          path: 'C:\\Users\\alice\\.ssh\\id_ed25519',
+          name: 'id_ed25519',
           canceled: false,
         };
       }
@@ -2613,7 +2613,7 @@ test('Build mode optional sshKeyPath input (#build-ssh-key-path) picks file, pre
   const pickBtn = doc.getElementById('btn-pick-ssh-key');
   const clearBtn = doc.getElementById('btn-clear-ssh-key');
 
-  assert.equal(keyInput.placeholder, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(keyInput.placeholder, 'C:\\Users\\<user>\\.ssh\\id_ed25519');
   assert.equal(keyInput.disabled, false);
   assert.equal(pickBtn.disabled, false);
   assert.equal(clearBtn.classList.contains('is-hidden'), true);
@@ -2651,23 +2651,23 @@ test('Build mode optional sshKeyPath input (#build-ssh-key-path) picks file, pre
     title: panel.translate('zh-CN', 'pickSSHKeyTitle'),
     initialPath: '',
   });
-  assert.equal(ctrl.getState().sshKeyPath, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
-  assert.equal(keyInput.value, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(ctrl.getState().sshKeyPath, 'C:\\Users\\alice\\.ssh\\id_ed25519');
+  assert.equal(keyInput.value, 'C:\\Users\\alice\\.ssh\\id_ed25519');
   assert.equal(clearBtn.classList.contains('is-hidden'), false);
 
   // Canceling pick-path preserves existing value
   cancelNextPick = true;
   const canceled = await ctrl.pickPath('sshKeyPath', 'file', 'pickSSHKeyTitle');
   assert.equal(canceled, null);
-  assert.equal(ctrl.getState().sshKeyPath, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
-  assert.equal(keyInput.value, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
-  assert.equal(pickCalls[1].initialPath, 'C:\\Users\\Rei\\.ssh\\id_ed25519_spark');
+  assert.equal(ctrl.getState().sshKeyPath, 'C:\\Users\\alice\\.ssh\\id_ed25519');
+  assert.equal(keyInput.value, 'C:\\Users\\alice\\.ssh\\id_ed25519');
+  assert.equal(pickCalls[1].initialPath, 'C:\\Users\\alice\\.ssh\\id_ed25519');
 
   // Non-empty sshKeyPath with surrounding whitespace is trimmed and sent in build payload
-  ctrl.setPath('sshKeyPath', '  C:\\Users\\Rei\\.ssh\\my key\\id_ed25519_spark  ');
+  ctrl.setPath('sshKeyPath', '  C:\\Users\\alice\\.ssh\\my key\\id_ed25519  ');
   await ctrl.submit();
   assert.equal(buildPayloads.length, 2);
-  assert.equal(buildPayloads[1].sshKeyPath, 'C:\\Users\\Rei\\.ssh\\my key\\id_ed25519_spark');
+  assert.equal(buildPayloads[1].sshKeyPath, 'C:\\Users\\alice\\.ssh\\my key\\id_ed25519');
   assert.equal(keyInput.disabled, true);
   assert.equal(pickBtn.disabled, true);
 
