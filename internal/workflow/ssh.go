@@ -51,7 +51,7 @@ func localSSHIdentity(path string) (string, error) {
 	return resolved, nil
 }
 
-func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, script string) error {
+func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, script string, onLine func(string)) error {
 	exe, err := exec.LookPath("ssh")
 	if err != nil {
 		return fmt.Errorf("GG_DONOR_ACCESS: OpenSSH client not found in PATH: %w", err)
@@ -74,7 +74,7 @@ func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, scri
 	cmd.Cancel = func() error { return nil }
 	cmd.WaitDelay = 15 * time.Second
 	configureSSH(cmd)
-	diagnostics := &sshDiagnostics{dst: os.Stderr, user: ssh.User, identity: ssh.IdentityFile}
+	diagnostics := &sshDiagnostics{dst: os.Stderr, user: ssh.User, identity: ssh.IdentityFile, onLine: onLine}
 	if match := guestBearer.FindStringSubmatch(script); match != nil {
 		diagnostics.token = match[1]
 	}
@@ -109,6 +109,7 @@ type sshDiagnostics struct {
 	line        []byte
 	tail        []byte
 	truncated   bool
+	onLine      func(string)
 }
 
 func (d *sshDiagnostics) Write(p []byte) (int, error) {
@@ -147,6 +148,9 @@ func (d *sshDiagnostics) flush() {
 	if d.user != "" {
 		line = strings.ReplaceAll(line, d.user+"@", "[donor]@")
 		line = strings.ReplaceAll(line, "/Users/"+d.user+"/", "/Users/[donor]/")
+	}
+	if d.onLine != nil {
+		d.onLine(line)
 	}
 	_, _ = fmt.Fprintln(d.dst, line)
 	d.tail = append(d.tail, line...)

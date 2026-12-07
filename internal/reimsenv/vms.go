@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/reims-go/reims-goldengate/internal/goldengate"
 )
 
 type VM struct {
@@ -20,6 +23,7 @@ type VM struct {
 
 type VMDetail struct {
 	VM
+	goldengate.VMHardware
 	Kind, Disk, OpenCore string
 	Network, Installer   bool
 }
@@ -35,6 +39,8 @@ func (r Runtime) List(ctx context.Context) ([]VM, error) {
 	}
 	return list, nil
 }
+
+var displaySize = regexp.MustCompile(`opening at ([0-9]+x[0-9]+(?:, [0-9]+x[0-9]+)*(?: and [0-9]+x[0-9]+)?),`)
 
 var showSeparator = regexp.MustCompile(`\s{2,}`)
 
@@ -62,8 +68,37 @@ func (r Runtime) Show(ctx context.Context, vm VM) (VMDetail, error) {
 			}
 		case "kind":
 			detail.Kind = value
+		case "cpus":
+			detail.CPUs, _ = strconv.Atoi(value)
+		case "memory":
+			detail.Memory = value
+		case "resolution":
+			detail.Resolution = value
+		case "display", "displays":
+			if match := displaySize.FindStringSubmatch(value); match != nil {
+				detail.Resolution = strings.NewReplacer(", ", ",", " and ", ",").Replace(match[1])
+			}
+		case "gpu":
+			detail.GPU = value
+		case "graphics":
+			switch {
+			case strings.HasPrefix(value, "reims-vgpu"):
+				detail.Graphics = "reims-vgpu"
+			case strings.HasPrefix(strings.ToLower(value), "vmware svga"), value == "vmware-svga":
+				detail.Graphics = "vmware-svga"
+			}
 		case "disk":
 			if idx := strings.LastIndex(value, " ("); idx > 0 && strings.HasSuffix(value, ")") {
+				_, label, found := strings.Cut(value[idx+2:len(value)-1], ", ")
+				if found {
+					label = strings.ToLower(label)
+					if label == "sata" {
+						label = "ahci"
+					}
+					if goldengate.ValidDiskController(label) {
+						detail.DiskController = label
+					}
+				}
 				value = value[:idx]
 			}
 			detail.Disk = vmRelativePath(vm.Dir, expandHome(value))
@@ -73,7 +108,16 @@ func (r Runtime) Show(ctx context.Context, vm VM) (VMDetail, error) {
 			detail.Network = value != "" && !strings.EqualFold(value, "off") && !strings.EqualFold(value, "none")
 		case "installer":
 			detail.Installer = value != "" && !strings.EqualFold(value, "none")
+		case "disk controller":
+			if controller := strings.ToLower(value); goldengate.ValidDiskController(controller) {
+				detail.DiskController = controller
+			}
 		}
+	}
+	kind := strings.ToLower(detail.Kind)
+	if detail.DiskController == "" && detail.Disk != "" &&
+		(strings.Contains(kind, "x86-64") || strings.Contains(kind, "x86_64") || strings.Contains(kind, "q35")) {
+		detail.DiskController = r.detectDiskController(ctx, vm)
 	}
 	return detail, nil
 }

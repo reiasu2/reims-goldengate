@@ -52,6 +52,10 @@ func newOperationStore(dataDir string) (operationStore, error) {
 func (store operationStore) lock() (*os.File, error) {
 	path := filepath.Join(store.dir, ".writer.lock")
 	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	return acquireOperationWriter(lock, err, path)
+}
+
+func acquireOperationWriter(lock *os.File, err error, path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open operation writer lock: %w", err)
 	}
@@ -194,6 +198,9 @@ func (store operationStore) externalOperation(id string) (operationState, error)
 	record, err = store.read(id)
 	if err != nil {
 		return operationState{}, err
+	}
+	if lock == nil && record.inProgress() {
+		record.ElapsedSeconds = int64(time.Since(record.StartedAt) / time.Second)
 	}
 	if lock != nil && record.inProgress() {
 		record.interruptOrphan()

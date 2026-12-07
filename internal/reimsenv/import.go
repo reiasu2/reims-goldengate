@@ -19,7 +19,7 @@ import (
 
 type ImportRequest struct {
 	Name, TargetDir, DiskPath, OpenCorePath, EFIDir, OVMFDir, IPSWPath string
-	Memory, Resolution, GPU, DonorName                                 string
+	Memory, Resolution, GPU, DonorName, DiskController                 string
 	CPUs                                                               int
 	InjectReimsGPU, Start                                              bool
 }
@@ -136,6 +136,17 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	if _, err := isolated.Control(ctx, args...); err != nil {
 		return result, err
 	}
+	controller := req.DiskController
+	if controller == "" {
+		controller = "nvme"
+	}
+	var unsupportedController bool
+	if err := isolated.setDiskController(ctx, req.Name, controller); err != nil {
+		if ctx.Err() != nil || !unknownDiskControllerFlag.MatchString(err.Error()) {
+			return result, err
+		}
+		unsupportedController = true
+	}
 	detail, err := isolated.findVM(ctx, req.Name)
 	if err != nil {
 		return result, err
@@ -182,7 +193,17 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	if err := r.commitImport(ctx, req, target, stage, vmDir, original); err != nil {
 		return result, err
 	}
+	var fallback string
+	if unsupportedController {
+		if detail.DiskController != "" && detail.DiskController != controller {
+			fallback = fmt.Sprintf("This reims-ctl does not support --disk-controller; requested %s, using %s.", controller, detail.DiskController)
+		}
+	} else if detail.DiskController == "" {
+		detail.DiskController = controller
+	}
+	detail.Graphics = graphics
 	result = goldengate.BuildResult{
+		VMHardware: detail.VMHardware, DiskControllerFallback: fallback, ReimsGPUInjected: req.InjectReimsGPU,
 		Name: req.Name, Dir: target, DiskPath: filepath.Join(target, diskName),
 		OpenCorePath: filepath.Join(target, bootName), EFIPath: savedEFI,
 	}

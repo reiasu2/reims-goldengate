@@ -96,6 +96,9 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 			}
 		}
 	}()
+	if err := os.WriteFile(filepath.Join(workspace, goldengate.WorkspaceMarker), nil, 0o600); err != nil {
+		return result, err
+	}
 	w.progress(op, goldengate.StepPrepare, 25, "Starting the isolated donor session")
 	session, err := rt.StartDonor(ctx, settings, args.DonorName, args.SSHUser, workspace, size)
 	if err != nil {
@@ -174,15 +177,7 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 		GeneratedCache: generatedCache, Files: files, PSP: inputs.PSP, ReleaseRoot: inputs.ReleaseRoot, ReleaseMetadata: inputs.ReleaseMetadata,
 		FilesBySHA256: restoreByHash, EFIDestPath: archive,
 		OnProgress: func(event goldengate.ProgressEvent) {
-			percent := clampPercent(event.Percent)
-			switch event.Step {
-			case goldengate.StepDownload, goldengate.StepPrepare:
-				w.progress(op, goldengate.StepPrepare, 30+percent/5, event.Message)
-			case goldengate.StepAssemble:
-				w.progress(op, event.Step, 50+percent/4, event.Message)
-			case goldengate.StepUpload, goldengate.StepComplete:
-				w.progress(op, goldengate.StepUpload, 75+percent/10, event.Message)
-			}
+			w.donorBridgeProgress(op, event)
 		},
 	})
 	if err != nil {
@@ -199,7 +194,12 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 			releaseAssets = append(releaseAssets, name)
 		}
 	}
-	assemblyErr := w.assemble(ctx, ssh, workspace, goldengate.DonorAssemblyScript(bridge, opts, releaseAssets...))
+	var donor donorProgress
+	assemblyErr := w.assemble(ctx, ssh, workspace, goldengate.DonorAssemblyScript(bridge, opts, releaseAssets...), func(line string) {
+		if stage, ok := donor.logStage(line); ok {
+			w.updateProgress(op, stage.step, stage.percent, "", stage.label)
+		}
+	})
 	if assemblyErr != nil {
 		cancelBridge()
 	}

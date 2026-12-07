@@ -12,11 +12,12 @@ type GPU struct {
 }
 
 type Host struct {
-	OS          string  `json:"os"`
-	Arch        string  `json:"arch"`
-	LogicalCPUs int     `json:"logicalCPUs"`
-	TotalRAMGB  float64 `json:"totalRAMGB"`
-	GPUs        []GPU   `json:"gpus"`
+	OS             string  `json:"os"`
+	Arch           string  `json:"arch"`
+	LogicalCPUs    int     `json:"logicalCPUs"`
+	TotalRAMGB     float64 `json:"totalRAMGB"`
+	AvailableRAMGB float64 `json:"availableRAMGB"`
+	GPUs           []GPU   `json:"gpus"`
 }
 
 func InspectHost(ctx context.Context) Host {

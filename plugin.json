@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "reims.goldengate",
-  "version": "0.1.0-alpha.5",
+  "version": "0.1.0-alpha.6",
   "name": {
     "en-US": "Golden Gate (macOS 27)",
     "zh-CN": "Golden Gate (macOS 27)"
@@ -95,6 +95,20 @@
         "title": {
           "en-US": "Start a locked VM",
           "zh-CN": "启动锁定虚拟机"
+        }
+      },
+      {
+        "id": "set-vm-disk-controller",
+        "title": {
+          "en-US": "Change VM disk controller",
+          "zh-CN": "切换虚拟机磁盘控制器"
+        }
+      },
+      {
+        "id": "clear-cache",
+        "title": {
+          "en-US": "Clear Golden Gate cache",
+          "zh-CN": "清理 Golden Gate 缓存"
         }
       },
       {

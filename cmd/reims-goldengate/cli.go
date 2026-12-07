@@ -19,7 +19,7 @@ import (
 )
 
 const cliUsage = "Usage: reims-goldengate.exe [--data-dir <dir>] <command> [key=value ...]\n" +
-	"Commands: status, pick-path, inspect-ipsw, build, import, operation-status, cancel, launch-vm, repair-opencore"
+	"Commands: status, pick-path, inspect-ipsw, build, import, operation-status, cancel, launch-vm, repair-opencore, set-vm-disk-controller, clear-cache"
 
 type cliArgs struct {
 	dataDir string
@@ -159,7 +159,18 @@ func runCLI(ctx context.Context, argv []string, exe string, stdout, stderr io.Wr
 			args.params["operationid"] = "op-" + rand.Text()
 		}
 	}
-	raw, err := json.Marshal(args.params)
+	var raw []byte
+	if args.command == "clear-cache" {
+		var params struct {
+			Scopes []string `json:"scopes"`
+		}
+		if scopes, ok := args.params["scopes"]; ok {
+			params.Scopes = strings.Split(scopes, ",")
+		}
+		raw, err = json.Marshal(params)
+	} else {
+		raw, err = json.Marshal(args.params)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2

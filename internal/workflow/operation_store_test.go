@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -317,7 +318,7 @@ func TestCrossProcessWriterAndCrashRecovery(t *testing.T) {
 					t.Fatalf("recovered operation: %+v, %v", state, err)
 				}
 				again, err := reader.operationStatus("Owner")
-				if err != nil || *again != *state {
+				if err != nil || !reflect.DeepEqual(again, state) {
 					t.Fatalf("repeated recovery changed the record: %+v, %v", again, err)
 				}
 			}

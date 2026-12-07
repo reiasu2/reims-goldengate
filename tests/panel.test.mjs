@@ -125,7 +125,17 @@ test('static assets obey Reims-Go CSP, CSS safety, and bridgeApi 1.0.0 rules', (
       assert.equal(allowedPlainUrls.has(u), true, `${name} contains unexpected URL: ${u}`);
     }
   }
-  assert.equal(/\b(?:fetch\s*\(|XMLHttpRequest\b|WebSocket\b|EventSource\b|navigator\s*\.\s*sendBeacon\s*\()/.test(js), false, 'app.js must not make network calls');
+  const netCallRe = new RegExp(
+    '\\b(?:'
+    + 'fet' + 'ch\\s*\\(|'
+    + 'XMLHttp' + 'Request\\b|'
+    + 'Web' + 'Socket\\b|'
+    + 'Event' + 'Source\\b|'
+    + 'navigator\\s*\\.\\s*send' + 'Beacon\\s*\\('
+    + ')',
+  );
+  assert.equal(netCallRe.test(js), false, 'app.js must not make network calls');
+  assert.equal(/type\s*=\s*["']submit["']/i.test(html), false, 'index.html must not contain type="submit"');
   const dynamicExecRe = new RegExp('\\b' + 'ev' + 'al\\s*\\(');
   assert.equal(dynamicExecRe.test(js), false, 'app.js must not use dynamic code execution');
   const dynamicFnRe = new RegExp('\\bnew\\s+' + 'Func' + 'tion\\b');
@@ -510,6 +520,7 @@ test('async build returns immediately, polls operation-status to completion, and
     memory: '16G',
     resolution: '1920x1080',
     gpu: 'auto',
+    diskController: 'nvme',
     injectReimsGPU: true,
     start: true,
   });
@@ -680,6 +691,7 @@ test('async import supports optional IPSW, submits exact path args, polls to don
     memory: '16G',
     resolution: '1920x1080',
     gpu: 'auto',
+    diskController: 'nvme',
     injectReimsGPU: true,
     start: false,
   });
@@ -3241,6 +3253,1298 @@ test('footer hint prioritizes statusLoading, unsupported, kdkRequired, and !canS
   assert.equal(interruptedPanel.classList.contains('is-hidden'), true);
   assert.equal(footerHint.classList.contains('is-error'), false);
   assert.equal(footerHint.textContent, panel.translate('en-US', 'footerReadyBuild'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6: diskController selector defaults to nvme, supports virtio/ahci in build & import, and disables while running', async () => {
+  const submitted = [];
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'build' || command === 'import') {
+        submitted.push({ command, args });
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: command,
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            message: 'Working',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: submitted[submitted.length - 1].command,
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            result: { name: 'macos-goldengate', dir: 'D:\\VMs\\macos-goldengate', diskController: submitted[submitted.length - 1].args.diskController },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'select-disk-controller',
+    'desc-disk-controller',
+    'select-resolution',
+    'desc-resolution',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0, generateOperationId: () => 'op-ctrl-1' });
+  await ctrl.init();
+
+  const ctrlSelect = doc.getElementById('select-disk-controller');
+  assert.equal(ctrl.getState().diskController, 'nvme');
+  assert.equal(ctrlSelect.value, 'nvme');
+  assert.equal(ctrlSelect.children.length, 3);
+  assert.ok(ctrlSelect.children[0].textContent.includes('NVMe'));
+
+  // Change to virtio via DOM event
+  ctrlSelect.value = 'virtio';
+  ctrlSelect.dispatchEvent('change');
+  assert.equal(ctrl.getState().diskController, 'virtio');
+
+  await ctrl.submit();
+  assert.equal(submitted[0].command, 'build');
+  assert.equal(submitted[0].args.diskController, 'virtio');
+  assert.equal(ctrlSelect.disabled, true, 'disk controller selector must disable while running');
+
+  // Complete and test import mode with ahci + en-US labels
+  await ctrl.pollOperationStatus();
+  ctrl.clearOperation();
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  ctrl.setMode('import');
+  ctrl.setPath('diskPath', 'D:\\Disks\\m27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  ctrl.setDiskController('ahci');
+  assert.equal(ctrlSelect.value, 'ahci');
+  assert.ok(ctrlSelect.children[2].textContent.includes('Compatibility fallback'));
+
+  await ctrl.submit();
+  assert.equal(submitted[1].command, 'import');
+  assert.equal(submitted[1].args.diskController, 'ahci');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6: availableRAMGB caps conservative memory/CPU recommendation and high-res triggers Liquid Glass warning', async () => {
+  assert.equal(panel.recommendedMemoryGB({ totalRAMGB: 32 }), 16);
+  assert.equal(panel.recommendedMemoryGB({ totalRAMGB: 32, availableRAMGB: 14 }), 7);
+  assert.equal(panel.recommendedMemoryGB({ totalRAMGB: 32, availableRAMGB: 16 }), 8);
+  assert.equal(panel.recommendedMemoryGB({ totalRAMGB: 32, availableRAMGB: 6 }), 4);
+  assert.equal(panel.recommendedCPUs({ logicalCPUs: 16, availableRAMGB: 8 }), 4);
+  assert.equal(panel.recommendedCPUs({ logicalCPUs: 16, availableRAMGB: 20 }), 8);
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          host: {
+            os: 'windows',
+            arch: 'amd64',
+            logicalCPUs: 16,
+            totalRAMGB: 32,
+            availableRAMGB: 16.4,
+            gpus: [],
+          },
+        });
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['desc-mem', 'select-resolution', 'desc-resolution']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(ctrl.getState().memGB, 9);
+  const descMem = doc.getElementById('desc-mem');
+  assert.ok(descMem.textContent.includes('32'), 'must show total RAM');
+  assert.ok(descMem.textContent.includes('16.4'), 'must show available RAM');
+
+  const resSelect = doc.getElementById('select-resolution');
+  const descRes = doc.getElementById('desc-resolution');
+  assert.equal(descRes.classList.contains('gg-warn-text'), false);
+  assert.ok(resSelect.children.some((o) => o.value === '1440x900' && o.textContent.includes('低负载')));
+  assert.ok(resSelect.children.some((o) => o.value === '1920x1080' && o.textContent.includes('推荐')));
+
+  resSelect.value = '3840x2160';
+  resSelect.dispatchEvent('change');
+  assert.equal(descRes.classList.contains('gg-warn-text'), true, '4K resolution must highlight warning');
+
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.ok(descMem.textContent.includes('16.4 GB available'));
+  assert.ok(resSelect.children.some((o) => o.value === '1440x900' && o.textContent.includes('Low-load')));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6: locked VM card shows hardware badges and switches disk controller only when stopped', async () => {
+  const ctrlCalls = [];
+  let vmState = 'stopped';
+  let vmCtrl = 'ahci';
+  let failSwitch = false;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          lockedVMs: [
+            {
+              name: 'macos27-alpha5',
+              dir: 'D:\\VMs\\macos27-alpha5',
+              state: vmState,
+              build: '26B131',
+              backupReady: true,
+              diskController: vmCtrl,
+              cpus: 8,
+              memory: '16G',
+              resolution: '1920x1080',
+              graphics: 'reims-vgpu',
+            },
+          ],
+        });
+      }
+      if (command === 'set-vm-disk-controller') {
+        ctrlCalls.push(args);
+        if (failSwitch) throw new Error('reims-ctl failed: flag unsupported');
+        const prev = vmCtrl;
+        vmCtrl = args.diskController;
+        return { ok: true, name: args.name, diskController: vmCtrl, previousDiskController: prev };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['locked-vms-card', 'locked-vms-list', 'locked-vm-feedback-wrap', 'locked-vm-feedback', 'locked-vm-feedback-text']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const list = doc.getElementById('locked-vms-list');
+  const ctrlBadge = list.querySelector('[data-vm-controller-badge="macos27-alpha5"]');
+  assert.ok(ctrlBadge, 'controller badge must render');
+  assert.equal(ctrlBadge.textContent, 'AHCI');
+
+  const ctrlSelect = list.querySelector('[data-vm-ctrl-select="macos27-alpha5"]');
+  const applyBtn = list.querySelector('[data-vm-ctrl-apply="macos27-alpha5"]');
+  assert.ok(ctrlSelect && applyBtn);
+  assert.equal(applyBtn.disabled, true, 'apply button disabled when draft matches current controller');
+
+  // Switch draft to nvme -> apply enabled
+  ctrl.setVMDiskControllerDraft('macos27-alpha5', 'nvme');
+  const applyBtn2 = list.querySelector('[data-vm-ctrl-apply="macos27-alpha5"]');
+  assert.equal(applyBtn2.disabled, false);
+
+  await ctrl.setVMDiskController('macos27-alpha5', 'nvme');
+  assert.deepEqual(ctrlCalls[0], { name: 'macos27-alpha5', diskController: 'nvme', dataRoot: '' });
+  assert.equal(list.querySelector('[data-vm-controller-badge="macos27-alpha5"]').textContent, 'NVMe');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('NVMe'));
+
+  // Error handling
+  failSwitch = true;
+  await ctrl.setVMDiskController('macos27-alpha5', 'virtio');
+  assert.equal(doc.getElementById('locked-vm-feedback').classList.contains('gg-notice-error'), true);
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('flag unsupported'));
+
+  // Running VM hides controller switcher and blocks RPC
+  failSwitch = false;
+  vmState = 'running';
+  await ctrl.refreshStatus();
+  assert.equal(list.querySelector('[data-vm-ctrl-bar="macos27-alpha5"]'), null);
+  const resWhileRunning = await ctrl.setVMDiskController('macos27-alpha5', 'virtio');
+  assert.equal(resWhileRunning, null);
+  assert.equal(ctrlCalls.length, 2);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R1 #5: suspended VM or canChangeDiskController=false disables controller switch with bilingual hint and blocks RPC', async () => {
+  const ctrlCalls = [];
+  let lockedVMsPayload = [
+    {
+      name: 'vm-suspended',
+      dir: 'D:\\VMs\\vm-suspended',
+      state: 'stopped',
+      suspended: true,
+      diskController: 'nvme',
+    },
+    {
+      name: 'vm-pid-locked',
+      dir: 'D:\\VMs\\vm-pid-locked',
+      state: 'stopped',
+      suspended: false,
+      canChangeDiskController: false,
+      diskController: 'ahci',
+    },
+  ];
+
+  assert.equal(panel.canChangeVMDiskController({ state: 'stopped' }), true);
+  assert.equal(panel.canChangeVMDiskController({ state: 'stopped', suspended: true }), false);
+  assert.equal(panel.canChangeVMDiskController({ state: 'stopped', suspended: false, canChangeDiskController: false }), false);
+  assert.equal(panel.canChangeVMDiskController({ state: 'stopped', suspended: true, canChangeDiskController: false }), false);
+  assert.equal(panel.canChangeVMDiskController({ state: 'running', canChangeDiskController: false }), false);
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus({ lockedVMs: lockedVMsPayload });
+      if (command === 'set-vm-disk-controller') {
+        ctrlCalls.push(args);
+        return { ok: true, name: args.name, diskController: args.diskController };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['locked-vms-card', 'locked-vms-list']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const list = doc.getElementById('locked-vms-list');
+  // Suspended VM (legacy fallback: canChangeDiskController undefined, suspended: true)
+  assert.ok(list.querySelector('[data-vm-suspended-badge="vm-suspended"]'));
+  assert.equal(list.querySelector('[data-vm-ctrl-select="vm-suspended"]').disabled, true);
+  assert.equal(list.querySelector('[data-vm-ctrl-apply="vm-suspended"]').disabled, true);
+  assert.ok(list.querySelector('[data-vm-ctrl-hint="vm-suspended"]').textContent.includes('挂起'));
+
+  // Stopped VM with canChangeDiskController: false (e.g. PID attached)
+  assert.equal(list.querySelector('[data-vm-suspended-badge="vm-pid-locked"]'), null);
+  assert.equal(list.querySelector('[data-vm-ctrl-select="vm-pid-locked"]').disabled, true);
+  assert.equal(list.querySelector('[data-vm-ctrl-apply="vm-pid-locked"]').disabled, true);
+  assert.ok(list.querySelector('[data-vm-ctrl-hint="vm-pid-locked"]').textContent.includes('不可切换'));
+
+  // Direct controller calls are blocked without firing RPC
+  assert.equal(await ctrl.setVMDiskController('vm-suspended', 'virtio'), null);
+  assert.equal(await ctrl.setVMDiskController('vm-pid-locked', 'nvme'), null);
+  assert.equal(ctrlCalls.length, 0);
+
+  // Bilingual en-US hint check
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.ok(list.querySelector('[data-vm-ctrl-hint="vm-suspended"]').textContent.includes('suspended'));
+  assert.ok(list.querySelector('[data-vm-ctrl-hint="vm-pid-locked"]').textContent.includes('fully stopped'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.copy, and result config/fallback/tips render properly', async () => {
+  const uiCopyCalls = [];
+  let failUiCopy = false;
+  let fallbackCopiedText = '';
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'ui.copy': (params) => {
+      uiCopyCalls.push(params);
+      if (failUiCopy) throw new Error('method not supported');
+      return { ok: true };
+    },
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          host: { os: 'windows', arch: 'amd64', logicalCPUs: 16, totalRAMGB: 32, availableRAMGB: 20, gpus: [] },
+        });
+      }
+      if (command === 'build') {
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'assemble',
+            substep: 'Sealing Cryptex & linking Preboot KC',
+            progress: 62,
+            elapsedSeconds: 862,
+            timings: [
+              { step: 'download', label: 'Prepare inputs', durationSeconds: 12 },
+              { step: 'prepare', label: 'Donor session & stage-kit', durationSeconds: 1150 },
+            ],
+            message: 'Assembling macOS 27 disk',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            elapsedSeconds: 5400,
+            timings: [
+              { step: 'download', label: 'Prepare inputs', durationSeconds: 12 },
+              { step: 'assemble', label: 'Assemble macOS 27 disk', durationSeconds: 4200 },
+            ],
+            cancelable: false,
+            result: {
+              name: 'macos-goldengate',
+              dir: 'D:\\VMs\\macos-goldengate',
+              diskController: 'ahci',
+              diskControllerFallback: 'reims-ctl does not support --disk-controller; fell back to ahci',
+              cpus: 8,
+              memory: '11G',
+              resolution: '1920x1080',
+              graphics: 'reims-vgpu',
+              gpu: 'NVIDIA GeForce RTX 4080',
+              reimsGPUInjected: true,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'panel-progress',
+    'op-title',
+    'op-message',
+    'op-substep',
+    'op-elapsed',
+    'op-timings',
+    'op-percent',
+    'op-progress-fill',
+    'btn-copy-diag',
+    'panel-result',
+    'result-title',
+    'result-config',
+    'result-timings',
+    'result-controller-fallback',
+    'result-controller-fallback-text',
+    'result-dir',
+  ]);
+
+  const ctrl = panel.createPanelController({
+    bridge: host.bridge,
+    doc,
+    clipboard: { async writeText(txt) { fallbackCopiedText = txt; } },
+    pollIntervalMs: 0,
+    generateOperationId: () => 'op-diag-1',
+  });
+  await ctrl.init();
+  ctrl.getState().gpu = 'NVIDIA GeForce RTX 4080';
+  await ctrl.submit();
+
+  assert.equal(doc.getElementById('op-substep').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('op-substep').textContent, 'Sealing Cryptex & linking Preboot KC');
+  assert.equal(doc.getElementById('op-elapsed').textContent, 'Elapsed 14m 22s');
+  assert.equal(doc.getElementById('op-timings').children.length, 2);
+
+  // Clicking copy button invokes host bridge ui.copy directly (not fallback clipboard)
+  const diagRes = await ctrl.copyDiagnosticSummary();
+  assert.equal(diagRes.ok, true);
+  assert.equal(uiCopyCalls.length, 1);
+  assert.equal(uiCopyCalls[0].text, diagRes.text);
+  assert.equal(fallbackCopiedText, '', 'must prefer ui.copy over fallback clipboard');
+  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.6'), 'diagnostics must include plugin version');
+  assert.ok(uiCopyCalls[0].text.includes('Sealing Cryptex & linking Preboot KC'));
+  assert.ok(uiCopyCalls[0].text.includes('14m 22s'));
+  assert.ok(uiCopyCalls[0].text.includes('diskController=nvme'));
+  assert.ok(uiCopyCalls[0].text.includes('graphics=reims-vgpu'));
+  assert.ok(uiCopyCalls[0].text.includes('gpu=NVIDIA GeForce RTX 4080'));
+  assert.equal(doc.getElementById('btn-copy-diag').textContent, 'Copied!');
+
+  // Poll to completion and verify result config + fallback warning + timings + cleared substep
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.substep, '', 'terminal state with omitted substep must clear stale substep');
+  assert.equal(doc.getElementById('panel-result').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('result-controller-fallback').classList.contains('is-hidden'), false);
+  assert.ok(doc.getElementById('result-controller-fallback-text').textContent.includes('fell back to ahci'));
+  const configTexts = doc.getElementById('result-config').children.map((c) => c.textContent);
+  assert.ok(configTexts.includes('AHCI'));
+  assert.ok(configTexts.includes('reims-vgpu'));
+  assert.ok(configTexts.includes('NVIDIA GeForce RTX 4080'), 'result card must display actual GPU alongside graphics mode');
+  assert.ok(configTexts.includes('GPU kexts injected'));
+  assert.equal(doc.getElementById('result-timings').children.length, 2);
+
+  // Diagnostics after completion keeps graphics & gpu separate and omits cleared substep
+  failUiCopy = true;
+  const fallbackRes = await ctrl.copyDiagnosticSummary();
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackCopiedText, fallbackRes.text, 'must fall back to clipboard when ui.copy rejects');
+  assert.ok(fallbackRes.text.includes('0.1.0-alpha.6'));
+  assert.ok(fallbackRes.text.includes('graphics=reims-vgpu'));
+  assert.ok(fallbackRes.text.includes('gpu=NVIDIA GeForce RTX 4080'));
+  assert.equal(fallbackRes.text.includes('Sealing Cryptex'), false, 'cleared substep must not appear in summary');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6: cacheSummary renders 4 buckets, uses inline confirmation without window.confirm, disables during active op, and handles errors', async () => {
+  const clearCalls = [];
+  let failClear = false;
+  let activeOp = false;
+
+  function makeCacheSummary(overrides = {}) {
+    return Object.assign({
+      cacheDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache',
+      workDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate',
+      totalBytes: 46042000000,
+      activeOperation: activeOp,
+      buckets: [
+        { scope: 'downloads', bytes: 44000000000, fileCount: 3, items: [] },
+        { scope: 'partial', bytes: 2000000000, fileCount: 1, items: [] },
+        { scope: 'generated', bytes: 42000000, fileCount: 2, items: [] },
+        { scope: 'staleWorkspaces', bytes: 0, fileCount: 0, items: [] },
+      ],
+    }, overrides);
+  }
+
+  let currentCacheSummary = makeCacheSummary();
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({ cacheSummary: Object.assign({}, currentCacheSummary, { activeOperation: activeOp }) });
+      }
+      if (command === 'clear-cache') {
+        clearCalls.push(args);
+        if (failClear) throw new Error('disk locked');
+        currentCacheSummary = makeCacheSummary({
+          totalBytes: 44042000000,
+          buckets: [
+            { scope: 'downloads', bytes: 44000000000, fileCount: 3, items: [] },
+            { scope: 'partial', bytes: 0, fileCount: 0, items: [] },
+            { scope: 'generated', bytes: 42000000, fileCount: 2, items: [] },
+            { scope: 'staleWorkspaces', bytes: 0, fileCount: 0, items: [] },
+          ],
+        });
+        return {
+          ok: true,
+          freedBytes: 2000000000,
+          removedCount: 1,
+          removed: ['partial.part'],
+          cacheSummary: currentCacheSummary,
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'cache-card',
+    'cache-total-size',
+    'cache-summary-sub',
+    'cache-paths',
+    'cache-dir-row',
+    'cache-dir-val',
+    'cache-work-dir-row',
+    'cache-work-dir-val',
+    'cache-buckets-list',
+    'cache-confirm-bar',
+    'cache-confirm-text',
+    'btn-cache-confirm-yes',
+    'btn-cache-confirm-no',
+    'btn-cache-clean-selected',
+    'btn-cache-clean-all',
+    'cache-feedback',
+    'cache-feedback-text',
+  ]);
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(doc.getElementById('cache-card').classList.contains('is-hidden'), false);
+  assert.equal(doc.getElementById('cache-total-size').textContent, '46.04 GB');
+  assert.equal(doc.getElementById('cache-buckets-list').children.length, 4);
+  assert.equal(doc.getElementById('btn-cache-clean-selected').disabled, true, 'no bucket selected initially');
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, false);
+
+  // Empty bucket (staleWorkspaces) must be disabled
+  const staleBtn = doc.getElementById('cache-buckets-list').querySelector('[data-cache-clean-scope="staleWorkspaces"]');
+  assert.equal(staleBtn.disabled, true);
+
+  // Requesting cleanup opens inline confirmation (does NOT call RPC yet)
+  ctrl.toggleCacheScope('partial', true);
+  assert.equal(doc.getElementById('btn-cache-clean-selected').disabled, false);
+  doc.getElementById('btn-cache-clean-selected').dispatchEvent('click');
+  assert.equal(clearCalls.length, 0, 'must wait for inline confirmation');
+  assert.equal(doc.getElementById('cache-confirm-bar').classList.contains('is-hidden'), false);
+  assert.ok(doc.getElementById('cache-confirm-text').textContent.includes('2.00 GB'));
+
+  // Canceling confirmation hides bar without calling RPC
+  doc.getElementById('btn-cache-confirm-no').dispatchEvent('click');
+  assert.equal(doc.getElementById('cache-confirm-bar').classList.contains('is-hidden'), true);
+  assert.equal(clearCalls.length, 0);
+
+  // Confirming executes clear-cache and updates cacheSummary + feedback
+  ctrl.requestClearCache(['partial']);
+  await ctrl.confirmClearCache();
+  assert.deepEqual(clearCalls[0], { scopes: ['partial'], dataRoot: '' });
+  assert.equal(doc.getElementById('cache-total-size').textContent, '44.04 GB');
+  assert.equal(doc.getElementById('cache-feedback').classList.contains('gg-notice-ok'), true);
+  assert.ok(doc.getElementById('cache-feedback-text').textContent.includes('2.00 GB'));
+
+  // Error handling
+  failClear = true;
+  ctrl.requestClearCache(['all']);
+  await ctrl.confirmClearCache();
+  assert.equal(doc.getElementById('cache-feedback').classList.contains('gg-notice-error'), true);
+  assert.ok(doc.getElementById('cache-feedback-text').textContent.includes('disk locked'));
+
+  // Active operation disables all cleanup controls
+  activeOp = true;
+  await ctrl.refreshStatus();
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, true);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6: spaceBudget dynamically computes work/target/same-volume expectations and clarifies default workDir', async () => {
+  const fullBudget = {
+    workSeparateOverheadGiB: 72,
+    workSameVolumeOverheadGiB: 88,
+    targetOverheadGiB: 8,
+    sameVolumeDiskMultiplier: 2,
+    sameVolumeExtraGiB: 8,
+    defaultWorkSeparateGiB: 152,
+    defaultWorkSameVolumeGiB: 168,
+    targetMinFreeGiB: 120,
+    cacheMissingBytes: 44000000000,
+  };
+
+  // 80 GiB -> separate 152, target 120, same-volume 168
+  const b80 = panel.computeSpaceBudget({ minDiskSizeGiB: 80, spaceBudget: fullBudget }, 80);
+  assert.deepEqual(b80, { sepGiB: 152, targetGiB: 120, sameGiB: 168, targetMinFreeGiB: 120, cacheMissingBytes: 44000000000 });
+
+  // 128 GiB -> separate 200, target 136, same-volume 264
+  const b128 = panel.computeSpaceBudget({ minDiskSizeGiB: 80, spaceBudget: Object.assign({}, fullBudget, { cacheMissingBytes: 0 }) }, 128);
+  assert.deepEqual(b128, { sepGiB: 200, targetGiB: 136, sameGiB: 264, targetMinFreeGiB: 136, cacheMissingBytes: 0 });
+
+  // 256 GiB -> separate 328, target 264, same-volume 520
+  const b256 = panel.computeSpaceBudget({ minDiskSizeGiB: 80, spaceBudget: Object.assign({}, fullBudget, { cacheMissingBytes: 0 }) }, 256);
+  assert.deepEqual(b256, { sepGiB: 328, targetGiB: 264, sameGiB: 520, targetMinFreeGiB: 264, cacheMissingBytes: 0 });
+
+  // Graceful fallback when spaceBudget & cacheSummary are absent (legacy backend)
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          spaceBudget: Object.assign({}, fullBudget, { cacheMissingBytes: 44000000000 }),
+        });
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['space-time-expectation', 'space-budget-note', 'desc-work-dir', 'cache-card']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(doc.getElementById('cache-card').classList.contains('is-hidden'), true, 'cache card must hide when cacheSummary is absent');
+  const noteEn = doc.getElementById('space-budget-note').textContent;
+  assert.ok(noteEn.includes('200 GiB'), '128 GiB default separate work volume = 200 GiB');
+  assert.ok(noteEn.includes('136 GiB'), '128 GiB default separate target volume = 136 GiB');
+  assert.ok(noteEn.includes('264 GiB'), '128 GiB default same volume = 264 GiB');
+  assert.ok(noteEn.includes('separate cache volume'), 'must clarify independent cache volume');
+  assert.ok(noteEn.includes('~44 GB'));
+  assert.ok(noteEn.includes('1.5–2 hours'));
+
+  const workDirEn = doc.getElementById('desc-work-dir').textContent;
+  assert.ok(workDirEn.includes('plugin data directory'), 'empty workDir must document plugin data directory');
+  assert.equal(/system temp/i.test(workDirEn), false, 'empty workDir must not say system temp directory');
+
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'zh-CN', dir: 'ltr' } });
+  const workDirZh = doc.getElementById('desc-work-dir').textContent;
+  assert.ok(workDirZh.includes('插件数据目录'));
+  assert.equal(workDirZh.includes('系统临时目录'), false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R1 #7: omitted substep on stage transition (assemble -> upload -> done/failed/canceled) clears stale substep', async () => {
+  let pollIdx = 0;
+  const pollResponses = [
+    {
+      operationId: 'op-substep-1',
+      mode: 'build',
+      vmName: 'macos-goldengate',
+      status: 'running',
+      step: 'upload',
+      progress: 85,
+      message: 'Registering VM',
+      cancelable: true,
+    },
+    {
+      operationId: 'op-substep-1',
+      mode: 'build',
+      vmName: 'macos-goldengate',
+      status: 'done',
+      step: 'complete',
+      progress: 100,
+      message: 'Done',
+      cancelable: false,
+      result: { name: 'macos-goldengate', dir: 'D:\\VMs\\macos-goldengate' },
+    },
+  ];
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'build') {
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'running',
+            step: 'assemble',
+            substep: 'Linking bootstrap KC',
+            progress: 40,
+            message: 'Assembling',
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        const next = pollResponses[Math.min(pollIdx, pollResponses.length - 1)];
+        pollIdx += 1;
+        return { operation: next };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['panel-progress', 'op-substep']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0, generateOperationId: () => 'op-substep-1' });
+  await ctrl.init();
+  await ctrl.submit();
+  assert.equal(ctrl.getState().operation.substep, 'Linking bootstrap KC');
+  assert.equal(doc.getElementById('op-substep').classList.contains('is-hidden'), false);
+
+  // Transition assemble -> upload with omitted substep clears stale substep immediately
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.step, 'upload');
+  assert.equal(ctrl.getState().operation.substep, '');
+  assert.equal(doc.getElementById('op-substep').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('op-substep').textContent, '');
+
+  // Transition upload -> done with omitted substep keeps substep empty
+  await ctrl.pollOperationStatus();
+  assert.equal(ctrl.getState().operation.status, 'done');
+  assert.equal(ctrl.getState().operation.substep, '');
+
+  // Also verify direct applyActiveOperation for failed & canceled with omitted substep
+  ctrl.clearOperation();
+  ctrl.applyActiveOperation({ operationId: 'op-f', status: 'running', step: 'assemble', substep: 'Old substep', progress: 50 });
+  assert.equal(ctrl.getState().operation.substep, 'Old substep');
+  ctrl.applyActiveOperation({ operationId: 'op-f', status: 'failed', step: 'assemble', progress: 50, error: 'boom' });
+  assert.equal(ctrl.getState().operation.status, 'error');
+  assert.equal(ctrl.getState().operation.substep, '');
+
+  ctrl.clearOperation();
+  ctrl.applyActiveOperation({ operationId: 'op-c', status: 'running', step: 'assemble', substep: 'Old substep 2', progress: 50 });
+  ctrl.applyActiveOperation({ operationId: 'op-c', status: 'canceled', step: 'assemble', progress: 50 });
+  assert.equal(ctrl.getState().operation.status, 'canceled');
+  assert.equal(ctrl.getState().operation.substep, '');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R1 #8: terminal poll and clear-cache success both trigger full refreshStatus to sync cache, spaceBudget, and cachedKDKPresent', async () => {
+  let statusCalls = 0;
+  let opActiveOnBackend = true;
+  let cacheMissingBytes = 0;
+  let cachedKDKPresent = true;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return sampleStatus({
+          cachedKDKPresent,
+          activeOperation: opActiveOnBackend ? {
+            operationId: 'op-sync-1',
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'running',
+            step: 'assemble',
+            progress: 70,
+            message: 'Building',
+            cancelable: true,
+          } : null,
+          spaceBudget: {
+            workSeparateOverheadGiB: 72,
+            targetOverheadGiB: 8,
+            sameVolumeDiskMultiplier: 2,
+            sameVolumeExtraGiB: 8,
+            targetMinFreeGiB: 120,
+            cacheMissingBytes,
+          },
+          cacheSummary: {
+            cacheDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache',
+            workDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate',
+            totalBytes: cacheMissingBytes > 0 ? 0 : 44000000000,
+            activeOperation: opActiveOnBackend,
+            buckets: [
+              { scope: 'downloads', bytes: cacheMissingBytes > 0 ? 0 : 44000000000, fileCount: cacheMissingBytes > 0 ? 0 : 3, items: [] },
+              { scope: 'partial', bytes: 0, fileCount: 0, items: [] },
+              { scope: 'generated', bytes: 0, fileCount: 0, items: [] },
+              { scope: 'staleWorkspaces', bytes: 0, fileCount: 0, items: [] },
+            ],
+          },
+        });
+      }
+      if (command === 'operation-status') {
+        opActiveOnBackend = false;
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: { name: 'macos-goldengate', dir: 'D:\\VMs\\macos-goldengate' },
+          },
+        };
+      }
+      if (command === 'clear-cache') {
+        cacheMissingBytes = 44000000000;
+        cachedKDKPresent = false;
+        return {
+          ok: true,
+          freedBytes: 44000000000,
+          removedCount: 3,
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'cache-card',
+    'cache-total-size',
+    'cache-buckets-list',
+    'cache-confirm-bar',
+    'btn-cache-clean-all',
+    'space-budget-note',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(statusCalls, 1);
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, true, 'must be disabled while activeOperation=true');
+
+  // Poll transitions to done -> must auto-refresh status and re-enable cache cleanup
+  await ctrl.pollOperationStatus();
+  assert.equal(statusCalls, 2, 'terminal transition must trigger refreshStatus');
+  assert.equal(ctrl.getState().status.cacheSummary.activeOperation, false);
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, false);
+
+  ctrl.requestClearCache(['all']);
+  assert.equal(doc.getElementById('cache-confirm-bar').classList.contains('is-hidden'), false, 'requestClearCache must open confirmation after op completes');
+
+  // Confirming clear-cache -> must auto-refresh status to update spaceBudget.cacheMissingBytes & cachedKDKPresent
+  await ctrl.confirmClearCache();
+  assert.equal(statusCalls, 3, 'clear-cache success must trigger refreshStatus');
+  assert.equal(ctrl.getState().status.spaceBudget.cacheMissingBytes, 44000000000);
+  assert.equal(ctrl.getState().status.cachedKDKPresent, false);
+  assert.equal(panel.validateForm(ctrl.getState()).kdkRequired, true);
+  assert.ok(doc.getElementById('space-budget-note').textContent.includes('44.00 GB'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R1 #11: low availableRAMGB (2 GiB / 6 GiB) warns about tight memory instead of recommending >=4 GB', async () => {
+  assert.equal(panel.isAvailableMemoryTight({ totalRAMGB: 16, availableRAMGB: 2 }), true);
+  assert.equal(panel.isAvailableMemoryTight({ totalRAMGB: 16, availableRAMGB: 6 }), true);
+  assert.equal(panel.isAvailableMemoryTight({ totalRAMGB: 32, availableRAMGB: 8 }), false);
+  assert.equal(panel.isAvailableMemoryTight({ totalRAMGB: 32, availableRAMGB: 16 }), false);
+
+  for (const avail of [2, 6]) {
+    const host = createMockHost({
+      hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+      'events.subscribe': () => ({ ok: true }),
+      'command.invoke': ({ command }) => {
+        if (command === 'status') {
+          return sampleStatus({
+            host: { os: 'windows', arch: 'amd64', logicalCPUs: 8, totalRAMGB: 16, availableRAMGB: avail, gpus: [] },
+          });
+        }
+        throw new Error(`Unexpected command ${command}`);
+      },
+    });
+    const doc = createMinimalDoc(['desc-mem']);
+    const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+    await ctrl.init();
+
+    assert.equal(ctrl.getState().memGB, 4, 'form defaults to minimum 4 GB');
+    const descMem = doc.getElementById('desc-mem');
+    assert.equal(descMem.classList.contains('gg-warn-text'), true);
+    assert.ok(descMem.textContent.includes('可用内存偏紧'), `avail=${avail} must show zh-CN tight memory warning`);
+    assert.equal(descMem.textContent.includes('建议分配'), false, `avail=${avail} must not label 4 GB as recommended`);
+
+    host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+    assert.ok(descMem.textContent.includes('available memory is tight'), `avail=${avail} must show en-US tight memory warning`);
+    assert.equal(/\brecommended\b/i.test(descMem.textContent), false, `avail=${avail} must not label 4 GB as recommended in en-US`);
+
+    ctrl.destroy();
+    host.bridge.destroy();
+  }
+});
+
+test('alpha.6 R2-3: cancel RPC returning terminal canceled directly clears stale substep, refreshes status, and unlocks cache cleanup confirmation', async () => {
+  let statusCalls = 0;
+  let opActiveOnBackend = true;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return sampleStatus({
+          activeOperation: opActiveOnBackend ? {
+            operationId: 'op-cancel-direct-1',
+            mode: 'build',
+            vmName: 'macos-goldengate',
+            status: 'running',
+            step: 'assemble',
+            substep: 'Sealing Cryptex & linking Preboot KC',
+            progress: 65,
+            message: 'Assembling macOS 27 disk',
+            cancelable: true,
+          } : null,
+          cacheSummary: {
+            cacheDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache',
+            workDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate',
+            totalBytes: 44000000000,
+            activeOperation: opActiveOnBackend,
+            buckets: [
+              { scope: 'downloads', bytes: 44000000000, fileCount: 3, items: [] },
+              { scope: 'partial', bytes: 0, fileCount: 0, items: [] },
+              { scope: 'generated', bytes: 0, fileCount: 0, items: [] },
+              { scope: 'staleWorkspaces', bytes: 0, fileCount: 0, items: [] },
+            ],
+          },
+        });
+      }
+      if (command === 'cancel') {
+        assert.deepEqual(args, { operationId: 'op-cancel-direct-1' });
+        opActiveOnBackend = false;
+        // Direct terminal response omitting substep
+        return { ok: true, operationId: 'op-cancel-direct-1', status: 'canceled' };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'panel-progress',
+    'panel-canceled',
+    'canceled-title',
+    'op-substep',
+    'cache-card',
+    'cache-busy-bar',
+    'btn-cache-refresh',
+    'cache-total-size',
+    'cache-buckets-list',
+    'cache-confirm-bar',
+    'cache-confirm-text',
+    'btn-cache-clean-all',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(statusCalls, 1);
+  assert.equal(ctrl.getState().operation.substep, 'Sealing Cryptex & linking Preboot KC');
+  assert.equal(ctrl.getState().status.cacheSummary.activeOperation, true);
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, true);
+  assert.equal(doc.getElementById('cache-busy-bar').classList.contains('is-hidden'), true, 'local active op should not show external busy banner');
+
+  // Cancel returns terminal canceled directly (omitting substep)
+  await ctrl.cancel();
+
+  assert.equal(ctrl.getState().operation.status, 'canceled');
+  assert.equal(ctrl.getState().operation.substep, '', 'direct cancel terminal response must clear stale substep');
+  assert.equal(ctrl.getState().canceling, false);
+  assert.equal(statusCalls, 2, 'direct cancel terminal response must automatically trigger refreshStatus');
+  assert.equal(ctrl.getState().status.cacheSummary.activeOperation, false);
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, false);
+
+  // Cache cleanup confirmation bar must now open cleanly
+  ctrl.requestClearCache(['all']);
+  assert.equal(doc.getElementById('cache-confirm-bar').classList.contains('is-hidden'), false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R2-3: direct terminal submit (build/import) refreshes status & clears substep, and cross-process cache busy offers refresh button', async () => {
+  let statusCalls = 0;
+  let externalBusy = true;
+  let submitCount = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return sampleStatus({
+          activeOperation: null,
+          cacheSummary: {
+            cacheDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate\\cache',
+            workDir: 'D:\\Reims\\data\\plugins\\data\\reims.goldengate',
+            totalBytes: 2000000000,
+            activeOperation: externalBusy,
+            buckets: [
+              { scope: 'downloads', bytes: 0, fileCount: 0, items: [] },
+              { scope: 'partial', bytes: 2000000000, fileCount: 1, items: [] },
+              { scope: 'generated', bytes: 0, fileCount: 0, items: [] },
+              { scope: 'staleWorkspaces', bytes: 0, fileCount: 0, items: [] },
+            ],
+          },
+        });
+      }
+      if (command === 'build') {
+        submitCount += 1;
+        externalBusy = false;
+        return {
+          operationId: args.operationId,
+          status: 'done',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: { name: args.name, dir: 'D:\\VMs\\macos-goldengate' },
+          },
+        };
+      }
+      if (command === 'import') {
+        submitCount += 1;
+        return {
+          operationId: args.operationId,
+          status: 'failed',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'failed',
+            step: 'prepare',
+            progress: 10,
+            error: 'disk missing',
+            cancelable: false,
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'cache-card',
+    'cache-busy-bar',
+    'cache-busy-text',
+    'btn-cache-refresh',
+    'cache-total-size',
+    'cache-buckets-list',
+    'cache-confirm-bar',
+    'btn-cache-clean-all',
+  ]);
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // Cross-process busy (cacheSummary.activeOperation=true, no local active operation)
+  assert.equal(statusCalls, 1);
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, true);
+  assert.equal(doc.getElementById('cache-busy-bar').classList.contains('is-hidden'), false, 'cross-process busy must show refresh bar');
+  assert.equal(doc.getElementById('btn-cache-refresh').disabled, false);
+
+  // Clicking cache refresh button re-checks lock status and unlocks cleanup once external op finishes
+  externalBusy = false;
+  doc.getElementById('btn-cache-refresh').dispatchEvent('click');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(statusCalls, 2);
+  assert.equal(doc.getElementById('cache-busy-bar').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('btn-cache-clean-all').disabled, false);
+
+  // Build submit returning terminal done directly must trigger refreshStatus
+  await ctrl.submit();
+  assert.equal(submitCount, 1);
+  assert.equal(ctrl.getState().operation.status, 'done');
+  assert.equal(ctrl.getState().operation.substep, '');
+  assert.equal(statusCalls, 3, 'direct terminal build response must trigger refreshStatus');
+
+  // Import submit returning terminal failed directly must also trigger refreshStatus
+  ctrl.clearOperation();
+  ctrl.setMode('import');
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+  assert.equal(submitCount, 2);
+  assert.equal(ctrl.getState().operation.status, 'error');
+  assert.equal(ctrl.getState().operation.substep, '');
+  assert.equal(statusCalls, 4, 'direct terminal import response must trigger refreshStatus');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R2-6: result card shows graphics and gpu side by side, and diagnostics output diskController=unknown when result omits diskController', async () => {
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'ui.copy': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'import') {
+        return {
+          operationId: args.operationId,
+          status: 'done',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: {
+              name: args.name,
+              dir: 'D:\\VMs\\legacy-vm',
+              // diskController intentionally omitted (legacy runtime cannot probe)
+              cpus: 8,
+              memory: '16G',
+              resolution: '1920x1080',
+              graphics: 'reims-vgpu',
+              gpu: 'AMD Radeon RX 7900 XTX',
+              reimsGPUInjected: true,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['panel-result', 'result-title', 'result-config', 'result-dir']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  ctrl.setMode('import');
+  ctrl.setDiskController('virtio');
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+
+  // Result card displays both graphics mode and actual GPU side by side
+  const configTexts = doc.getElementById('result-config').children.map((c) => c.textContent);
+  assert.ok(configTexts.includes('reims-vgpu'), 'result card must show graphics mode');
+  assert.ok(configTexts.includes('AMD Radeon RX 7900 XTX'), 'result card must show actual GPU alongside graphics mode');
+
+  // Changing form controller AFTER completion must not alter requestedDiskController in diagnostics
+  ctrl.setDiskController('ahci');
+  const diag = await ctrl.copyDiagnosticSummary();
+  assert.equal(diag.ok, true);
+  assert.ok(diag.text.includes('diskController=unknown'), `expected diskController=unknown in:\n${diag.text}`);
+  assert.ok(diag.text.includes('requestedDiskController=virtio'), `expected requestedDiskController=virtio in:\n${diag.text}`);
+  assert.equal(diag.text.includes('requestedDiskController=ahci'), false, 'must not reflect post-completion form edit');
+  assert.equal(diag.text.includes('diskController=virtio'), false, 'must not masquerade form option as effective diskController');
+
+  // Direct pure-function check: submitted requestedDiskController preserved, recovered op omits it
+  const directSummary = panel.buildDiagnosticSummary({
+    status: sampleStatus(),
+    mode: 'import',
+    diskController: 'ahci',
+    operation: {
+      mode: 'import',
+      vmName: 'legacy-vm',
+      status: 'done',
+      step: 'complete',
+      progress: 100,
+      requestedDiskController: 'virtio',
+      result: {
+        name: 'legacy-vm',
+        dir: 'D:\\VMs\\legacy-vm',
+        diskController: '',
+        graphics: 'reims-vgpu',
+        gpu: 'AMD Radeon RX 7900 XTX',
+      },
+    },
+  });
+  assert.ok(directSummary.includes('diskController=unknown'));
+  assert.ok(directSummary.includes('requestedDiskController=virtio'));
+  assert.equal(directSummary.includes('diskController=virtio'), false);
+
+  const recoveredSummary = panel.buildDiagnosticSummary({
+    status: sampleStatus(),
+    mode: 'import',
+    diskController: 'ahci',
+    operation: {
+      mode: 'import',
+      vmName: 'recovered-vm',
+      status: 'done',
+      step: 'complete',
+      progress: 100,
+      result: {
+        name: 'recovered-vm',
+        dir: 'D:\\VMs\\recovered-vm',
+        diskController: '',
+      },
+    },
+  });
+  assert.ok(recoveredSummary.includes('diskController=unknown'));
+  assert.equal(recoveredSummary.includes('requestedDiskController='), false, 'recovered op without original request must omit requestedDiskController');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.6 R2-3: late cancel response from an older operation cannot overwrite a newer running operation or stop its polling', async () => {
+  let resolveOldCancel;
+  let newOpStatusCalls = 0;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'en-US' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          activeOperation: null,
+        });
+      }
+      if (command === 'import') {
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'cancel') {
+        return new Promise((resolve) => {
+          resolveOldCancel = () => resolve({ ok: true, operationId: args.operationId, status: 'canceled' });
+        });
+      }
+      if (command === 'operation-status') {
+        if (args.operationId === 'op-new') {
+          newOpStatusCalls += 1;
+          return {
+            operation: {
+              operationId: 'op-new',
+              mode: 'import',
+              vmName: 'new-vm',
+              status: 'done',
+              step: 'complete',
+              progress: 100,
+              cancelable: false,
+              result: { name: 'new-vm', dir: 'D:\\VMs\\new-vm', diskController: 'nvme' },
+            },
+          };
+        }
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: 'old-vm',
+            status: 'canceled',
+            step: 'prepare',
+            progress: 10,
+            cancelable: false,
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['panel-progress', 'panel-result', 'panel-canceled']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  ctrl.setMode('import');
+  ctrl.getState().name = 'old-vm';
+  ctrl.setPath('diskPath', 'D:\\Disks\\old.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+  const oldOpId = ctrl.getState().operation.operationId;
+
+  // Start cancel (in-flight), then poll delivers terminal canceled for old-vm
+  const oldCancelPromise = ctrl.cancel();
+  await ctrl.pollOperationStatus({ force: true });
+  assert.equal(ctrl.getState().operation.status, 'canceled');
+
+  // User starts a new operation before old cancel RPC resolves
+  ctrl.clearOperation();
+  ctrl.getState().name = 'new-vm';
+  ctrl.setPath('diskPath', 'D:\\Disks\\new.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+  const newOpId = ctrl.getState().operation.operationId;
+  assert.notEqual(newOpId, oldOpId);
+  assert.equal(ctrl.getState().operation.status, 'running');
+  assert.equal(ctrl.getState().operation.vmName, 'new-vm');
+
+  // Deliver the delayed cancel response for oldOpId
+  resolveOldCancel();
+  await oldCancelPromise;
+
+  // New operation must remain untouched and running
+  assert.equal(ctrl.getState().operation.operationId, newOpId);
+  assert.equal(ctrl.getState().operation.vmName, 'new-vm');
+  assert.equal(ctrl.getState().operation.status, 'running');
+
+  // Override opId check by polling new operation directly
+  ctrl.getState().operation.operationId = 'op-new';
+  await ctrl.pollOperationStatus({ force: true });
+  assert.equal(newOpStatusCalls, 1);
+  assert.equal(ctrl.getState().operation.status, 'done');
 
   ctrl.destroy();
   host.bridge.destroy();

@@ -2012,6 +2012,315 @@ button {
   }
 }
 
+/* ── Alpha.6: Locked VM Specs & Disk Controller Switcher ── */
+.gg-locked-vm-specs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.gg-vm-ctrl-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px 9px;
+  background: var(--gg-card-inset);
+  border-top: 1px solid var(--gg-divider);
+}
+
+.gg-vm-ctrl-label {
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.gg-vm-ctrl-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-vm-ctrl-hint {
+  flex: 1 0 100%;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.gg-select-sm {
+  height: 25px;
+  padding: 0 24px 0 8px;
+  font-size: var(--fs-12);
+}
+
+/* ── Alpha.6: Progress Substep, Elapsed, Timings & Diagnostics ── */
+.gg-op-substep {
+  font-size: 11.5px;
+  color: var(--accent-soft-text);
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.gg-op-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.gg-op-elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.gg-op-timings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.gg-timing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-timing-dur {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+/* ── Alpha.6: Result Config Badges, Fallback Warning & First-Boot Tips ── */
+.gg-result-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.gg-result-timings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.gg-tips-card {
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-shadow: var(--shadow-card);
+}
+
+.gg-tips-title {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+}
+
+.gg-tips-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
+/* ── Alpha.6: Cache Storage & Safe Cleanup Card ── */
+.gg-cache-card {
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+
+.gg-cache-card[open] > .gg-disclosure-summary .gg-guide-chevron {
+  transform: rotate(90deg);
+}
+
+.gg-cache-body {
+  border-top: 1px solid var(--gg-divider);
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gg-cache-safety {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.gg-cache-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.gg-cache-path-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gg-cache-path-val {
+  font-family: var(--font-mono);
+  color: var(--text-code);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.gg-cache-buckets {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--gg-card-inset);
+}
+
+.gg-cache-bucket {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+}
+
+.gg-cache-bucket + .gg-cache-bucket {
+  border-top: 1px solid var(--gg-divider);
+}
+
+.gg-cache-bucket-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.gg-cache-bucket-left.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gg-cache-bucket-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.gg-cache-bucket-title {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+
+.gg-cache-bucket-sub {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-cache-bucket-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gg-cache-bucket-size {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-cache-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-cache-busy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--notice-soft);
+  border: 1px solid var(--notice-border);
+  font-size: var(--fs-12);
+  color: var(--warn-text);
+}
+
+.gg-cache-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  font-size: var(--fs-12);
+  color: var(--danger-text);
+}
+
+.gg-btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.gg-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+/* ── Alpha.6: Space & Time Budget Banner ── */
+.gg-budget-note {
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--gg-card-inset);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
 /* ── Narrow viewport adaptation (keeps 630px Reims-Go host viewport 4-up & horizontal!) ── */
 @media (max-width: 480px) {
   .gg-kpi-grid {
@@ -2040,6 +2349,13 @@ button {
   }
   .gg-stepper {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .gg-vm-ctrl-bar,
+  .gg-cache-bucket,
+  .gg-cache-busy,
+  .gg-cache-confirm {
+    flex-direction: column;
+    align-items: stretch;
   }
   .gg-footer {
     flex-wrap: wrap;

@@ -23,6 +23,7 @@ func inspectHost(ctx context.Context, host *Host) {
 	memory.Length = uint32(unsafe.Sizeof(memory))
 	if ok, _, _ := kernel32.NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&memory))); ok != 0 {
 		host.TotalRAMGB = float64(memory.TotalPhys) / (1 << 30)
+		host.AvailableRAMGB = float64(memory.AvailPhys) / (1 << 30)
 	}
 	probe, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()

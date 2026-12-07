@@ -382,7 +382,7 @@ func MissingBuildCacheBytes(opts BuildOptions, manifest Manifest) int64 {
 			name = asset.Name
 		}
 		dest := filepath.Join(opts.CacheDir, name)
-		if info, err := os.Lstat(dest); err != nil || !isRegularReleaseAsset(info) || info.Size() != asset.Size {
+		if info, err := os.Lstat(dest); opts.CacheDir == "" || err != nil || !isRegularReleaseAsset(info) || info.Size() != asset.Size {
 			missing += asset.Size
 		}
 	}

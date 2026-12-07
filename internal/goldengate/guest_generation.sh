@@ -96,8 +96,10 @@ pinned() {
 }
 
 generate_repairs() {
+    printf 'GG_STEP bootstrap-inputs\n'
     progress prepare 25 'Preparing Apple system, Rosetta and KDK inputs'
     gg_stage='GG_BOOTSTRAP_KC: preparing the target kernel and Rosetta'
+    printf 'GOLDENGATE_STAGE=bootstrap-make\n'
     "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/bootstrap-prepare"         --only golden_gate_userspace --only darwin27_kernel
     local G=pipeline/inputs/golden/26B131
     local payload kernel fs dyld kdkroot rel prep SYS scratch_mib free_kib tree_kib B bootkc
@@ -147,6 +149,7 @@ generate_repairs() {
     sudo -n ditto --rsrc --extattr --acl "$work/kdk-intel" "$SYS/$sle"
     sudo -n install -o root -g wheel -m 644 "$kernel" "$SYS/System/Library/Kernels/kernel"
     pinned 8117f0996bd735792bac41c5a4233e41d12562a7e81170e5ef81e93a352179f9 /usr/bin/kmutil
+    printf 'GOLDENGATE_STAGE=bootstrap-kc\n'
     progress prepare 40 'Linking the bootstrap BootKC with Tahoe kmutil'
     gg_stage='GG_BOOTSTRAP_KC: kmutil create on scratch System build 26B131'
     B=/.darwin27-kc-build

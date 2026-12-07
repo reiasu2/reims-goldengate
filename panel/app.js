@@ -13,6 +13,11 @@
   const WINDOWS_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
   const SSH_USER_RE = /^[A-Za-z0-9._-]+$/;
   const STEP_ORDER = ['download', 'prepare', 'assemble', 'upload', 'complete'];
+  const DISK_CONTROLLERS = ['nvme', 'virtio', 'ahci'];
+  const HIGH_RESOLUTIONS = ['2560x1440', '2560x1600', '3840x2160'];
+  const RESOLUTION_OPTIONS = ['1280x800', '1440x900', '1920x1080', '2560x1440', '2560x1600', '3840x2160'];
+  const CACHE_SCOPES = ['downloads', 'partial', 'generated', 'staleWorkspaces'];
+  const PLUGIN_VERSION = '0.1.0-alpha.6';
   const PSP_DOWNLOAD_URL = 'https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg';
   const OP_NOT_FOUND_MARKER = 'GG_OPERATION_NOT_FOUND';
   const OP_NOT_FOUND_CODE = -32004;
@@ -76,7 +81,7 @@
       guideTitle: '快速上手教程',
       guideSubtitle: '3 步完成构建、导入与安全启动',
       guideStep1Title: '准备供体与环境',
-      guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，目标分区至少留出 120 GiB 空闲空间；构建会在宿主工作目录挂载临时稀疏工作盘，无需把供体自身虚拟盘扩到 200+ GB。',
+      guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，按目标盘容量预留空间（80 GiB 盘目标卷 ≥ 120 GiB；默认 128 GiB 盘独立工作卷 ≥ 200 GiB、独立目标卷 ≥ 136 GiB、同卷 ≥ 264 GiB）；构建会在宿主工作目录挂载临时稀疏工作盘，无需把供体自身虚拟盘扩到 200+ GB。',
       guideStep1Line2: '在 macOS 26 Tahoe（25G342）供体安装 Xcode Command Line Tools（xcode-select --install），配置免密 SSH 与 sudo（如需自定义私钥可在下方填写本机私钥路径），用实际免密 SSH 账户跑完下方预检命令后正常关机；并准备好本地 25G342 KDK。',
       guideStep1Line3: '默认构建会自动获取固定独立版 CPython 3.14.10 与 Dortania PatcherSupportPkg 2.0.5 并在供体现场生成内核修补材料（无需在供体手动安装 Python，首次需要额外时间），后续构建自动复用本机生成缓存或已验证的手工 r44 缓存；选择 Release Manifest 时仅使用清单声明的附件。',
       guideStep1Line4: '构建期间仅在一次性隔离快照中使用临时 OpenCore 放宽 SIP/AMFI 权限以完成目标盘 firmlink 装配，结束后立即销毁，不会改动供体原盘、原 OpenCore 或原始 SIP 设置。',
@@ -125,6 +130,7 @@
       launching: '正在启动…',
       vmStateRunning: '运行中',
       vmStateStopped: '已停机',
+      vmStateSuspended: '已挂起',
       vmBuildTag: '构建 {build}',
       vmTampered: '引导被覆盖 · 启动时自动恢复',
       vmBackupProtected: '已受备份保护',
@@ -219,7 +225,7 @@
       fieldDiskSizeHint: '最小 {min} GiB，推荐 128 GiB 或 256 GiB。',
       errDiskSizeInvalid: '磁盘大小不能小于 {min} GiB。',
       fieldWorkDir: '临时工作目录',
-      fieldWorkDirDefault: '默认使用系统临时目录（建议至少保留 {minFree} GiB 可用空间）。',
+      fieldWorkDirDefault: '留空默认使用插件数据目录（<pluginDataDir>），建议按下方空间预算预留可用空间。',
       sectionImportFiles: '已有磁盘与引导文件',
       fieldImportDisk: '系统磁盘镜像（必选）',
       fieldImportDiskDesc: '选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。',
@@ -245,7 +251,70 @@
       unitCores: '核',
       fieldMemory: '内存容量',
       fieldMemoryDesc: '宿主总内存 {total} GB，建议分配 {rec} GB。',
+      fieldMemoryDescWithAvail: '宿主总内存 {total} GB（当前可用 {avail} GB），建议分配 {rec} GB。',
+      fieldMemoryDescTight: '宿主总内存 {total} GB（当前可用 {avail} GB）— 当前宿主可用内存偏紧，建议先关闭占用内存的程序（表单默认按最低 4 GB 占位）。',
+      fieldDiskController: '磁盘控制器',
+      fieldDiskControllerDesc: '默认使用 NVMe 控制器；若遇旧版运行时不支持将自动回退到 AHCI。',
+      diskControllerNvme: 'NVMe（推荐，兼容性与性能均衡）',
+      diskControllerVirtio: 'VirtIO（实验，配合新版运行时 I/O 更快）',
+      diskControllerAhci: 'AHCI / SATA（兼容回退，较慢）',
+      diskControllerShortNvme: 'NVMe',
+      diskControllerShortVirtio: 'VirtIO',
+      diskControllerShortAhci: 'AHCI',
       fieldResolution: '显示分辨率',
+      fieldResolutionDesc: '推荐 1920×1080 或 1440×900；高分辨率（2.5K/4K）叠加 macOS 27 Liquid Glass 实时模糊容易卡顿。',
+      resOpt1280x800: '1280 × 800',
+      resOpt1440x900: '1440 × 900（低负载流畅推荐）',
+      resOpt1920x1080: '1920 × 1080（推荐默认 · Full HD）',
+      resOpt2560x1440: '2560 × 1440 (QHD)',
+      resOpt2560x1600: '2560 × 1600 (Retina)',
+      resOpt3840x2160: '3840 × 2160 (4K UHD)',
+      vmCtrlLabel: '磁盘控制器',
+      vmCtrlApply: '切换控制器',
+      vmCtrlApplying: '切换中…',
+      vmCtrlSuspendedHint: '虚拟机已挂起，恢复并停机后可切换',
+      vmCtrlUnavailableHint: '当前状态不可切换（请确认虚拟机已完全停机）',
+      vmCtrlSucceeded: '已将虚拟机 {name} 的磁盘控制器切换为 {to}（原 {from}）。',
+      vmCtrlSucceededNoPrev: '已将虚拟机 {name} 的磁盘控制器切换为 {to}。',
+      vmCtrlFailed: '切换虚拟机 {name} 磁盘控制器失败：{err}',
+      vmSpecCores: '{n} 核',
+      opElapsed: '已用时间 {dur}',
+      copyDiagnostics: '复制诊断摘要',
+      copyDiagnosticsDone: '已复制诊断摘要',
+      copyDiagnosticsFailed: '复制失败',
+      resultGPUInjected: 'GPU 驱动已注入',
+      resultControllerFallbackTitle: '磁盘控制器已回退到 AHCI',
+      resultTipsTitle: '首启防卡顿建议',
+      resultTipIndexing: '首次启动后 macOS 会在后台执行 Spotlight 索引与 Photos 分析，建议静置数分钟待 CPU 占用回落后再操作。',
+      resultTipLiquidGlass: '如界面或动画卡顿，可在 macOS「系统设置 → 辅助功能 → 显示」中开启「降低透明度」与「减少动态效果」以减轻 Liquid Glass 实时模糊压力。',
+      cacheTitle: '缓存与临时文件',
+      cacheSafetyNote: '安全清理仅删除插件缓存与残留临时目录，绝不会删除虚拟机磁盘、OpenCore 引导或你手动选择的外部 KDK/IPSW 文件。',
+      cacheDirLabel: '缓存目录：',
+      cacheWorkDirLabel: '数据目录：',
+      cacheSummarySub: '{n} 项可清理',
+      cacheSummaryEmpty: '暂无可清理缓存',
+      cacheScopeDownloads: '自动下载缓存',
+      cacheScopeDownloadsDesc: 'IPSW、Tahoe 安装器、PSP 与独立版 CPython',
+      cacheScopePartial: '中断下载残留 (.part)',
+      cacheScopePartialDesc: '未完成下载留下的临时分片文件',
+      cacheScopeGenerated: '供体现场生成缓存',
+      cacheScopeGeneratedDesc: '可复用的内核修补生成产物（保留手工 source-inputs）',
+      cacheScopeStaleWorkspaces: '残留临时工作目录',
+      cacheScopeStaleWorkspacesDesc: '中断构建留下的 goldengate-* 临时目录',
+      cacheBucketCount: '{n} 项',
+      cacheCleanOne: '清理',
+      cacheCleanSelected: '清理所选',
+      cacheCleanAll: '一键清理全部缓存',
+      cacheCleaning: '清理中…',
+      cacheConfirmYes: '确认清理',
+      cacheConfirmPrompt: '确认安全清理所选缓存（预计释放 {size}）？不会影响虚拟机磁盘或外部文件。',
+      cacheCleanSucceeded: '已安全清理 {count} 项缓存，释放 {size}。',
+      cacheCleanFailed: '清理缓存失败：{err}',
+      cacheExternalBusy: '检测到其它进程正在执行任务，缓存清理已暂时禁用；任务结束后可刷新状态以解锁。',
+      cacheRefreshLock: '刷新状态',
+      spaceBudgetNote: '空间与耗时预期：独立工作卷 ≥ {sep} GiB、独立目标卷 ≥ {target} GiB、工作与目标同卷 ≥ {same} GiB{missingNote}；首次联网下载约 44 GB，首次冷构建约 1.5–2 小时。',
+      spaceBudgetMissingSuffix: '（若缓存与工作/目标同卷再叠加缺失缓存 {missing}；独立缓存卷单独计入）',
+      fieldWorkDirBudget: '留空默认使用插件数据目录（<pluginDataDir>）；独立工作卷约需 {sep} GiB，独立目标卷约需 {target} GiB，与目标同卷约需 {same} GiB{missingNote}。',
       fieldGPU: '图形适配器',
       fieldGPUAuto: '自动选择最佳 GPU',
       fieldInjectGPU: '注入 Reims GPU 驱动（kext）',
@@ -357,7 +426,7 @@
       guideTitle: 'Quick Start Guide',
       guideSubtitle: '3 steps to build, import & launch',
       guideStep1Title: 'Prepare Donor & Environment',
-      guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, with at least 120 GiB free space on the target drive; builds attach a temporary sparse scratch disk in the host work directory, so you do not need to expand the donor VM disk to 200+ GB.',
+      guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, and reserve space for your target disk size (80 GiB disk: ≥ 120 GiB target; default 128 GiB disk: ≥ 200 GiB work / ≥ 136 GiB target / ≥ 264 GiB same volume); builds attach a temporary sparse scratch disk in the host work directory, so you do not need to expand the donor VM disk to 200+ GB.',
       guideStep1Line2: 'On your macOS 26 Tahoe (25G342) donor, install Xcode Command Line Tools (xcode-select --install), configure passwordless SSH & sudo (optionally specify a local SSH private key path below), run the precheck command below via the actual SSH account, then shut down cleanly; also prepare the local 25G342 KDK.',
       guideStep1Line3: 'Default builds automatically fetch pinned standalone CPython 3.14.10 and Dortania PatcherSupportPkg 2.0.5 to build kernel repairs on the donor (no manual Python install on the donor required; first build takes longer), and reuse the local generated cache or verified manual r44 cache on subsequent runs. A Release Manifest uses only its declared assets.',
       guideStep1Line4: 'During build, a one-time isolated snapshot boots with a temporary OpenCore to relax SIP/AMFI only for target disk firmlink assembly and is destroyed immediately afterward — your original donor disk, OpenCore image, and SIP settings are never modified.',
@@ -406,6 +475,7 @@
       launching: 'Starting…',
       vmStateRunning: 'Running',
       vmStateStopped: 'Stopped',
+      vmStateSuspended: 'Suspended',
       vmBuildTag: 'Build {build}',
       vmTampered: 'Boot overwritten · Auto-restores on launch',
       vmBackupProtected: 'Backup protected',
@@ -500,7 +570,7 @@
       fieldDiskSizeHint: 'Minimum {min} GiB; 128 GiB or 256 GiB recommended.',
       errDiskSizeInvalid: 'Disk size must be at least {min} GiB.',
       fieldWorkDir: 'Work Directory',
-      fieldWorkDirDefault: 'Uses system temp directory (at least {minFree} GiB free space recommended).',
+      fieldWorkDirDefault: 'Leave blank to use the plugin data directory (<pluginDataDir>) by default.',
       sectionImportFiles: 'Existing Disk & Boot Files',
       fieldImportDisk: 'System Disk Image (Required)',
       fieldImportDiskDesc: 'Pick an existing macOS 27 disk image (.qcow2 / .img / .vmdk / .raw).',
@@ -526,7 +596,70 @@
       unitCores: 'cores',
       fieldMemory: 'Memory',
       fieldMemoryDesc: 'Host has {total} GB RAM; {rec} GB recommended.',
+      fieldMemoryDescWithAvail: 'Host has {total} GB RAM ({avail} GB available); {rec} GB recommended.',
+      fieldMemoryDescTight: 'Host has {total} GB RAM ({avail} GB available) — host available memory is tight; close memory-heavy apps first (form defaults to the 4 GB minimum).',
+      fieldDiskController: 'Disk Controller',
+      fieldDiskControllerDesc: 'Defaults to NVMe; older runtimes without controller switching fall back to AHCI automatically.',
+      diskControllerNvme: 'NVMe (Recommended — balanced compatibility & speed)',
+      diskControllerVirtio: 'VirtIO (Experimental — faster I/O on newer runtimes)',
+      diskControllerAhci: 'AHCI / SATA (Compatibility fallback, slower)',
+      diskControllerShortNvme: 'NVMe',
+      diskControllerShortVirtio: 'VirtIO',
+      diskControllerShortAhci: 'AHCI',
       fieldResolution: 'Display Resolution',
+      fieldResolutionDesc: 'Prefer 1920×1080 or 1440×900; high resolutions (2.5K/4K) with macOS 27 Liquid Glass live blur can feel sluggish.',
+      resOpt1280x800: '1280 × 800',
+      resOpt1440x900: '1440 × 900 (Low-load smooth)',
+      resOpt1920x1080: '1920 × 1080 (Recommended · Full HD)',
+      resOpt2560x1440: '2560 × 1440 (QHD)',
+      resOpt2560x1600: '2560 × 1600 (Retina)',
+      resOpt3840x2160: '3840 × 2160 (4K UHD)',
+      vmCtrlLabel: 'Disk controller',
+      vmCtrlApply: 'Switch',
+      vmCtrlApplying: 'Switching…',
+      vmCtrlSuspendedHint: 'VM is suspended; resume and shut down before switching',
+      vmCtrlUnavailableHint: 'Controller cannot be switched in the current state (ensure the VM is fully stopped)',
+      vmCtrlSucceeded: 'Switched VM {name} disk controller to {to} (was {from}).',
+      vmCtrlSucceededNoPrev: 'Switched VM {name} disk controller to {to}.',
+      vmCtrlFailed: 'Failed to switch disk controller for VM {name}: {err}',
+      vmSpecCores: '{n} cores',
+      opElapsed: 'Elapsed {dur}',
+      copyDiagnostics: 'Copy Diagnostics',
+      copyDiagnosticsDone: 'Copied!',
+      copyDiagnosticsFailed: 'Copy failed',
+      resultGPUInjected: 'GPU kexts injected',
+      resultControllerFallbackTitle: 'Disk controller fell back to AHCI',
+      resultTipsTitle: 'First-Boot Smoothness Tips',
+      resultTipIndexing: 'After first boot, macOS runs Spotlight indexing and Photos analysis in the background — give it a few minutes for CPU usage to settle.',
+      resultTipLiquidGlass: 'If animations feel sluggish, enable “Reduce transparency” and “Reduce motion” under System Settings → Accessibility → Display to ease Liquid Glass blur load.',
+      cacheTitle: 'Cache & Temp Storage',
+      cacheSafetyNote: 'Safe cleanup only removes plugin caches and stale temp folders; it never touches VM disks, OpenCore images, or external files you picked manually.',
+      cacheDirLabel: 'Cache dir:',
+      cacheWorkDirLabel: 'Data dir:',
+      cacheSummarySub: '{n} item(s)',
+      cacheSummaryEmpty: 'No cached files',
+      cacheScopeDownloads: 'Auto-downloaded files',
+      cacheScopeDownloadsDesc: 'IPSW, Tahoe installer, PSP, and standalone CPython',
+      cacheScopePartial: 'Partial downloads (.part)',
+      cacheScopePartialDesc: 'Incomplete temporary download files',
+      cacheScopeGenerated: 'Generated repair cache',
+      cacheScopeGeneratedDesc: 'Reusable on-donor generated repair outputs (keeps manual source-inputs)',
+      cacheScopeStaleWorkspaces: 'Stale temp workspaces',
+      cacheScopeStaleWorkspacesDesc: 'Leftover goldengate-* directories from interrupted builds',
+      cacheBucketCount: '{n} item(s)',
+      cacheCleanOne: 'Clean',
+      cacheCleanSelected: 'Clean Selected',
+      cacheCleanAll: 'Clean All Cache',
+      cacheCleaning: 'Cleaning…',
+      cacheConfirmYes: 'Confirm Clean',
+      cacheConfirmPrompt: 'Confirm safe cleanup of selected cache (~{size})? VM disks and external files are never touched.',
+      cacheCleanSucceeded: 'Safely removed {count} cached item(s), freeing {size}.',
+      cacheCleanFailed: 'Failed to clear cache: {err}',
+      cacheExternalBusy: 'Another process is currently running an operation, so cache cleanup is temporarily disabled. Refresh status once it finishes.',
+      cacheRefreshLock: 'Refresh Status',
+      spaceBudgetNote: 'Space & time estimate: separate work volume ≥ {sep} GiB, separate target volume ≥ {target} GiB, same volume ≥ {same} GiB{missingNote}; first online download ~44 GB, first cold build ~1.5–2 hours.',
+      spaceBudgetMissingSuffix: ' (add {missing} missing cache if cache shares that volume; separate cache volume is budgeted separately)',
+      fieldWorkDirBudget: 'Leave blank to use the plugin data directory (<pluginDataDir>); separate work volume ~{sep} GiB, separate target volume ~{target} GiB, same volume ~{same} GiB{missingNote}.',
       fieldGPU: 'Graphics Adapter',
       fieldGPUAuto: 'Auto-select best GPU',
       fieldInjectGPU: 'Inject Reims GPU Kexts',
@@ -623,21 +756,187 @@
     return `${Math.round(n)} B`;
   }
 
+  function formatDuration(seconds) {
+    const n = Number(seconds);
+    if (!Number.isFinite(n) || n < 0) return '';
+    const total = Math.floor(n);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) {
+      return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+    }
+    if (m > 0) {
+      return `${m}m ${String(s).padStart(2, '0')}s`;
+    }
+    return `${s}s`;
+  }
+
+  function normalizeDiskControllerOrEmpty(raw) {
+    const val = String(raw || '').trim().toLowerCase();
+    return DISK_CONTROLLERS.includes(val) ? val : '';
+  }
+
+  function normalizeDiskController(raw) {
+    return normalizeDiskControllerOrEmpty(raw) || 'nvme';
+  }
+
+  function diskControllerShortLabel(locale, ctrl) {
+    const c = normalizeDiskControllerOrEmpty(ctrl);
+    if (c === 'virtio') return translate(locale, 'diskControllerShortVirtio');
+    if (c === 'ahci') return translate(locale, 'diskControllerShortAhci');
+    if (c === 'nvme') return translate(locale, 'diskControllerShortNvme');
+    return String(ctrl || '').trim();
+  }
+
+  function canChangeVMDiskController(vm) {
+    if (!vm || typeof vm !== 'object') return false;
+    if (typeof vm.canChangeDiskController === 'boolean') {
+      return vm.canChangeDiskController;
+    }
+    return String(vm.state || '').toLowerCase() === 'stopped' && !vm.suspended;
+  }
+
+  function computeSpaceBudget(status, diskSizeGiB) {
+    const st = status || {};
+    const sb = (st.spaceBudget && typeof st.spaceBudget === 'object') ? st.spaceBudget : null;
+    const minDisk = (Number(st.minDiskSizeGiB) > 0) ? Math.round(Number(st.minDiskSizeGiB)) : 80;
+    const parsedDisk = Number(diskSizeGiB);
+    const disk = (Number.isFinite(parsedDisk) && parsedDisk >= minDisk) ? Math.round(parsedDisk) : minDisk;
+    const sepOverhead = (sb && Number(sb.workSeparateOverheadGiB) > 0) ? Math.round(Number(sb.workSeparateOverheadGiB)) : 72;
+    const targetOverhead = (sb && Number(sb.targetOverheadGiB) > 0) ? Math.round(Number(sb.targetOverheadGiB)) : 8;
+    const sameDiskMult = (sb && Number(sb.sameVolumeDiskMultiplier) > 0) ? Number(sb.sameVolumeDiskMultiplier) : 2;
+    const sameExtra = (sb && Number(sb.sameVolumeExtraGiB) > 0) ? Math.round(Number(sb.sameVolumeExtraGiB)) : 8;
+    const targetFloorGiB = (sb && Number(sb.targetMinFreeGiB) > 0)
+      ? Math.round(Number(sb.targetMinFreeGiB))
+      : ((Number(st.minFreeSpaceGiB) > 0) ? Math.round(Number(st.minFreeSpaceGiB)) : 120);
+    const sepGiB = disk + sepOverhead;
+    const targetGiB = Math.max(targetFloorGiB, disk + targetOverhead);
+    const sameGiB = Math.max(sepGiB, Math.round(sameDiskMult * disk) + sameExtra);
+    const cacheMissingBytes = (sb && Number(sb.cacheMissingBytes) > 0) ? Number(sb.cacheMissingBytes) : 0;
+    return { sepGiB, targetGiB, sameGiB, targetMinFreeGiB: targetGiB, cacheMissingBytes };
+  }
+
+  function normalizeTimings(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const dur = Number(item.durationSeconds);
+      if (!Number.isFinite(dur) || dur < 0) continue;
+      out.push({
+        step: String(item.step || '').trim(),
+        label: String(item.label || item.step || '').trim(),
+        durationSeconds: Math.floor(dur),
+      });
+    }
+    return out;
+  }
+
+  function buildDiagnosticSummary(state) {
+    const st = (state && state.status) || {};
+    const host = st.host || {};
+    const op = state && state.operation;
+    const res = op && op.result;
+    const lines = [];
+    const ver = st.targetVersion || '27.2.1';
+    const bld = st.targetBuild || '26B131';
+    const donorBld = st.donorBuild || '25G342';
+    const rt = st.runtimeCommit || 'unknown';
+    const pluginVer = (st && st.pluginVersion) || PLUGIN_VERSION;
+    lines.push(`Golden Gate v${pluginVer} · macOS ${ver} (${bld}) · Donor ${donorBld} · Runtime ${rt}`);
+    if (op) {
+      const opLine = [
+        `Mode: ${op.mode || state.mode || 'build'}`,
+        `VM: ${op.vmName || state.name || ''}`,
+        `Status: ${op.status || ''}`,
+        `Step: ${op.step || ''} (${Number.isFinite(Number(op.progress)) ? op.progress : 0}%)`,
+      ].join(' · ');
+      lines.push(opLine);
+      if (op.substep) lines.push(`Substep: ${op.substep}`);
+      if (op.elapsedSeconds !== null && op.elapsedSeconds !== undefined && Number.isFinite(Number(op.elapsedSeconds))) {
+        lines.push(`Elapsed: ${formatDuration(op.elapsedSeconds)}`);
+      }
+      const timings = normalizeTimings(op.timings);
+      if (timings.length > 0) {
+        lines.push(`Timings: ${timings.map((tm) => `${tm.label || tm.step}=${formatDuration(tm.durationSeconds)}`).join(', ')}`);
+      }
+    }
+    const submittedCtrl = (op && op.requestedDiskController)
+      ? normalizeDiskControllerOrEmpty(op.requestedDiskController)
+      : '';
+    const requestedCtrl = submittedCtrl || normalizeDiskController(state && state.diskController);
+    const hasResult = Boolean(res && typeof res === 'object');
+    const effectiveCtrl = hasResult ? normalizeDiskControllerOrEmpty(res.diskController) : '';
+    const ctrl = hasResult ? (effectiveCtrl || 'unknown') : requestedCtrl;
+    const resolution = (res && res.resolution) || (state && state.resolution) || '1920x1080';
+    const cpus = (res && res.cpus) || (state && state.cpus) || 4;
+    const mem = (res && res.memory) || `${(state && state.memGB) || 8}G`;
+    const graphics = (res && res.graphics)
+      || (state && ((state.mode === 'import' ? state.importInjectGPU : state.buildInjectGPU) && st.prebuiltKextsReady ? 'reims-vgpu' : 'default'))
+      || 'default';
+    const gpu = (res && res.gpu) || (state && state.gpu) || 'auto';
+    const configParts = [`diskController=${ctrl}`];
+    if (hasResult && !effectiveCtrl && submittedCtrl) {
+      configParts.push(`requestedDiskController=${submittedCtrl}`);
+    }
+    configParts.push(
+      `resolution=${resolution}`,
+      `cpus=${cpus}`,
+      `memory=${mem}`,
+      `graphics=${graphics}`,
+      `gpu=${gpu}`,
+    );
+    lines.push(`Config: ${configParts.join(' · ')}`);
+    if (res && res.diskControllerFallback) {
+      lines.push(`Controller fallback: ${res.diskControllerFallback}`);
+    }
+    const availRam = Number(host.availableRAMGB);
+    const ramDesc = (Number.isFinite(availRam) && availRam > 0)
+      ? `${host.totalRAMGB || '?'} GB (${Math.round(availRam * 10) / 10} GB available)`
+      : `${host.totalRAMGB || '?'} GB`;
+    lines.push(`Host: ${host.os || 'unknown'}/${host.arch || 'unknown'} · ${host.logicalCPUs || '?'} threads · RAM ${ramDesc}`);
+    if (op && op.error) {
+      lines.push(`Error: ${op.error}`);
+    }
+    return lines.join('\n');
+  }
+
   function recommendedCPUs(host) {
     const total = Math.max(Number(host?.logicalCPUs) || 4, 1);
-    if (total <= 2) return total;
-    if (total <= 4) return 2;
-    if (total <= 8) return 4;
-    if (total <= 16) return Math.min(8, Math.floor(total / 2));
-    return Math.min(12, Math.floor(total / 2));
+    let rec;
+    if (total <= 2) rec = total;
+    else if (total <= 4) rec = 2;
+    else if (total <= 8) rec = 4;
+    else if (total <= 16) rec = Math.min(8, Math.floor(total / 2));
+    else rec = Math.min(12, Math.floor(total / 2));
+
+    const avail = Number(host?.availableRAMGB);
+    if (Number.isFinite(avail) && avail > 0 && avail < 10) {
+      return Math.min(rec, 4);
+    }
+    return rec;
+  }
+
+  function isAvailableMemoryTight(host) {
+    const avail = Number(host && host.availableRAMGB);
+    if (!Number.isFinite(avail) || avail <= 0) return false;
+    return Math.floor(avail * 0.55) < 4;
   }
 
   function recommendedMemoryGB(host) {
     const total = Math.max(Number(host?.totalRAMGB) || 16, 4);
-    if (total <= 8) return 4;
-    if (total <= 16) return 8;
-    if (total <= 32) return 16;
-    return 16;
+    let base;
+    if (total <= 8) base = 4;
+    else if (total <= 16) base = 8;
+    else base = 16;
+
+    const avail = Number(host?.availableRAMGB);
+    if (Number.isFinite(avail) && avail > 0) {
+      const availCap = Math.max(4, Math.floor(avail * 0.55));
+      return Math.max(4, Math.min(base, availCap));
+    }
+    return base;
   }
 
   function memoryMaxGB(host) {
@@ -812,6 +1111,7 @@
       memory: `${memGB}G`,
       resolution: state.resolution || '1920x1080',
       gpu: state.gpu || 'auto',
+      diskController: normalizeDiskController(state.diskController),
       start: Boolean(state.startAfter),
     };
 
@@ -972,6 +1272,7 @@
   function createPanelController(options) {
     const bridge = options.bridge;
     const doc = options.doc || null;
+    const clipboard = options.clipboard || null;
     const pollIntervalMs = typeof options.pollIntervalMs === 'number' ? options.pollIntervalMs : 2500;
     const idGenerator = options.generateOperationId || generateOperationId;
     const listeners = new Set();
@@ -990,6 +1291,7 @@
       targetDir: '',
       cpus: 4,
       memGB: 8,
+      diskController: 'nvme',
       resolution: '1920x1080',
       gpu: 'auto',
       startAfter: false,
@@ -1047,6 +1349,25 @@
       repairedVMName: '',
       repairError: '',
       repairErrorVMName: '',
+
+      // Locked VM disk controller switching
+      vmDiskControllerDrafts: {},
+      changingControllerVMName: '',
+      changedControllerVMName: '',
+      changedControllerTo: '',
+      changedControllerFrom: '',
+      changeControllerError: '',
+      changeControllerErrorVMName: '',
+
+      // Diagnostic copy feedback
+      diagCopied: false,
+      diagCopyError: '',
+
+      // Cache cleanup state
+      cacheSelectedScopes: {},
+      cacheConfirmScopes: null,
+      clearingCache: false,
+      cacheFeedback: null,
     };
 
     let ipswReqSeq = 0;
@@ -1095,7 +1416,7 @@
     }
 
     function applyActiveOperation(op, extra) {
-      if (!op || typeof op !== 'object') return;
+      if (!op || typeof op !== 'object') return false;
       const prev = state.operation;
       const nextOpId = op.operationId || (prev ? prev.operationId : '');
       const nextStatus = normalizeOperationStatus(op.status) || 'running';
@@ -1106,14 +1427,30 @@
         && isTerminalOperationStatus(normalizeOperationStatus(prev.status))
         && isActiveOperationStatus(nextStatus)
       ) {
-        return;
+        return false;
       }
       const nextStep = (typeof op.step === 'string' && STEP_ORDER.includes(op.step))
         ? op.step
         : (prev && STEP_ORDER.includes(prev.step) ? prev.step : 'download');
       const autoStarted = (extra && extra.autoStarted !== undefined)
         ? Boolean(extra.autoStarted)
-        : (prev ? Boolean(prev.autoStarted) : false);
+        : (prev && prev.operationId === nextOpId ? Boolean(prev.autoStarted) : false);
+      const requestedDiskController = (extra && extra.requestedDiskController !== undefined)
+        ? normalizeDiskControllerOrEmpty(extra.requestedDiskController)
+        : (op.requestedDiskController !== undefined
+          ? normalizeDiskControllerOrEmpty(op.requestedDiskController)
+          : (prev && prev.operationId === nextOpId ? normalizeDiskControllerOrEmpty(prev.requestedDiskController) : ''));
+      const accepted = (extra && extra.accepted !== undefined)
+        ? Boolean(extra.accepted)
+        : true;
+
+      const nextElapsed = (op.elapsedSeconds !== undefined && op.elapsedSeconds !== null && Number.isFinite(Number(op.elapsedSeconds)) && Number(op.elapsedSeconds) >= 0)
+        ? Math.floor(Number(op.elapsedSeconds))
+        : (prev && prev.elapsedSeconds !== undefined ? prev.elapsedSeconds : null);
+      const nextTimings = Array.isArray(op.timings)
+        ? normalizeTimings(op.timings)
+        : (prev && Array.isArray(prev.timings) ? prev.timings : []);
+      const isTerminal = isTerminalOperationStatus(nextStatus);
 
       state.operation = {
         operationId: nextOpId,
@@ -1123,12 +1460,16 @@
         step: nextStep,
         progress: Number.isFinite(Number(op.progress)) ? Math.max(0, Math.min(100, Math.round(Number(op.progress)))) : 0,
         message: op.message !== undefined ? (op.message || '') : (prev ? prev.message : ''),
-        cancelable: nextStatus === 'canceling' ? false : (op.cancelable !== undefined ? Boolean(op.cancelable) : true),
+        substep: op.substep !== undefined ? String(op.substep || '') : '',
+        elapsedSeconds: nextElapsed,
+        timings: nextTimings,
+        cancelable: (isTerminal || nextStatus === 'canceling') ? false : (op.cancelable !== undefined ? Boolean(op.cancelable) : true),
         error: op.error || '',
         errorDetail: op.errorDetail || '',
         result: op.result || null,
         autoStarted,
-        accepted: true,
+        requestedDiskController,
+        accepted,
       };
       if (state.operation.mode === 'build' || state.operation.mode === 'import') {
         state.mode = state.operation.mode;
@@ -1145,6 +1486,22 @@
           state.startedVM = true;
         }
       }
+      return true;
+    }
+
+    async function settleOperationState(op, extra) {
+      const applied = applyActiveOperation(op, extra);
+      if (!applied) return false;
+      const isTerminal = isTerminalOperationStatus(normalizeOperationStatus(state.operation && state.operation.status));
+      if (isTerminal) {
+        opPollSeq += 1;
+        stopPolling();
+      }
+      notify();
+      if (isTerminal && !destroyed && !(extra && extra.skipStatusRefresh)) {
+        await refreshStatus();
+      }
+      return true;
     }
 
     async function pollOperationStatus(pollOptions) {
@@ -1160,6 +1517,8 @@
       const reqOpId = state.operation.operationId || '';
       const reqSeq = ++opPollSeq;
       inFlightPolls += 1;
+      let shouldRefreshAfterTerminal = false;
+      let pollResult = null;
       try {
         const res = await bridge.call('command.invoke', {
           command: 'operation-status',
@@ -1173,34 +1532,55 @@
           if (res.operation.operationId && reqOpId && res.operation.operationId !== reqOpId) {
             return null;
           }
-          applyActiveOperation(res.operation);
-          notify();
+          const applied = applyActiveOperation(res.operation);
+          if (applied) {
+            const isTerminal = isTerminalOperationStatus(normalizeOperationStatus(state.operation && state.operation.status));
+            if (isTerminal) {
+              opPollSeq += 1;
+              stopPolling();
+              shouldRefreshAfterTerminal = true;
+            }
+            notify();
+          }
         }
-        return res;
+        pollResult = res;
       } catch (err) {
         if (destroyed || reqSeq !== opPollSeq) return null;
         const cur = state.operation;
         if (!cur || !reqOpId || cur.operationId !== reqOpId) return null;
         if (isTerminalOperationStatus(normalizeOperationStatus(cur.status))) return null;
         if (isOperationNotFoundError(err, reqOpId)) {
-          stopPolling();
-          state.canceling = false;
           const errMsg = err && err.message ? err.message : String(err);
           const errDetail = (err && err.detail) || '';
-          state.operation = Object.assign({}, cur, {
+          const applied = applyActiveOperation({
+            operationId: cur.operationId,
+            mode: cur.mode,
+            vmName: cur.vmName,
             status: 'interrupted',
-            cancelable: false,
+            step: cur.step,
+            progress: cur.progress,
             message: t('interruptedNotFoundDesc', { id: reqOpId }),
+            substep: '',
+            cancelable: false,
             error: errMsg,
             errorDetail: errDetail,
-            accepted: true,
+            result: null,
           });
-          notify();
+          if (applied) {
+            opPollSeq += 1;
+            stopPolling();
+            notify();
+            shouldRefreshAfterTerminal = true;
+          }
         }
-        return null;
+        pollResult = null;
       } finally {
         inFlightPolls = Math.max(0, inFlightPolls - 1);
       }
+      if (shouldRefreshAfterTerminal && !destroyed) {
+        await refreshStatus();
+      }
+      return pollResult;
     }
 
     async function refreshStatus() {
@@ -1458,16 +1838,21 @@
         step: frozenMode === 'build' ? 'download' : 'prepare',
         progress: 0,
         message: '',
+        substep: '',
+        elapsedSeconds: null,
+        timings: [],
         cancelable: true,
         error: '',
         errorDetail: '',
         result: null,
         autoStarted: frozenStart,
+        requestedDiskController: normalizeDiskController(args.diskController),
         accepted: false,
       };
       notify();
       scrollElementIntoView(el('panel-progress'));
 
+      const submittedDiskController = normalizeDiskController(args.diskController);
       try {
         const res = await bridge.call('command.invoke', {
           command: frozenMode,
@@ -1476,14 +1861,13 @@
         if (destroyed) return null;
 
         if (res && res.operation && typeof res.operation === 'object') {
-          applyActiveOperation(res.operation, { autoStarted: frozenStart });
-          notify();
+          await settleOperationState(res.operation, { autoStarted: frozenStart, requestedDiskController: submittedDiskController });
           return res;
         }
 
         const resStatus = res ? normalizeOperationStatus(res.status) : '';
         if (isActiveOperationStatus(resStatus)) {
-          applyActiveOperation({
+          await settleOperationState({
             operationId: (res && res.operationId) || operationId,
             mode: frozenMode,
             vmName: frozenName,
@@ -1491,38 +1875,35 @@
             step: frozenMode === 'build' ? 'download' : 'prepare',
             progress: 0,
             message: '',
+            substep: '',
             cancelable: resStatus !== 'canceling',
             error: '',
             errorDetail: '',
             result: null,
-          }, { autoStarted: frozenStart });
-          notify();
+          }, { autoStarted: frozenStart, requestedDiskController: submittedDiskController });
           return res;
         }
 
         // Fallback for synchronous terminal response
-        opPollSeq += 1;
-        stopPolling();
-        state.canceling = false;
-        state.operation = {
+        const terminalStatus = isTerminalOperationStatus(resStatus) ? resStatus : 'done';
+        await settleOperationState({
           operationId: (res && res.operationId) || operationId,
           mode: frozenMode,
           vmName: (res && res.name) || frozenName,
-          status: 'done',
-          step: 'complete',
-          progress: 100,
-          message: '',
+          status: terminalStatus,
+          step: (res && typeof res.step === 'string' && STEP_ORDER.includes(res.step))
+            ? res.step
+            : (terminalStatus === 'done' ? 'complete' : state.operation.step),
+          progress: (res && Number.isFinite(Number(res.progress)))
+            ? Number(res.progress)
+            : (terminalStatus === 'done' ? 100 : state.operation.progress),
+          message: (res && typeof res.message === 'string') ? res.message : '',
+          substep: (res && typeof res.substep === 'string') ? res.substep : '',
           cancelable: false,
-          error: '',
-          errorDetail: '',
-          result: res,
-          autoStarted: frozenStart,
-          accepted: true,
-        };
-        if (frozenStart && res && !res.startError) {
-          state.startedVM = true;
-        }
-        notify();
+          error: (res && res.error) || '',
+          errorDetail: (res && res.errorDetail) || '',
+          result: terminalStatus === 'done' ? res : null,
+        }, { autoStarted: frozenStart, requestedDiskController: submittedDiskController });
         return res;
       } catch (err) {
         if (destroyed) return null;
@@ -1553,8 +1934,7 @@
 
         const snapStatus = snapshot ? normalizeOperationStatus(snapshot.status) : '';
         if (snapStatus === 'done') {
-          applyActiveOperation(snapshot, { autoStarted: frozenStart });
-          notify();
+          await settleOperationState(snapshot, { autoStarted: frozenStart });
           return null;
         }
         const isInterrupted = snapStatus === 'interrupted';
@@ -1567,20 +1947,26 @@
           ? snapshot.step
           : state.operation.step;
 
-        state.canceling = false;
-        state.operation = Object.assign({}, state.operation, {
+        await settleOperationState({
+          operationId: state.operation.operationId,
+          mode: state.operation.mode,
+          vmName: (snapshot && snapshot.vmName) || state.operation.vmName,
           step: nextStep,
           progress: (snapshot && Number.isFinite(Number(snapshot.progress)))
             ? Math.max(0, Math.min(100, Math.round(Number(snapshot.progress))))
             : state.operation.progress,
           message: (snapshot && typeof snapshot.message === 'string') ? snapshot.message : state.operation.message,
+          substep: (snapshot && typeof snapshot.substep === 'string') ? snapshot.substep : '',
+          elapsedSeconds: (snapshot && snapshot.elapsedSeconds !== undefined && snapshot.elapsedSeconds !== null && Number.isFinite(Number(snapshot.elapsedSeconds)))
+            ? Math.floor(Number(snapshot.elapsedSeconds))
+            : state.operation.elapsedSeconds,
+          timings: (snapshot && Array.isArray(snapshot.timings)) ? normalizeTimings(snapshot.timings) : (state.operation.timings || []),
           status: finalStatus,
           cancelable: false,
           error: finalError,
           errorDetail: finalDetail,
-          accepted: Boolean(snapshot),
-        });
-        notify();
+          result: null,
+        }, { autoStarted: frozenStart, accepted: Boolean(snapshot) });
         return null;
       }
     }
@@ -1594,26 +1980,51 @@
       ) {
         return null;
       }
+      const cancelOpId = state.operation.operationId;
       state.canceling = true;
       notify();
       try {
         const res = await bridge.call('command.invoke', {
           command: 'cancel',
-          args: { operationId: state.operation.operationId },
+          args: { operationId: cancelOpId },
         });
         if (destroyed) return null;
+        const cur = state.operation;
+        if (!cur || cur.operationId !== cancelOpId) {
+          return null;
+        }
+        if (isTerminalOperationStatus(normalizeOperationStatus(cur.status))) {
+          return res;
+        }
+        if (res && res.operation && typeof res.operation === 'object') {
+          if (res.operation.operationId && res.operation.operationId !== cancelOpId) {
+            return null;
+          }
+          await settleOperationState(res.operation);
+          return res;
+        }
         const resStatus = res ? normalizeOperationStatus(res.status) : '';
-        if (resStatus === 'canceled') {
-          opPollSeq += 1;
-          stopPolling();
-          state.canceling = false;
-          state.operation = Object.assign({}, state.operation, {
-            status: 'canceled',
+        if (isTerminalOperationStatus(resStatus)) {
+          await settleOperationState({
+            operationId: (res && res.operationId) || cancelOpId,
+            mode: cur.mode,
+            vmName: cur.vmName,
+            status: resStatus,
+            step: (res && typeof res.step === 'string' && STEP_ORDER.includes(res.step))
+              ? res.step
+              : cur.step,
+            progress: (res && Number.isFinite(Number(res.progress)))
+              ? Number(res.progress)
+              : cur.progress,
+            message: (res && typeof res.message === 'string') ? res.message : cur.message,
+            substep: (res && typeof res.substep === 'string') ? res.substep : '',
             cancelable: false,
+            error: (res && res.error) || (resStatus === 'error' ? cur.error : ''),
+            errorDetail: (res && res.errorDetail) || (resStatus === 'error' ? cur.errorDetail : ''),
+            result: (res && res.result) || null,
           });
-          notify();
         } else if (resStatus === 'canceling') {
-          state.operation = Object.assign({}, state.operation, {
+          state.operation = Object.assign({}, cur, {
             status: 'canceling',
             cancelable: false,
           });
@@ -1621,7 +2032,7 @@
         }
         return res;
       } catch {
-        if (!destroyed) {
+        if (!destroyed && state.operation && state.operation.operationId === cancelOpId && !isTerminalOperationStatus(normalizeOperationStatus(state.operation.status))) {
           state.canceling = false;
           notify();
         }
@@ -1631,7 +2042,7 @@
 
     async function launchVM(vmName) {
       const name = String(vmName || '').trim();
-      if (!name || state.launchingVMName || state.repairingVMName || state.syncingGPUVMName) return null;
+      if (!name || state.launchingVMName || state.repairingVMName || state.syncingGPUVMName || state.changingControllerVMName) return null;
       const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
         ? (state.operation.result.name || state.operation.vmName)
         : '';
@@ -1649,6 +2060,11 @@
       state.repairedVMName = '';
       state.repairError = '';
       state.repairErrorVMName = '';
+      state.changedControllerVMName = '';
+      state.changedControllerTo = '';
+      state.changedControllerFrom = '';
+      state.changeControllerError = '';
+      state.changeControllerErrorVMName = '';
       if (isResultVM) {
         state.startingVM = true;
         state.startRetryError = '';
@@ -1927,12 +2343,235 @@
       return launchVM(vmName);
     }
 
+    function setDiskController(ctrl) {
+      if (isOperationActive(state.operation)) return;
+      state.diskController = normalizeDiskController(ctrl);
+      notify();
+    }
+
+    function setVMDiskControllerDraft(vmName, ctrl) {
+      const name = String(vmName || '').trim();
+      if (!name) return;
+      state.vmDiskControllerDrafts[name] = normalizeDiskController(ctrl);
+      notify();
+    }
+
+    async function setVMDiskController(vmName, ctrl) {
+      const name = String(vmName || '').trim();
+      const targetCtrl = normalizeDiskControllerOrEmpty(ctrl || state.vmDiskControllerDrafts[name]);
+      if (!name || !targetCtrl) return null;
+      if (state.changingControllerVMName || state.launchingVMName || state.repairingVMName || state.syncingGPUVMName) return null;
+      if (isOperationActive(state.operation)) return null;
+      const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+      const target = lockedVMs.find((vm) => vm && vm.name === name);
+      if (target && !canChangeVMDiskController(target)) return null;
+
+      state.changingControllerVMName = name;
+      state.changedControllerVMName = '';
+      state.changedControllerTo = '';
+      state.changedControllerFrom = '';
+      state.changeControllerError = '';
+      state.changeControllerErrorVMName = '';
+      state.launchedVMName = '';
+      state.launchedVMRestored = false;
+      state.launchedVMGPUSynced = false;
+      state.launchError = '';
+      state.launchErrorVMName = '';
+      state.syncedGPUVMName = '';
+      state.syncedGPUCommit = '';
+      state.syncGPUError = '';
+      state.syncGPUErrorVMName = '';
+      state.repairedVMName = '';
+      state.repairError = '';
+      state.repairErrorVMName = '';
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'set-vm-disk-controller',
+          args: { name, diskController: targetCtrl, dataRoot: '' },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          state.changeControllerError = out.error || 'Failed to change disk controller';
+          state.changeControllerErrorVMName = name;
+          state.changingControllerVMName = '';
+          notify();
+          return out;
+        }
+        const appliedCtrl = normalizeDiskControllerOrEmpty(out && out.diskController) || targetCtrl;
+        const prevCtrl = normalizeDiskControllerOrEmpty(out && out.previousDiskController) || '';
+        state.changedControllerVMName = name;
+        state.changedControllerTo = appliedCtrl;
+        state.changedControllerFrom = prevCtrl;
+        state.changeControllerError = '';
+        state.changeControllerErrorVMName = '';
+        delete state.vmDiskControllerDrafts[name];
+        if (target) {
+          target.diskController = appliedCtrl;
+        }
+        state.changingControllerVMName = '';
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.changedControllerVMName = '';
+        state.changedControllerTo = '';
+        state.changedControllerFrom = '';
+        state.changeControllerError = err && err.message ? err.message : String(err);
+        state.changeControllerErrorVMName = name;
+        state.changingControllerVMName = '';
+        notify();
+        return null;
+      }
+    }
+
+    let diagCopyTimer = null;
+    async function copyDiagnosticSummary() {
+      const text = buildDiagnosticSummary(state);
+      let ok = false;
+      const bridgeInvoke = bridge && (typeof bridge.invoke === 'function'
+        ? bridge.invoke.bind(bridge)
+        : (typeof bridge.call === 'function' ? bridge.call.bind(bridge) : null));
+      if (bridgeInvoke) {
+        try {
+          const bridgeRes = await bridgeInvoke('ui.copy', { text });
+          if (bridgeRes === undefined || bridgeRes === true || (bridgeRes && bridgeRes.ok !== false)) {
+            ok = true;
+          }
+        } catch {
+          ok = false;
+        }
+      }
+      if (!ok) {
+        try {
+          if (clipboard && typeof clipboard.writeText === 'function') {
+            await clipboard.writeText(text);
+            ok = true;
+          } else if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          } else if (doc && typeof doc.createElement === 'function' && doc.body && typeof doc.execCommand === 'function') {
+            const ta = doc.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', 'readonly');
+            if (ta.style) {
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+            }
+            doc.body.appendChild(ta);
+            if (typeof ta.select === 'function') ta.select();
+            ok = Boolean(doc.execCommand('copy'));
+            if (typeof doc.body.removeChild === 'function') doc.body.removeChild(ta);
+          }
+        } catch {
+          ok = false;
+        }
+      }
+      if (destroyed) return { ok: false, text };
+      state.diagCopied = ok;
+      state.diagCopyError = ok ? '' : 'copy_failed';
+      notify();
+      if (diagCopyTimer !== null) {
+        clearTimeout(diagCopyTimer);
+      }
+      diagCopyTimer = setTimeout(() => {
+        diagCopyTimer = null;
+        if (!destroyed) {
+          state.diagCopied = false;
+          state.diagCopyError = '';
+          notify();
+        }
+      }, 2400);
+      return { ok, text };
+    }
+
+    function isCacheBusy() {
+      const cs = state.status && state.status.cacheSummary;
+      return Boolean(state.clearingCache || isOperationActive(state.operation) || (cs && cs.activeOperation));
+    }
+
+    function toggleCacheScope(scope, checked) {
+      if (!CACHE_SCOPES.includes(scope) || isCacheBusy()) return;
+      state.cacheSelectedScopes[scope] = Boolean(checked);
+      notify();
+    }
+
+    function requestClearCache(scopes) {
+      if (isCacheBusy()) return;
+      const list = Array.isArray(scopes)
+        ? scopes.filter((s) => s === 'all' || CACHE_SCOPES.includes(s))
+        : [];
+      if (list.length === 0) return;
+      state.cacheConfirmScopes = list;
+      state.cacheFeedback = null;
+      notify();
+    }
+
+    function cancelClearCache() {
+      if (state.clearingCache) return;
+      state.cacheConfirmScopes = null;
+      notify();
+    }
+
+    async function confirmClearCache() {
+      const scopes = Array.isArray(state.cacheConfirmScopes) ? state.cacheConfirmScopes.slice() : [];
+      if (scopes.length === 0 || isCacheBusy()) return null;
+
+      state.clearingCache = true;
+      state.cacheFeedback = null;
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'clear-cache',
+          args: { scopes, dataRoot: '' },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          state.cacheConfirmScopes = null;
+          state.clearingCache = false;
+          state.cacheFeedback = { ok: false, error: out.error || 'Failed to clear cache' };
+          notify();
+          return out;
+        }
+        state.cacheConfirmScopes = null;
+        if (scopes.includes('all')) {
+          state.cacheSelectedScopes = {};
+        } else {
+          for (const s of scopes) {
+            delete state.cacheSelectedScopes[s];
+          }
+        }
+        if (out && out.cacheSummary && state.status) {
+          state.status.cacheSummary = out.cacheSummary;
+        }
+        state.cacheFeedback = {
+          ok: true,
+          freedBytes: Number(out && out.freedBytes) || 0,
+          removedCount: Number(out && out.removedCount) || 0,
+        };
+        state.clearingCache = false;
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.cacheConfirmScopes = null;
+        state.clearingCache = false;
+        state.cacheFeedback = { ok: false, error: err && err.message ? err.message : String(err) };
+        notify();
+        return null;
+      }
+    }
+
     function clearOperation() {
       if (isOperationActive(state.operation)) return;
       opPollSeq += 1;
       state.operation = null;
       state.startedVM = false;
       state.startRetryError = '';
+      state.diagCopied = false;
+      state.diagCopyError = '';
       notify();
     }
 
@@ -1976,12 +2615,52 @@
       on('tab-import', 'click', () => setMode('import'));
 
       on('btn-cancel-op', 'click', () => { void cancel(); });
+      on('btn-copy-diag', 'click', () => { void copyDiagnosticSummary(); });
+      on('btn-copy-interrupted-diag', 'click', () => { void copyDiagnosticSummary(); });
+      on('btn-copy-error-diag', 'click', () => { void copyDiagnosticSummary(); });
+      on('btn-copy-result-diag', 'click', () => { void copyDiagnosticSummary(); });
       on('btn-canceled-back', 'click', () => clearOperation());
       on('btn-interrupted-back', 'click', () => clearOperation());
       on('btn-error-back', 'click', () => clearOperation());
       on('btn-result-new', 'click', () => clearOperation());
       on('btn-result-launch', 'click', () => { void retryStart(); });
       on('btn-retry-start', 'click', () => { void retryStart(); });
+
+      const cacheBucketsList = el('cache-buckets-list');
+      if (cacheBucketsList) {
+        cacheBucketsList.addEventListener('change', (e) => {
+          const target = e.target;
+          if (!target || typeof target.getAttribute !== 'function') return;
+          const scope = target.getAttribute('data-cache-scope');
+          if (scope) {
+            toggleCacheScope(scope, Boolean(target.checked));
+          }
+        });
+        cacheBucketsList.addEventListener('click', (e) => {
+          const target = e.target;
+          if (!target || typeof target.closest !== 'function') return;
+          const cleanBtn = target.closest('[data-cache-clean-scope]');
+          if (cleanBtn && !cleanBtn.disabled) {
+            requestClearCache([cleanBtn.getAttribute('data-cache-clean-scope')]);
+          }
+        });
+      }
+      on('btn-cache-clean-selected', 'click', () => {
+        const selected = CACHE_SCOPES.filter((s) => Boolean(state.cacheSelectedScopes[s]));
+        if (selected.length > 0) requestClearCache(selected);
+      });
+      on('btn-cache-clean-all', 'click', () => {
+        requestClearCache(['all']);
+      });
+      on('btn-cache-confirm-yes', 'click', () => {
+        void confirmClearCache();
+      });
+      on('btn-cache-confirm-no', 'click', () => {
+        cancelClearCache();
+      });
+      on('btn-cache-refresh', 'click', () => {
+        void refreshStatus();
+      });
 
       const lockedList = el('locked-vms-list');
       if (lockedList) {
@@ -2029,6 +2708,12 @@
           const applyBtn = target.closest('[data-repair-apply]');
           if (applyBtn && !applyBtn.disabled) {
             void repairOpenCore(applyBtn.getAttribute('data-repair-apply'));
+            return;
+          }
+          const applyCtrlBtn = target.closest('[data-vm-ctrl-apply]');
+          if (applyCtrlBtn && !applyCtrlBtn.disabled) {
+            const vmName = applyCtrlBtn.getAttribute('data-vm-ctrl-apply');
+            void setVMDiskController(vmName);
           }
         });
 
@@ -2046,6 +2731,13 @@
           if (!target || typeof target.hasAttribute !== 'function') return;
           if (target.hasAttribute('data-repair-inject-gpu')) {
             setRepairField('repairInjectGPU', Boolean(target.checked));
+            return;
+          }
+          if (typeof target.getAttribute === 'function') {
+            const vmName = target.getAttribute('data-vm-ctrl-select');
+            if (vmName) {
+              setVMDiskControllerDraft(vmName, target.value);
+            }
           }
         });
       }
@@ -2165,6 +2857,10 @@
         });
       }
 
+      on('select-disk-controller', 'change', (e) => {
+        setDiskController(e.target.value);
+      });
+
       on('select-resolution', 'change', (e) => {
         state.resolution = e.target.value;
         notify();
@@ -2263,6 +2959,17 @@
         }
       }
 
+      const budget = computeSpaceBudget(st, state.diskSizeGiB);
+      const missingNote = budget.cacheMissingBytes > 0
+        ? t('spaceBudgetMissingSuffix', { missing: formatBytes(budget.cacheMissingBytes) })
+        : '';
+      const budgetNoteText = t('spaceBudgetNote', {
+        sep: budget.sepGiB,
+        target: budget.targetGiB,
+        same: budget.sameGiB,
+        missingNote,
+      });
+
       setText(el('risk-summary'), t('riskSummary', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
       setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
       setText(el('kv-target-spec'), t('statusTargetSpecValue', {
@@ -2272,10 +2979,12 @@
         minDisk,
         minFree,
       }));
+      setText(el('space-time-expectation'), budgetNoteText);
+      setText(el('space-budget-note'), budgetNoteText);
 
       const refreshBtn = el('btn-refresh');
       if (refreshBtn) {
-        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
+        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName) || Boolean(state.changingControllerVMName) || state.clearingCache;
         refreshBtn.title = t('refresh');
         refreshBtn.setAttribute('aria-label', t('refresh'));
       }
@@ -2415,7 +3124,7 @@
         const list = el('locked-vms-list');
         if (list) {
           list.textContent = '';
-          const busyLockedAction = locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
+          const busyLockedAction = locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName) || Boolean(state.changingControllerVMName);
           for (const vm of lockedVMs) {
             const item = doc.createElement('div');
             item.className = 'gg-locked-vm-item';
@@ -2435,10 +3144,20 @@
             titleRow.appendChild(title);
 
             const isVMRunning = String(vm.state || '').toLowerCase() === 'running';
+            const isVMSuspended = Boolean(vm.suspended === true);
+            const canChangeCtrl = canChangeVMDiskController(vm);
             const stateBadge = doc.createElement('span');
             stateBadge.className = isVMRunning ? 'gg-badge gg-badge-ok' : 'gg-badge';
             stateBadge.textContent = isVMRunning ? t('vmStateRunning') : (vm.state === 'stopped' || !vm.state ? t('vmStateStopped') : vm.state);
             titleRow.appendChild(stateBadge);
+
+            if (isVMSuspended) {
+              const suspendedBadge = doc.createElement('span');
+              suspendedBadge.className = 'gg-badge gg-badge-warn';
+              suspendedBadge.setAttribute('data-vm-suspended-badge', vm.name || '');
+              suspendedBadge.textContent = t('vmStateSuspended');
+              titleRow.appendChild(suspendedBadge);
+            }
 
             if (vm.build) {
               const buildBadge = doc.createElement('span');
@@ -2480,6 +3199,39 @@
             }
 
             info.appendChild(titleRow);
+            const vmCtrl = normalizeDiskControllerOrEmpty(vm.diskController);
+            const vmSpecs = [];
+            if (vmCtrl) {
+              vmSpecs.push({
+                text: diskControllerShortLabel(state.locale, vmCtrl),
+                cls: vmCtrl === 'ahci' ? 'gg-badge gg-badge-warn gg-mono-sm' : 'gg-badge gg-badge-accent gg-mono-sm',
+                attr: ['data-vm-controller-badge', vm.name || ''],
+              });
+            }
+            if (Number(vm.cpus) > 0) {
+              vmSpecs.push({ text: t('vmSpecCores', { n: Math.round(Number(vm.cpus)) }), cls: 'gg-badge gg-badge-muted' });
+            }
+            if (vm.memory) {
+              vmSpecs.push({ text: String(vm.memory), cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+            }
+            if (vm.resolution) {
+              vmSpecs.push({ text: String(vm.resolution).replace('x', '×'), cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+            }
+            if (vm.graphics || vm.gpu) {
+              vmSpecs.push({ text: String(vm.graphics || vm.gpu), cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+            }
+            if (vmSpecs.length > 0) {
+              const specsRow = doc.createElement('div');
+              specsRow.className = 'gg-locked-vm-specs';
+              for (const sp of vmSpecs) {
+                const badge = doc.createElement('span');
+                badge.className = sp.cls;
+                if (sp.attr) badge.setAttribute(sp.attr[0], sp.attr[1]);
+                badge.textContent = sp.text;
+                specsRow.appendChild(badge);
+              }
+              info.appendChild(specsRow);
+            }
             if (vm.dir) {
               const dirEl = doc.createElement('div');
               dirEl.className = 'gg-row-desc gg-mono-sm gg-locked-vm-dir';
@@ -2513,6 +3265,59 @@
             row.appendChild(info);
             row.appendChild(ctrl);
             item.appendChild(row);
+
+            if (!isVMRunning) {
+              const ctrlBar = doc.createElement('div');
+              ctrlBar.className = 'gg-vm-ctrl-bar';
+              ctrlBar.setAttribute('data-vm-ctrl-bar', vm.name || '');
+
+              const ctrlLabel = doc.createElement('span');
+              ctrlLabel.className = 'gg-vm-ctrl-label';
+              ctrlLabel.textContent = t('vmCtrlLabel');
+              ctrlBar.appendChild(ctrlLabel);
+
+              const ctrlActions = doc.createElement('div');
+              ctrlActions.className = 'gg-vm-ctrl-actions';
+
+              const currentCtrl = normalizeDiskControllerOrEmpty(vm.diskController);
+              const draftCtrl = normalizeDiskController(state.vmDiskControllerDrafts[vm.name] || currentCtrl || 'nvme');
+              const isChangingThis = state.changingControllerVMName === vm.name;
+
+              const selectWrap = doc.createElement('div');
+              selectWrap.className = 'gg-select-wrap';
+              const ctrlSelect = doc.createElement('select');
+              ctrlSelect.className = 'gg-select gg-select-sm';
+              ctrlSelect.setAttribute('data-vm-ctrl-select', vm.name || '');
+              ctrlSelect.disabled = busyLockedAction || !canChangeCtrl;
+              for (const c of DISK_CONTROLLERS) {
+                const opt = doc.createElement('option');
+                opt.value = c;
+                opt.textContent = diskControllerShortLabel(state.locale, c);
+                if (c === draftCtrl) opt.selected = true;
+                ctrlSelect.appendChild(opt);
+              }
+              ctrlSelect.value = draftCtrl;
+              selectWrap.appendChild(ctrlSelect);
+              ctrlActions.appendChild(selectWrap);
+
+              const applyCtrlBtn = doc.createElement('button');
+              applyCtrlBtn.type = 'button';
+              applyCtrlBtn.className = 'gg-btn gg-btn-sm';
+              applyCtrlBtn.setAttribute('data-vm-ctrl-apply', vm.name || '');
+              applyCtrlBtn.disabled = busyLockedAction || !canChangeCtrl || Boolean(currentCtrl && draftCtrl === currentCtrl);
+              applyCtrlBtn.textContent = isChangingThis ? t('vmCtrlApplying') : t('vmCtrlApply');
+              ctrlActions.appendChild(applyCtrlBtn);
+
+              ctrlBar.appendChild(ctrlActions);
+              if (!canChangeCtrl) {
+                const ctrlHint = doc.createElement('div');
+                ctrlHint.className = 'gg-vm-ctrl-hint gg-warn-text';
+                ctrlHint.setAttribute('data-vm-ctrl-hint', vm.name || '');
+                ctrlHint.textContent = isVMSuspended ? t('vmCtrlSuspendedHint') : t('vmCtrlUnavailableHint');
+                ctrlBar.appendChild(ctrlHint);
+              }
+              item.appendChild(ctrlBar);
+            }
 
             if (isRepairOpen) {
               const repairPanel = doc.createElement('div');
@@ -2670,7 +3475,9 @@
           || state.syncedGPUVMName
           || state.syncGPUError
           || state.repairedVMName
-          || state.repairError,
+          || state.repairError
+          || state.changedControllerVMName
+          || state.changeControllerError,
         );
         setHidden(fbWrap, !hasFeedback);
         if (hasFeedback && fbBox) {
@@ -2692,6 +3499,12 @@
             setText(el('locked-vm-feedback-text'), t('repairFailed', {
               name: state.repairErrorVMName || '',
               err: state.repairError,
+            }));
+          } else if (state.changeControllerError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('vmCtrlFailed', {
+              name: state.changeControllerErrorVMName || '',
+              err: state.changeControllerError,
             }));
           } else if (state.launchedVMName) {
             fbBox.classList.add('gg-notice-ok');
@@ -2718,6 +3531,184 @@
             fbBox.classList.add('gg-notice-ok');
             setText(el('locked-vm-feedback-text'), t('repairSucceeded', {
               name: state.repairedVMName,
+            }));
+          } else if (state.changedControllerVMName) {
+            fbBox.classList.add('gg-notice-ok');
+            const toLabel = diskControllerShortLabel(state.locale, state.changedControllerTo);
+            const fromLabel = state.changedControllerFrom
+              ? diskControllerShortLabel(state.locale, state.changedControllerFrom)
+              : '';
+            setText(
+              el('locked-vm-feedback-text'),
+              fromLabel
+                ? t('vmCtrlSucceeded', { name: state.changedControllerVMName, to: toLabel, from: fromLabel })
+                : t('vmCtrlSucceededNoPrev', { name: state.changedControllerVMName, to: toLabel }),
+            );
+          }
+        }
+      }
+
+      // Cache Storage & Safe Cleanup card
+      const cacheSummary = (showStatusCard && st && st.cacheSummary && typeof st.cacheSummary === 'object')
+        ? st.cacheSummary
+        : null;
+      setHidden(el('cache-card'), !cacheSummary);
+      if (cacheSummary) {
+        const cacheBusy = isCacheBusy();
+        const isExternalCacheBusy = Boolean(cacheSummary.activeOperation && !isOperationActive(state.operation) && !state.clearingCache);
+        setHidden(el('cache-busy-bar'), !isExternalCacheBusy);
+        const cacheRefreshBtn = el('btn-cache-refresh');
+        if (cacheRefreshBtn) {
+          cacheRefreshBtn.disabled = state.statusLoading;
+        }
+        const bucketsRaw = Array.isArray(cacheSummary.buckets) ? cacheSummary.buckets : [];
+        const bucketMap = new Map();
+        for (const b of bucketsRaw) {
+          if (b && typeof b.scope === 'string') bucketMap.set(b.scope, b);
+        }
+        const totalBytes = Number(cacheSummary.totalBytes) || 0;
+        let totalCount = 0;
+        for (const scope of CACHE_SCOPES) {
+          const b = bucketMap.get(scope);
+          totalCount += Number(b && b.fileCount) || 0;
+        }
+        setText(el('cache-total-size'), formatBytes(totalBytes));
+        setText(
+          el('cache-summary-sub'),
+          totalCount > 0 || totalBytes > 0
+            ? t('cacheSummarySub', { n: totalCount })
+            : t('cacheSummaryEmpty'),
+        );
+
+        const hasCacheDir = Boolean(cacheSummary.cacheDir);
+        const hasWorkDir = Boolean(cacheSummary.workDir);
+        setHidden(el('cache-paths'), !hasCacheDir && !hasWorkDir);
+        setHidden(el('cache-dir-row'), !hasCacheDir);
+        setText(el('cache-dir-val'), cacheSummary.cacheDir || '');
+        setHidden(el('cache-work-dir-row'), !hasWorkDir);
+        setText(el('cache-work-dir-val'), cacheSummary.workDir || '');
+
+        const scopeMeta = {
+          downloads: ['cacheScopeDownloads', 'cacheScopeDownloadsDesc'],
+          partial: ['cacheScopePartial', 'cacheScopePartialDesc'],
+          generated: ['cacheScopeGenerated', 'cacheScopeGeneratedDesc'],
+          staleWorkspaces: ['cacheScopeStaleWorkspaces', 'cacheScopeStaleWorkspacesDesc'],
+        };
+
+        const bucketsList = el('cache-buckets-list');
+        if (bucketsList) {
+          bucketsList.textContent = '';
+          for (const scope of CACHE_SCOPES) {
+            const b = bucketMap.get(scope) || { scope, bytes: 0, fileCount: 0, items: [] };
+            const bytes = Number(b.bytes) || 0;
+            const count = Number(b.fileCount) || 0;
+            const isEmpty = bytes <= 0 && count <= 0;
+            const itemDisabled = cacheBusy || isEmpty;
+
+            const row = doc.createElement('div');
+            row.className = 'gg-cache-bucket';
+            row.setAttribute('data-cache-bucket', scope);
+
+            const left = doc.createElement('label');
+            left.className = 'gg-cache-bucket-left' + (itemDisabled ? ' is-disabled' : '');
+
+            const cb = doc.createElement('input');
+            cb.type = 'checkbox';
+            cb.setAttribute('data-cache-scope', scope);
+            cb.checked = Boolean(!isEmpty && state.cacheSelectedScopes[scope]);
+            cb.disabled = itemDisabled;
+            left.appendChild(cb);
+
+            const infoDiv = doc.createElement('div');
+            infoDiv.className = 'gg-cache-bucket-info';
+            const titleEl = doc.createElement('span');
+            titleEl.className = 'gg-cache-bucket-title';
+            titleEl.textContent = t(scopeMeta[scope][0]);
+            const subEl = doc.createElement('span');
+            subEl.className = 'gg-cache-bucket-sub';
+            subEl.textContent = `${t(scopeMeta[scope][1])} · ${t('cacheBucketCount', { n: count })}`;
+            infoDiv.appendChild(titleEl);
+            infoDiv.appendChild(subEl);
+            left.appendChild(infoDiv);
+
+            const right = doc.createElement('div');
+            right.className = 'gg-cache-bucket-right';
+            const sizeEl = doc.createElement('span');
+            sizeEl.className = 'gg-cache-bucket-size gg-mono-sm';
+            sizeEl.textContent = formatBytes(bytes);
+            right.appendChild(sizeEl);
+
+            const cleanBtn = doc.createElement('button');
+            cleanBtn.type = 'button';
+            cleanBtn.className = 'gg-btn gg-btn-ghost gg-btn-sm';
+            cleanBtn.setAttribute('data-cache-clean-scope', scope);
+            cleanBtn.disabled = itemDisabled;
+            cleanBtn.textContent = state.clearingCache ? t('cacheCleaning') : t('cacheCleanOne');
+            right.appendChild(cleanBtn);
+
+            row.appendChild(left);
+            row.appendChild(right);
+            bucketsList.appendChild(row);
+          }
+        }
+
+        const selectedScopes = CACHE_SCOPES.filter((s) => {
+          const b = bucketMap.get(s);
+          const hasData = b && ((Number(b.bytes) || 0) > 0 || (Number(b.fileCount) || 0) > 0);
+          return Boolean(hasData && state.cacheSelectedScopes[s]);
+        });
+        const hasAnyCache = totalBytes > 0 || totalCount > 0;
+
+        const cleanSelectedBtn = el('btn-cache-clean-selected');
+        if (cleanSelectedBtn) {
+          cleanSelectedBtn.disabled = cacheBusy || selectedScopes.length === 0;
+          cleanSelectedBtn.textContent = state.clearingCache ? t('cacheCleaning') : t('cacheCleanSelected');
+        }
+        const cleanAllBtn = el('btn-cache-clean-all');
+        if (cleanAllBtn) {
+          cleanAllBtn.disabled = cacheBusy || !hasAnyCache;
+          cleanAllBtn.textContent = state.clearingCache ? t('cacheCleaning') : t('cacheCleanAll');
+        }
+
+        const confirmScopes = Array.isArray(state.cacheConfirmScopes) && state.cacheConfirmScopes.length > 0
+          ? state.cacheConfirmScopes
+          : null;
+        const confirmBar = el('cache-confirm-bar');
+        setHidden(confirmBar, !confirmScopes);
+        if (confirmScopes) {
+          let estBytes = 0;
+          if (confirmScopes.includes('all')) {
+            estBytes = totalBytes;
+          } else {
+            for (const s of confirmScopes) {
+              const b = bucketMap.get(s);
+              estBytes += Number(b && b.bytes) || 0;
+            }
+          }
+          setText(el('cache-confirm-text'), t('cacheConfirmPrompt', { size: formatBytes(estBytes) }));
+          const yesBtn = el('btn-cache-confirm-yes');
+          if (yesBtn) {
+            yesBtn.disabled = cacheBusy;
+            yesBtn.textContent = state.clearingCache ? t('cacheCleaning') : t('cacheConfirmYes');
+          }
+          const noBtn = el('btn-cache-confirm-no');
+          if (noBtn) noBtn.disabled = state.clearingCache;
+        }
+
+        const cacheFb = el('cache-feedback');
+        setHidden(cacheFb, !state.cacheFeedback);
+        if (state.cacheFeedback && cacheFb) {
+          cacheFb.classList.remove('gg-notice-ok', 'gg-notice-error');
+          if (state.cacheFeedback.ok) {
+            cacheFb.classList.add('gg-notice-ok');
+            setText(el('cache-feedback-text'), t('cacheCleanSucceeded', {
+              count: state.cacheFeedback.removedCount,
+              size: formatBytes(state.cacheFeedback.freedBytes),
+            }));
+          } else {
+            cacheFb.classList.add('gg-notice-error');
+            setText(el('cache-feedback-text'), t('cacheCleanFailed', {
+              err: state.cacheFeedback.error || '',
             }));
           }
         }
@@ -2746,10 +3737,73 @@
       const showError = Boolean(op && opStatus === 'error');
       const showResult = Boolean(op && opStatus === 'done' && op.result);
 
+      const diagBtnLabel = state.diagCopied
+        ? t('copyDiagnosticsDone')
+        : state.diagCopyError
+          ? t('copyDiagnosticsFailed')
+          : t('copyDiagnostics');
+      for (const diagBtnId of ['btn-copy-diag', 'btn-copy-interrupted-diag', 'btn-copy-error-diag', 'btn-copy-result-diag']) {
+        setText(el(diagBtnId), diagBtnLabel);
+      }
+
+      const renderTimingChips = (containerId, timingsList, elapsedSecs) => {
+        const container = el(containerId);
+        if (!container) return;
+        const list = normalizeTimings(timingsList);
+        const hasElapsed = elapsedSecs !== null && elapsedSecs !== undefined && Number.isFinite(Number(elapsedSecs));
+        setHidden(container, list.length === 0 && !hasElapsed);
+        container.textContent = '';
+        for (const tm of list) {
+          const chip = doc.createElement('span');
+          chip.className = 'gg-timing-chip';
+          const lbl = doc.createElement('span');
+          lbl.textContent = tm.label || tm.step;
+          const dur = doc.createElement('span');
+          dur.className = 'gg-timing-dur';
+          dur.textContent = formatDuration(tm.durationSeconds);
+          chip.appendChild(lbl);
+          chip.appendChild(dur);
+          container.appendChild(chip);
+        }
+        if (list.length === 0 && hasElapsed) {
+          const chip = doc.createElement('span');
+          chip.className = 'gg-timing-chip';
+          chip.textContent = t('opElapsed', { dur: formatDuration(elapsedSecs) });
+          container.appendChild(chip);
+        }
+      };
+
       setHidden(el('panel-progress'), !showProgress);
       if (showProgress) {
         setText(el('op-title'), t(op.mode === 'build' ? 'runningBuild' : 'runningImport', { name: op.vmName }));
         setText(el('op-message'), op.message || '');
+        const hasSubstep = Boolean(op.substep && String(op.substep).trim());
+        setHidden(el('op-substep'), !hasSubstep);
+        setText(el('op-substep'), hasSubstep ? String(op.substep).trim() : '');
+
+        const hasElapsed = op.elapsedSeconds !== null && op.elapsedSeconds !== undefined && Number.isFinite(Number(op.elapsedSeconds));
+        setHidden(el('op-elapsed'), !hasElapsed);
+        setText(el('op-elapsed'), hasElapsed ? t('opElapsed', { dur: formatDuration(op.elapsedSeconds) }) : '');
+
+        const opTimings = normalizeTimings(op.timings);
+        const opTimingsEl = el('op-timings');
+        if (opTimingsEl) {
+          setHidden(opTimingsEl, opTimings.length === 0);
+          opTimingsEl.textContent = '';
+          for (const tm of opTimings) {
+            const chip = doc.createElement('span');
+            chip.className = 'gg-timing-chip';
+            const lbl = doc.createElement('span');
+            lbl.textContent = tm.label || tm.step;
+            const dur = doc.createElement('span');
+            dur.className = 'gg-timing-dur';
+            dur.textContent = formatDuration(tm.durationSeconds);
+            chip.appendChild(lbl);
+            chip.appendChild(dur);
+            opTimingsEl.appendChild(chip);
+          }
+        }
+
         setText(el('op-percent'), `${op.progress}%`);
         const fill = el('op-progress-fill');
         if (fill && fill.style) fill.style.width = `${op.progress}%`;
@@ -2823,6 +3877,53 @@
         const res = op.result;
         const resultVMName = res.name || op.vmName;
         setText(el('result-title'), t('resultTitle', { name: resultVMName }));
+
+        const resConfigEl = el('result-config');
+        if (resConfigEl) {
+          resConfigEl.textContent = '';
+          const badges = [];
+          const resCtrl = normalizeDiskControllerOrEmpty(res.diskController);
+          if (resCtrl) {
+            badges.push({
+              text: diskControllerShortLabel(state.locale, resCtrl),
+              cls: resCtrl === 'ahci' ? 'gg-badge gg-badge-warn gg-mono-sm' : 'gg-badge gg-badge-accent gg-mono-sm',
+            });
+          }
+          if (Number(res.cpus) > 0) {
+            badges.push({ text: t('vmSpecCores', { n: Math.round(Number(res.cpus)) }), cls: 'gg-badge gg-badge-muted' });
+          }
+          if (res.memory) {
+            badges.push({ text: String(res.memory), cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+          }
+          if (res.resolution) {
+            badges.push({ text: String(res.resolution).replace('x', '×'), cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+          }
+          const resGraphics = (res.graphics && String(res.graphics).trim()) || '';
+          const resGPU = (res.gpu && String(res.gpu).trim()) || '';
+          if (resGraphics) {
+            badges.push({ text: resGraphics, cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+          }
+          if (resGPU && resGPU !== resGraphics) {
+            badges.push({ text: resGPU, cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+          }
+          if (res.reimsGPUInjected) {
+            badges.push({ text: t('resultGPUInjected'), cls: 'gg-badge gg-badge-ok' });
+          }
+          setHidden(resConfigEl, badges.length === 0);
+          for (const b of badges) {
+            const span = doc.createElement('span');
+            span.className = b.cls;
+            span.textContent = b.text;
+            resConfigEl.appendChild(span);
+          }
+        }
+
+        const fallbackMsg = (res.diskControllerFallback && String(res.diskControllerFallback).trim()) || '';
+        setHidden(el('result-controller-fallback'), !fallbackMsg);
+        setText(el('result-controller-fallback-text'), fallbackMsg);
+
+        renderTimingChips('result-timings', op.timings, op.elapsedSeconds);
+
         setText(el('result-dir'), res.dir || '');
         setHidden(el('result-disk-row'), !res.diskPath);
         setText(el('result-disk'), res.diskPath || '');
@@ -3159,7 +4260,12 @@
         }
       }
 
-      setText(el('desc-work-dir'), t('fieldWorkDirDefault', { minFree }));
+      setText(el('desc-work-dir'), t('fieldWorkDirBudget', {
+        sep: budget.sepGiB,
+        target: budget.targetGiB,
+        same: budget.sameGiB,
+        missingNote,
+      }));
       syncPathInput('input-work-dir', 'btn-clear-work-dir', 'btn-pick-work-dir', state.workDir, dirPh, locked);
 
       // Import section
@@ -3213,7 +4319,22 @@
       const maxMem = memoryMaxGB(host);
       const recMem = recommendedMemoryGB(host);
       const totalMemLabel = Math.round((Number(host.totalRAMGB) || 16) * 10) / 10;
-      setText(el('desc-mem'), t('fieldMemoryDesc', { total: totalMemLabel, rec: recMem }));
+      const availMemRaw = Number(host.availableRAMGB);
+      const hasAvailMem = Number.isFinite(availMemRaw) && availMemRaw > 0;
+      const availMemLabel = hasAvailMem ? Math.round(availMemRaw * 10) / 10 : 0;
+      const memTight = hasAvailMem && isAvailableMemoryTight(host);
+      const descMemEl = el('desc-mem');
+      setText(
+        descMemEl,
+        memTight
+          ? t('fieldMemoryDescTight', { total: totalMemLabel, avail: availMemLabel })
+          : hasAvailMem
+            ? t('fieldMemoryDescWithAvail', { total: totalMemLabel, avail: availMemLabel, rec: recMem })
+            : t('fieldMemoryDesc', { total: totalMemLabel, rec: recMem }),
+      );
+      if (descMemEl && descMemEl.classList) {
+        descMemEl.classList.toggle('gg-warn-text', memTight);
+      }
       const memNum = el('input-mem');
       if (memNum) {
         memNum.max = String(maxMem);
@@ -3229,10 +4350,49 @@
         }
       }
 
+      const diskCtrlSelect = el('select-disk-controller');
+      if (diskCtrlSelect) {
+        const ctrlLabels = {
+          nvme: t('diskControllerNvme'),
+          virtio: t('diskControllerVirtio'),
+          ahci: t('diskControllerAhci'),
+        };
+        diskCtrlSelect.textContent = '';
+        for (const c of DISK_CONTROLLERS) {
+          const opt = doc.createElement('option');
+          opt.value = c;
+          opt.textContent = ctrlLabels[c];
+          if (c === normalizeDiskController(state.diskController)) opt.selected = true;
+          diskCtrlSelect.appendChild(opt);
+        }
+        diskCtrlSelect.value = normalizeDiskController(state.diskController);
+        diskCtrlSelect.disabled = locked;
+      }
+
       const resSelect = el('select-resolution');
       if (resSelect) {
+        const resLabels = {
+          '1280x800': t('resOpt1280x800'),
+          '1440x900': t('resOpt1440x900'),
+          '1920x1080': t('resOpt1920x1080'),
+          '2560x1440': t('resOpt2560x1440'),
+          '2560x1600': t('resOpt2560x1600'),
+          '3840x2160': t('resOpt3840x2160'),
+        };
+        resSelect.textContent = '';
+        for (const r of RESOLUTION_OPTIONS) {
+          const opt = doc.createElement('option');
+          opt.value = r;
+          opt.textContent = resLabels[r] || r;
+          if (r === state.resolution) opt.selected = true;
+          resSelect.appendChild(opt);
+        }
         resSelect.value = state.resolution;
         resSelect.disabled = locked;
+      }
+      const descRes = el('desc-resolution');
+      if (descRes && descRes.classList) {
+        descRes.classList.toggle('gg-warn-text', HIGH_RESOLUTIONS.includes(state.resolution));
       }
 
       const gpus = (Array.isArray(host.gpus) ? host.gpus : []).filter((g) => g && g.kind !== 'virtual');
@@ -3368,11 +4528,23 @@
       pickRepairPath,
       repairOpenCore,
       retryStart,
+      setDiskController,
+      setVMDiskControllerDraft,
+      setVMDiskController,
+      copyDiagnosticSummary,
+      toggleCacheScope,
+      requestClearCache,
+      cancelClearCache,
+      confirmClearCache,
       clearOperation,
       render,
       destroy() {
         destroyed = true;
         stopPolling();
+        if (diagCopyTimer !== null) {
+          clearTimeout(diagCopyTimer);
+          diagCopyTimer = null;
+        }
         for (const u of unsubs) u();
         unsubs.length = 0;
         listeners.clear();
@@ -3402,6 +4574,11 @@
 
   return {
     STEP_ORDER,
+    DISK_CONTROLLERS,
+    HIGH_RESOLUTIONS,
+    RESOLUTION_OPTIONS,
+    CACHE_SCOPES,
+    PLUGIN_VERSION,
     PSP_DOWNLOAD_URL,
     OP_NOT_FOUND_MARKER,
     OP_NOT_FOUND_CODE,
@@ -3410,7 +4587,14 @@
     normalizeLocale,
     translate,
     formatBytes,
+    formatDuration,
+    normalizeDiskController,
+    normalizeDiskControllerOrEmpty,
+    canChangeVMDiskController,
+    computeSpaceBudget,
+    buildDiagnosticSummary,
     recommendedCPUs,
+    isAvailableMemoryTight,
     recommendedMemoryGB,
     memoryMaxGB,
     validateVMName,

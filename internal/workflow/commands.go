@@ -18,6 +18,7 @@ import (
 )
 
 type hardwareArgs struct {
+	DiskController string     `json:"diskController"`
 	Name           string     `json:"name"`
 	OperationID    string     `json:"operationId"`
 	DataRoot       string     `json:"dataRoot"`
@@ -36,7 +37,7 @@ func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
 	return reimsenv.ImportRequest{
 		Name: args.Name, TargetDir: args.TargetDir, IPSWPath: args.IPSWPath,
 		CPUs: int(args.CPUs), Memory: args.Memory, Resolution: args.Resolution, GPU: args.GPU,
-		InjectReimsGPU: bool(args.InjectReimsGPU), Start: bool(args.Start),
+		InjectReimsGPU: bool(args.InjectReimsGPU), Start: bool(args.Start), DiskController: args.DiskController,
 	}
 }
 
@@ -70,19 +71,24 @@ type donor struct {
 }
 
 type lockedVM struct {
-	Name               string `json:"name"`
-	State              string `json:"state"`
-	Dir                string `json:"dir"`
-	Build              string `json:"build"`
-	Kind               string `json:"kind"`
-	BackupReady        bool   `json:"backupReady"`
-	OpenCoreTampered   bool   `json:"opencoreTampered"`
-	ReimsKextsInjected bool   `json:"reimsKextsInjected"`
-	RuntimeCommit      string `json:"runtimeCommit"`
-	GPUSyncNeeded      bool   `json:"gpuSyncNeeded"`
+	goldengate.VMHardware
+	Name                    string `json:"name"`
+	State                   string `json:"state"`
+	Suspended               bool   `json:"suspended"`
+	CanChangeDiskController bool   `json:"canChangeDiskController"`
+	Dir                     string `json:"dir"`
+	Build                   string `json:"build"`
+	Kind                    string `json:"kind"`
+	BackupReady             bool   `json:"backupReady"`
+	OpenCoreTampered        bool   `json:"opencoreTampered"`
+	ReimsKextsInjected      bool   `json:"reimsKextsInjected"`
+	RuntimeCommit           string `json:"runtimeCommit"`
+	GPUSyncNeeded           bool   `json:"gpuSyncNeeded"`
 }
 
 type statusResult struct {
+	CacheSummary goldengate.CacheSummary `json:"cacheSummary"`
+	SpaceBudget  goldengate.SpaceBudget  `json:"spaceBudget"`
 	goldengate.InputInspection
 	Supported           bool            `json:"supported"`
 	Reason              string          `json:"reason"`
@@ -110,7 +116,54 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err := commandArgs(raw, &args); err != nil {
 			return nil, err
 		}
-		return w.status(ctx, args.DataRoot), nil
+		result, protectedDirs := w.status(ctx, args.DataRoot)
+		cache, err := w.cacheStatus(protectedDirs)
+		result.CacheSummary = cache
+		result.SpaceBudget = goldengate.DefaultSpaceBudget(cache.CacheDir, w.manifest)
+		if err != nil && result.Reason == "" {
+			result.Reason = err.Error()
+		}
+		return result, nil
+	case "clear-cache":
+		var args struct {
+			Scopes json.RawMessage `json:"scopes"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		var scopes []string
+		if len(args.Scopes) > 0 && args.Scopes[0] == '"' {
+			var list string
+			if err := commandArgs(args.Scopes, &list); err != nil {
+				return nil, err
+			}
+			for scope := range strings.SplitSeq(list, ",") {
+				scopes = append(scopes, strings.TrimSpace(scope))
+			}
+		} else if err := commandArgs(args.Scopes, &scopes); err != nil {
+			return nil, err
+		}
+		return w.clearCache(ctx, scopes)
+	case "set-vm-disk-controller":
+		var args struct {
+			Name           string `json:"name"`
+			DiskController string `json:"diskController"`
+			DataRoot       string `json:"dataRoot"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if !goldengate.ValidVMName(args.Name) {
+			return nil, invalidArguments(fmt.Errorf("invalid VM name %q", args.Name))
+		}
+		if !goldengate.ValidDiskController(args.DiskController) {
+			return nil, invalidArguments(fmt.Errorf("invalid diskController %q", args.DiskController))
+		}
+		rt, _, err := w.runtime(args.DataRoot)
+		if err != nil {
+			return nil, err
+		}
+		return rt.SetDiskController(ctx, args.Name, args.DiskController)
 	case "pick-path":
 		var args reimsenv.PickRequest
 		if err := commandArgs(raw, &args); err != nil {
@@ -264,7 +317,7 @@ func (w *Workflow) runtime(explicit string) (reimsenv.Runtime, reimsenv.Settings
 	return rt, settings, err
 }
 
-func (w *Workflow) status(ctx context.Context, explicit string) statusResult {
+func (w *Workflow) status(ctx context.Context, explicit string) (statusResult, []string) {
 	host := make(chan reimsenv.Host, 1)
 	go func() { host <- reimsenv.InspectHost(ctx) }()
 	result := statusResult{
@@ -276,24 +329,25 @@ func (w *Workflow) status(ctx context.Context, explicit string) statusResult {
 	result.Host = <-host
 	root, settings, err := reimsenv.Locate(w.dataDir(), explicit)
 	result.DataRoot = root
+	var protectedDirs []string
 	if err != nil {
 		result.Reason, result.PrebuiltKextsReason = err.Error(), "No active macOS runtime"
 	} else {
-		w.runtimeStatus(ctx, root, settings, &result)
+		protectedDirs = w.runtimeStatus(ctx, root, settings, &result)
 	}
 	result.ActiveOperation = w.LocalOperation("")
-	return result
+	return result, protectedDirs
 }
 
-func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reimsenv.Settings, result *statusResult) {
+func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reimsenv.Settings, result *statusResult) []string {
 	rt, err := reimsenv.Resolve(root)
 	if err != nil {
 		result.Reason, result.PrebuiltKextsReason = err.Error(), "No active macOS runtime"
-		return
+		return nil
 	}
 	if err := os.MkdirAll(rt.TempDir, 0o755); err != nil {
 		result.Reason = err.Error()
-		return
+		return nil
 	}
 	result.RuntimeCommit = rt.Commit
 	if _, _, err := rt.PrebuiltKexts(); err != nil {
@@ -320,14 +374,21 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 		if result.Reason == "" {
 			result.Reason = err.Error()
 		}
-		return
+		return nil
 	}
 	for _, vm := range list {
 		meta, err := vm.LockMeta()
 		if err == nil && meta.Locked {
 			backupReady, tampered, _ := meta.OpenCoreStatus(inventory, vm.Dir)
+			detail, showErr := rt.Show(inventory, vm)
+			suspended, canChange := detail.DiskControllerEligibility()
+			if showErr != nil {
+				suspended, _ = vm.DiskControllerEligibility()
+			}
 			result.LockedVMs = append(result.LockedVMs, lockedVM{
-				Name: vm.Name, State: vm.State, Dir: vm.Dir, Build: meta.Build, Kind: meta.Kind,
+				VMHardware: detail.VMHardware,
+				Name:       vm.Name, State: vm.State, Dir: vm.Dir, Build: meta.Build, Kind: meta.Kind,
+				Suspended: suspended, CanChangeDiskController: canChange,
 				BackupReady: backupReady, OpenCoreTampered: tampered,
 				ReimsKextsInjected: meta.Injected, RuntimeCommit: meta.RuntimeCommit,
 				GPUSyncNeeded: result.PrebuiltKextsReady && (!meta.Injected || meta.RuntimeCommit == "" || meta.RuntimeCommit != result.RuntimeCommit),
@@ -345,6 +406,7 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 		version, _ := vm.MacOSVersion()
 		result.Donors = append(result.Donors, donor{vm.Name, vm.State, user, version})
 	}
+	return registeredVMDirs(list)
 }
 
 var memoryArg = regexp.MustCompile(`(?i)^[1-9][0-9]*[MG]$`)
@@ -352,6 +414,8 @@ var resolutionArg = regexp.MustCompile(`^[1-9][0-9]*x[1-9][0-9]*$`)
 
 func (args hardwareArgs) validate() error {
 	switch {
+	case args.DiskController != "" && !goldengate.ValidDiskController(args.DiskController):
+		return fmt.Errorf("invalid diskController %q", args.DiskController)
 	case !goldengate.ValidVMName(args.Name):
 		return fmt.Errorf("invalid VM name %q", args.Name)
 	case args.CPUs < 0 || args.CPUs > 65535:

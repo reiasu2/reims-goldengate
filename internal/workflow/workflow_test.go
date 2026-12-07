@@ -681,7 +681,7 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			assembled := make(chan int, 1)
 			identity := filepath.Join(root, "identity with spaces")
 			put(t, identity, "unused by fake SSH")
-			w.assemble = func(ctx context.Context, ssh reimsenv.DonorSSH, _ string, script string) error {
+			w.assemble = func(ctx context.Context, ssh reimsenv.DonorSSH, _ string, script string, _ func(string)) error {
 				assembled <- ssh.Port
 				if ssh.Host != "127.0.0.1" || ssh.User != "saved-admin" || ssh.IdentityFile != identity {
 					return fmt.Errorf("incorrect SSH details: %+v", ssh)
@@ -980,10 +980,18 @@ func fakeControl(args []string) error {
 		if name == os.Getenv("GOLDENGATE_FAKE_RUNNING") {
 			state = "running"
 		}
-		list = append(list, reimsenv.VM{Name: name, Dir: dir, State: state})
+		var pid *int
+		if name == os.Getenv("GOLDENGATE_FAKE_PID_VM") {
+			value := os.Getpid()
+			pid = &value
+		}
+		list = append(list, reimsenv.VM{Name: name, Dir: dir, State: state, PID: pid})
 	}
 	switch args[0] {
 	case "list":
+		if failure := os.Getenv("GOLDENGATE_FAKE_LIST_ERROR"); failure != "" {
+			return errors.New(failure)
+		}
 		return json.NewEncoder(os.Stdout).Encode(list)
 	case "create":
 		if args[1] == "--help" {
@@ -996,6 +1004,16 @@ func fakeControl(args []string) error {
 				return err
 			}
 		}
+		if legacy := os.Getenv("GOLDENGATE_FAKE_LEGACY_CONTROLLER"); legacy != "" {
+			if err := fakeWrite(filepath.Join(dir, "fixture-legacy-controller"), []byte(legacy)); err != nil {
+				return err
+			}
+			if legacy == "nvme" {
+				if err := fakeWrite(filepath.Join(dir, "vm.toml"), []byte("[q35]\ndisk_controller = \"nvme\"\n")); err != nil {
+					return err
+				}
+			}
+		}
 		if ms := os.Getenv("GOLDENGATE_FAKE_SLOW_CREATE"); ms != "" {
 			if duration, err := time.ParseDuration(ms); err == nil {
 				time.Sleep(duration)
@@ -1006,17 +1024,51 @@ func fakeControl(args []string) error {
 			}
 		}
 		return fakeWrite(registry, []byte(fmt.Sprintf("[[vm]]\nname = %q\ndir = %q\n", args[1], dir)))
+	case "set":
+		if len(args) != 4 || args[2] != "--disk-controller" || !goldengate.ValidDiskController(args[3]) {
+			break
+		}
+		if failure := os.Getenv("GOLDENGATE_FAKE_SET_ERROR"); failure != "" {
+			return errors.New(failure)
+		}
+		for _, vm := range list {
+			if vm.Name == args[1] {
+				return fakeWrite(filepath.Join(vm.Dir, "fixture-controller"), []byte(args[3]))
+			}
+		}
 	case "show", "command":
 		for _, vm := range list {
 			if vm.Name != args[1] {
 				continue
+			}
+			legacy, err := os.ReadFile(filepath.Join(vm.Dir, "fixture-legacy-controller"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
 			}
 			if args[0] == "show" {
 				network := "user, mac 52:54:00:00:00:00"
 				if vm.Name == "network-off" {
 					network = "off"
 				}
-				fmt.Printf("%s\n  directory  %s\n  state  %s\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (qcow2, SATA)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n", vm.Name, vm.Dir, vm.State, network)
+				controller, err := os.ReadFile(filepath.Join(vm.Dir, "fixture-controller"))
+				if errors.Is(err, os.ErrNotExist) {
+					controller = []byte("SATA")
+				} else if err != nil {
+					return err
+				}
+				diskFormat := "qcow2"
+				if len(legacy) == 0 {
+					diskFormat += ", " + string(controller)
+				}
+				fmt.Printf("%s\n  directory  %s\n  state  %s\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (%s)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n  cpus  8\n  memory  12G\n  graphics  reims-vgpu, its own GPU device and macOS drivers\n  display  one, in a window opening at 1920x1080, whose size the guest follows\n  gpu  Fixture GPU\n", vm.Name, vm.Dir, vm.State, diskFormat, network)
+				return nil
+			}
+			if len(legacy) > 0 {
+				fmt.Print("#!/bin/sh\nexec qemu -device 'ide-hd,bus=sata.2,drive=opencore,bootindex=1'")
+				if string(legacy) == "ahci" {
+					fmt.Print(" -device 'ide-hd,bus=sata.3,drive=disk,rotation_rate=1'")
+				}
+				fmt.Println()
 				return nil
 			}
 			if expected := os.Getenv("GOLDENGATE_FAKE_COMMAND_RUNTIME"); expected != "" {

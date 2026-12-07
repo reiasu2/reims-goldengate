@@ -71,13 +71,29 @@ type ProgressEvent struct {
 	Message string    `json:"message"`
 }
 
+type VMHardware struct {
+	DiskController string `json:"diskController,omitempty"`
+	CPUs           int    `json:"cpus,omitempty"`
+	Memory         string `json:"memory,omitempty"`
+	Resolution     string `json:"resolution,omitempty"`
+	GPU            string `json:"gpu,omitempty"`
+	Graphics       string `json:"graphics,omitempty"`
+}
+
+func ValidDiskController(controller string) bool {
+	return controller == "nvme" || controller == "ahci" || controller == "virtio"
+}
+
 type BuildResult struct {
-	StartError   string `json:"startError"`
-	Name         string `json:"name"`
-	Dir          string `json:"dir"`
-	DiskPath     string `json:"diskPath"`
-	OpenCorePath string `json:"openCorePath"`
-	EFIPath      string `json:"efiPath"`
+	VMHardware
+	DiskControllerFallback string `json:"diskControllerFallback,omitempty"`
+	ReimsGPUInjected       bool   `json:"reimsGPUInjected"`
+	StartError             string `json:"startError"`
+	Name                   string `json:"name"`
+	Dir                    string `json:"dir"`
+	DiskPath               string `json:"diskPath"`
+	OpenCorePath           string `json:"openCorePath"`
+	EFIPath                string `json:"efiPath"`
 }
 
 // CleanupStack rolls back resources registered by the current operation.
@@ -273,6 +289,37 @@ func existingVolumeDir(path string) (string, error) {
 	}
 }
 
+const workOverheadGiB = 72
+const targetStagingGiB = 8
+const sameVolumeDiskMultiplier = 2
+
+type SpaceBudget struct {
+	WorkSeparateOverheadGiB   int   `json:"workSeparateOverheadGiB"`
+	WorkSameVolumeOverheadGiB int   `json:"workSameVolumeOverheadGiB"`
+	DefaultWorkSeparateGiB    int   `json:"defaultWorkSeparateGiB"`
+	DefaultWorkSameVolumeGiB  int   `json:"defaultWorkSameVolumeGiB"`
+	TargetMinFreeGiB          int   `json:"targetMinFreeGiB"`
+	TargetOverheadGiB         int   `json:"targetOverheadGiB"`
+	SameVolumeDiskMultiplier  int   `json:"sameVolumeDiskMultiplier"`
+	SameVolumeExtraGiB        int   `json:"sameVolumeExtraGiB"`
+	CacheMissingBytes         int64 `json:"cacheMissingBytes"`
+}
+
+func DefaultSpaceBudget(cache string, manifest Manifest) SpaceBudget {
+	separate := max(MinBuildFreeGiB, MinTargetDiskGiB+workOverheadGiB)
+	same := max(separate, sameVolumeDiskMultiplier*MinTargetDiskGiB+targetStagingGiB)
+	return SpaceBudget{
+		WorkSeparateOverheadGiB:   separate - MinTargetDiskGiB,
+		WorkSameVolumeOverheadGiB: same - MinTargetDiskGiB,
+		DefaultWorkSeparateGiB:    separate, DefaultWorkSameVolumeGiB: same,
+		TargetMinFreeGiB:         MinBuildFreeGiB,
+		TargetOverheadGiB:        targetStagingGiB,
+		SameVolumeDiskMultiplier: sameVolumeDiskMultiplier,
+		SameVolumeExtraGiB:       targetStagingGiB,
+		CacheMissingBytes:        MissingBuildCacheBytes(BuildOptions{CacheDir: cache, DownloadIPSW: true}, manifest),
+	}
+}
+
 func checkBuildSpace(opts BuildOptions) error {
 	type demand struct {
 		dir, roles         string
@@ -285,8 +332,8 @@ func checkBuildSpace(opts BuildOptions) error {
 		path, role         string
 		build, copy, cache float64
 	}{
-		{opts.Dir, "target", 0, size + 8, 0},
-		{opts.WorkDir, "work", max(MinBuildFreeGiB, size+72), size, 0},
+		{opts.Dir, "target", 0, size + targetStagingGiB, 0},
+		{opts.WorkDir, "work", max(MinBuildFreeGiB, size+workOverheadGiB), size, 0},
 		{opts.CacheDir, "cache", 0, 0, float64(opts.CacheMissingBytes) / (1 << 30)},
 	} {
 		if phase.path == "" && phase.role != "target" {
@@ -507,14 +554,25 @@ progress() {
         curl --noproxy '*' -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$bridge/progress"
 }
 fetch() {
-    curl --globoff --noproxy '*' -fsS -H "$auth" -o "$2" "$bridge/files/$1"
+    local part="$2.part"
+    if ! curl --globoff --noproxy '*' -fsS -H "$auth" -o "$part" "$bridge/files/$1"; then
+        rm -f -- "$part"
+        return 1
+    fi
+    mv -f -- "$part" "$2"
 }
 fetch_checked() {
-    fetch "$1" "$2"
-    local observed
-    observed=$(shasum -a 256 "$2")
-    [[ ${observed%% *} == "$3" ]] ||
+    local part="$2.part" observed
+    if ! observed=$(curl --globoff --noproxy '*' -fsS -H "$auth" "$bridge/files/$1" |
+        tee "$part" | shasum -a 256); then
+        rm -f -- "$part"
+        return 1
+    fi
+    if [[ ${observed%% *} != "$3" ]]; then
+        rm -f -- "$part"
         die "$gg_stage: $1 SHA-256 mismatch expected=$3 actual=${observed%% *}"
+    fi
+    mv -f -- "$part" "$2"
 }
 `)
 	if findTarget {
@@ -618,8 +676,10 @@ fi
 gg_stage='GG_TOOL_PIN: building and validating the donor tools'
 fetch_checked donor-oclp-source "$work/donor-oclp-source.bundle" %s
 fetch_checked donor-codeid-source "$work/donor-codeid-source.bundle" %s
+printf 'GG_STEP tools\n'
 "$python" -I -B "$work/tools.py" "$work" produce
 gg_stage='GG_FIRMLINK_TOOL: proving APFS firmlink access on a private volume group'
+printf 'GG_STEP firmlink\n'
 test_firmlink "$work/tool-staged/common/fl/fl"
 gg_stage='GG_TOOL_PIN: replaying and resealing the allowed tool rows'
 "$python" -I -B "$work/tools.py" "$work" seal
@@ -657,6 +717,7 @@ strip_block = (
 )
 p.write_text(text.replace(anchor, anchor + strip_block, 1))
 GG_PATCH_DONOR_INPUTS
+printf 'GOLDENGATE_STAGE=final-make\n'
 "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/prepare"
 `)
 	if opts.ReleaseManifestPath != "" {
@@ -691,12 +752,14 @@ gg_post tool-provenance application/json "$work/tool-provenance.json"
 	}
 	script.WriteString(`
 check_guest_space "$work" "$kit_gb"
+printf 'GOLDENGATE_STAGE=stage-kit\n'
 HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
     --stage-kit --link-on-target --no-cryptex-cache --work "$work/stage" --record "$work/record"
 
 progress prepare 100 'Generic Golden Gate kit staged'
 kit="$work/stage/share"
 local_disk_work="$work/assembly"
+printf 'GOLDENGATE_STAGE=assemble\n'
 `)
 	if opts.ReleaseManifestPath == "" {
 		script.WriteString(`
@@ -724,7 +787,7 @@ progress assemble 100 "Verified final BootKC binding ($binding_mode) and IntelCo
 `)
 	} else {
 		script.WriteString(`
-progress assemble 55 'Assembling the attached target disk'
+progress assemble 5 'Assembling the attached target disk'
 `)
 		if findTarget {
 			script.WriteString("recheck_target\ntarget_touched=1\n")

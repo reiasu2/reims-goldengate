@@ -21,7 +21,7 @@ type Workflow struct {
 	dataDir       func() string
 	manifest      goldengate.Manifest
 	validateBuild func(goldengate.BuildOptions) error
-	assemble      func(context.Context, reimsenv.DonorSSH, string, string) error
+	assemble      func(context.Context, reimsenv.DonorSSH, string, string, func(string)) error
 	pick          func(context.Context, reimsenv.PickRequest) (reimsenv.PickResult, error)
 
 	mu            sync.Mutex
@@ -39,7 +39,16 @@ func New(dataDir func() string) *Workflow {
 	}
 }
 
+type StepTiming struct {
+	Step            goldengate.BuildStep `json:"step"`
+	Label           string               `json:"label"`
+	DurationSeconds int64                `json:"durationSeconds"`
+}
+
 type operationState struct {
+	Substep        string                        `json:"substep,omitempty"`
+	ElapsedSeconds int64                         `json:"elapsedSeconds,omitempty"`
+	Timings        []StepTiming                  `json:"timings,omitempty"`
 	OperationID    string                        `json:"operationId"`
 	Mode           string                        `json:"mode"`
 	VMName         string                        `json:"vmName"`
@@ -70,10 +79,11 @@ type operation struct {
 	stopWatching func() bool
 	done         chan struct{}
 
-	mu         sync.Mutex
-	record     operationRecord
-	storageErr error
-	dirty      bool
+	mu            sync.Mutex
+	record        operationRecord
+	stepStartedAt time.Time
+	storageErr    error
+	dirty         bool
 }
 
 type OperationResult struct {
@@ -132,7 +142,11 @@ func (w *Workflow) localOperation(id string) *operation {
 func (op *operation) snapshot() (operationState, error) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
-	return op.record.operationState, op.storageErr
+	state := op.record.operationState
+	if state.inProgress() {
+		state.ElapsedSeconds = int64(time.Since(state.StartedAt) / time.Second)
+	}
+	return state, op.storageErr
 }
 
 // LocalOperation reports a snapshot owned by this Workflow without reading the operation store.
@@ -331,7 +345,7 @@ func beginOperation(parent context.Context, store operationStore, id, mode, name
 	}
 	// The worker must see cancellation only after its cause and canceling snapshot are set.
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(parent))
-	op := &operation{id: id, store: store, ctx: ctx, cancel: cancel, done: make(chan struct{}), record: record}
+	op := &operation{id: id, store: store, ctx: ctx, cancel: cancel, done: make(chan struct{}), record: record, stepStartedAt: now}
 	op.stopWatching = context.AfterFunc(parent, func() { _, _ = op.requestStop(context.Cause(parent)) })
 	if cause := context.Cause(parent); cause != nil {
 		_, _ = op.requestStop(cause)
@@ -342,6 +356,7 @@ func beginOperation(parent context.Context, store operationStore, id, mode, name
 func (op *operation) finishLocked(result goldengate.BuildResult, err error) error {
 	state := &op.record.operationState
 	state.Cancelable = false
+	op.finishStep(time.Now())
 	switch {
 	case result.Name != "":
 		state.Status, state.Step, state.Progress = "done", goldengate.StepComplete, 100
@@ -349,7 +364,7 @@ func (op *operation) finishLocked(result goldengate.BuildResult, err error) erro
 		if result.StartError != "" {
 			state.Message = "Golden Gate VM registered, but failed to start"
 		}
-		state.Error, state.ErrorDetail = "", ""
+		state.Error, state.ErrorDetail, state.Substep = "", "", ""
 	case op.storageErr != nil && !errors.Is(context.Cause(op.ctx), sidecar.ErrShutdown) && !errors.Is(context.Cause(op.ctx), context.Canceled):
 		state.Status, state.Message = "error", "Golden Gate operation stopped because a snapshot could not be saved"
 		state.Error = op.storageErr.Error()
@@ -374,6 +389,7 @@ func (op *operation) finishLocked(result goldengate.BuildResult, err error) erro
 
 func (op *operation) publish() error {
 	op.record.UpdatedAt = time.Now().UTC()
+	op.record.ElapsedSeconds = int64(op.record.UpdatedAt.Sub(op.record.StartedAt) / time.Second)
 	if err := op.store.publish(op.record); err != nil {
 		message := fmt.Errorf("operation %q could not save status %s: %w", op.id, op.record.Status, err)
 		if result := op.record.Result; result != nil {
@@ -391,15 +407,51 @@ func (op *operation) publish() error {
 }
 
 func (w *Workflow) progress(op *operation, step goldengate.BuildStep, percent int, message string) {
+	w.updateProgress(op, step, percent, message, "")
+}
+
+func (op *operation) finishStep(now time.Time) {
+	state := &op.record.operationState
+	label := state.Message
+	switch state.Step {
+	case goldengate.StepDownload:
+		label = "Prepare inputs"
+	case goldengate.StepPrepare:
+		label = "Donor session & stage-kit"
+		if state.Mode == "import" {
+			label = "Prepare and register imported VM"
+		}
+	case goldengate.StepAssemble:
+		label = "Assemble macOS 27 disk"
+	case goldengate.StepUpload:
+		label = "Finalize and register VM"
+	}
+	state.Timings = append(state.Timings, StepTiming{state.Step, label, int64(now.Sub(op.stepStartedAt) / time.Second)})
+	op.stepStartedAt = now
+}
+
+func (w *Workflow) updateProgress(op *operation, step goldengate.BuildStep, percent int, message, substep string) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
 	state := &op.record.operationState
 	if state.Status != "running" || op.storageErr != nil {
 		return
 	}
+	// Bridge and SSH updates can arrive independently during the same phase.
+	if substep != "" && percent < state.Progress {
+		return
+	}
 	stepChanged := step != state.Step
+	if stepChanged {
+		op.finishStep(time.Now())
+		state.Substep = ""
+	}
+	substepChanged := substep != "" && substep != state.Substep
+	if substepChanged {
+		state.Substep = substep
+	}
 	percent = max(state.Progress, clampPercent(percent))
-	changed := stepChanged || percent != state.Progress || message != "" && message != state.Message
+	changed := stepChanged || substepChanged || percent != state.Progress || message != "" && message != state.Message
 	state.Step, state.Progress = step, percent
 	if message != "" {
 		state.Message = message
