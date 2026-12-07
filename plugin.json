@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "reims.goldengate",
-  "version": "0.1.0-alpha.6",
+  "version": "0.1.0-alpha.7",
   "name": {
     "en-US": "Golden Gate (macOS 27)",
     "zh-CN": "Golden Gate (macOS 27)"
@@ -102,6 +102,20 @@
         "title": {
           "en-US": "Change VM disk controller",
           "zh-CN": "切换虚拟机磁盘控制器"
+        }
+      },
+      {
+        "id": "set-vm-display-mode",
+        "title": {
+          "en-US": "Toggle fixed guest display resolution",
+          "zh-CN": "切换固定客体分辨率"
+        }
+      },
+      {
+        "id": "set-vm-logging",
+        "title": {
+          "en-US": "Toggle VM serial logging",
+          "zh-CN": "切换虚拟机串口日志"
         }
       },
       {

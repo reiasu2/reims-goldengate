@@ -112,7 +112,7 @@ func (r Runtime) StartDonor(ctx context.Context, settings Settings, name, sshUse
 	port := listener.Addr().(*net.TCPAddr).Port
 	exe, args, overrides, unset, err := BuildDonorSessionCommand(string(script), DonorSessionOpts{
 		SessionDir: s.dir, QMPSocketPath: s.socket, TempOVMFVarsPath: vars, TempOpenCorePath: openCore,
-		ScratchDiskPath: scratch, TargetDiskPath: target, SSHHostPort: port, Headless: true,
+		ScratchDiskPath: scratch, TargetDiskPath: target, TargetDiskSizeGiB: size, SSHHostPort: port, Headless: true,
 	})
 	if err != nil {
 		return nil, err
@@ -386,5 +386,8 @@ func donorLog(path string) string {
 
 func pathInside(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		rel, err = filepath.Rel(comparablePath(root), comparablePath(path))
+	}
 	return err == nil && filepath.IsLocal(rel)
 }

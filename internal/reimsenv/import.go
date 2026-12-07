@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ type ImportRequest struct {
 	Memory, Resolution, GPU, DonorName, DiskController                 string
 	CPUs                                                               int
 	InjectReimsGPU, Start                                              bool
+	FixedDisplayMode, LogsEnabled                                      bool
+	OwnedBuiltDisk                                                     bool  `json:"-"`
+	BuiltDiskSizeGiB                                                   int64 `json:"-"`
 }
 
 func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldengate.BuildResult, err error) {
@@ -44,7 +48,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		}
 		target = filepath.Join(parent, req.Name)
 	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
+	parent, err := resolvedImportPath(filepath.Dir(target))
 	if err != nil {
 		return result, err
 	}
@@ -53,16 +57,20 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	if err != nil {
 		return result, err
 	}
+	disk := req.DiskPath
 	for _, input := range []string{req.DiskPath, req.OpenCorePath, req.EFIDir, req.OVMFDir, req.IPSWPath} {
 		if input == "" {
 			continue
 		}
-		path, err := filepath.EvalSymlinks(input)
+		path, err := resolvedImportPath(input)
 		if err != nil {
 			return result, err
 		}
 		if pathInside(target, path) || pathInside(path, target) {
 			return result, errors.New("the VM target overlaps an import input")
+		}
+		if req.OwnedBuiltDisk && input == req.DiskPath {
+			disk = path
 		}
 	}
 	unlock, err := r.lockRegistration(req.Name)
@@ -89,8 +97,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 			}
 		}
 	}()
-	disk := req.DiskPath
-	if req.DonorName == "" {
+	if !req.OwnedBuiltDisk && req.DonorName == "" {
 		subdir := filepath.Join(stage, "source")
 		if err := os.Mkdir(subdir, 0o700); err != nil {
 			return result, err
@@ -100,13 +107,13 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 			return result, err
 		}
 	}
-	format, err := inspectDisk(ctx, r, disk, false)
+	image, err := inspectDiskMetadata(ctx, r, disk, false)
 	if err != nil {
 		return result, err
 	}
-	if format != "qcow2" {
+	if image.Format != "qcow2" {
 		converted := filepath.Join(stage, "system.qcow2")
-		if _, err := r.Tool(ctx, stage, r.QemuImg, "convert", "-f", format, "-O", "qcow2", disk, converted); err != nil {
+		if _, err := r.Tool(ctx, "", r.QemuImg, "convert", "-f", image.Format, "-O", "qcow2", disk, converted); err != nil {
 			return result, err
 		}
 		disk = converted
@@ -119,7 +126,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	isolated := r
 	isolated.RegistryDir = filepath.Join(stage, "registry")
 	isolated.Env = ApplyEnvChanges(r.Env, map[string]string{"REIMS_CTL_CONFIG_DIR": isolated.RegistryDir}, nil)
-	args := []string{"create", req.Name, "--dir", vmDir, "--disk", disk, "--disk-mode", "copy", "--opencore", boot}
+	args := []string{"create", req.Name, "--dir", vmDir, "--opencore", boot}
 	graphics := "vmware-svga"
 	if req.InjectReimsGPU {
 		graphics = "reims-vgpu"
@@ -133,38 +140,66 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 			args = append(args, opt[0], opt[1])
 		}
 	}
-	if _, err := isolated.Control(ctx, args...); err != nil {
-		return result, err
-	}
 	controller := req.DiskController
 	if controller == "" {
 		controller = "nvme"
 	}
-	var unsupportedController bool
-	if err := isolated.setDiskController(ctx, req.Name, controller); err != nil {
-		if ctx.Err() != nil || !unknownDiskControllerFlag.MatchString(err.Error()) {
-			return result, err
+	var staged stagedVM
+	var takeoverErr error
+	zeroCopy := false
+	if req.OwnedBuiltDisk && req.BuiltDiskSizeGiB > 0 && image.Format == "qcow2" &&
+		image.Size%(1<<30) == 0 && image.Size>>30 == uint64(req.BuiltDiskSizeGiB) && goldengate.SameVolume(disk, stage) {
+		placeholder := filepath.Join(stage, "placeholder.qcow2")
+		_, takeoverErr = r.Tool(ctx, "", r.QemuImg, "create", "-f", "qcow2", placeholder, fmt.Sprintf("%dG", req.BuiltDiskSizeGiB))
+		if takeoverErr == nil {
+			staged, takeoverErr = isolated.stageImportVM(ctx, req, vmDir, controller,
+				append(args, "--disk", placeholder, "--disk-mode", "copy"))
 		}
-		unsupportedController = true
+		if takeoverErr == nil {
+			takeoverErr = staged.checkPlaceholder(vmDir)
+		}
+		if takeoverErr == nil {
+			takeoverErr = os.Remove(placeholder)
+		}
+		if takeoverErr == nil {
+			takeoverErr = os.Rename(disk, staged.detail.Disk)
+			if takeoverErr != nil {
+				source, err := os.Open(disk)
+				if err != nil {
+					return result, errors.Join(takeoverErr, err)
+				}
+				_ = source.Close()
+			}
+		}
+		zeroCopy = takeoverErr == nil
+		if !zeroCopy {
+			if ctx.Err() != nil {
+				return result, errors.Join(ctx.Err(), takeoverErr)
+			}
+			if cleanup := errors.Join(os.RemoveAll(vmDir), os.RemoveAll(isolated.RegistryDir)); cleanup != nil {
+				return result, errors.Join(takeoverErr, cleanup)
+			}
+		}
 	}
-	detail, err := isolated.findVM(ctx, req.Name)
-	if err != nil {
-		return result, err
+	if !zeroCopy {
+		if req.OwnedBuiltDisk {
+			if err := goldengate.CheckDonorCopySpace(parent, disk); err != nil {
+				return result, errors.Join(takeoverErr, err)
+			}
+		}
+		staged, err = isolated.stageImportVM(ctx, req, vmDir, controller, append(args, "--disk", disk, "--disk-mode", "copy"))
+		if err != nil {
+			return result, errors.Join(takeoverErr, err)
+		}
 	}
-	if !sameFilePath(detail.Dir, vmDir) || detail.Disk == "" || detail.OpenCore == "" {
-		return result, errors.New("runtime did not register the staged VM")
-	}
-	diskName, diskErr := filepath.Rel(vmDir, detail.Disk)
-	bootName, bootErr := filepath.Rel(vmDir, detail.OpenCore)
-	if diskErr != nil || bootErr != nil || !filepath.IsLocal(diskName) || !filepath.IsLocal(bootName) {
-		return result, errors.New("the staged VM must own its disk and OpenCore image")
-	}
+	detail := staged.detail
 	if err := os.Rename(boot, detail.OpenCore); err != nil {
 		return result, err
 	}
 	meta := CustomOpenCoreMeta{
 		Schema: 1, Locked: true, Kind: "goldengate-" + goldengate.DefaultBuild, Build: goldengate.DefaultBuild,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Injected: req.InjectReimsGPU, IPSW: sourceIPSW,
+		FixedDisplayMode: req.FixedDisplayMode,
 	}
 	if req.InjectReimsGPU {
 		meta.RuntimeCommit = r.Commit
@@ -188,13 +223,13 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		if err := os.Rename(efi, filepath.Join(vmDir, openCoreEFI)); err != nil {
 			return result, err
 		}
-		savedEFI = filepath.Join(target, openCoreEFI)
+		savedEFI = comparablePath(filepath.Join(target, openCoreEFI))
 	}
 	if err := r.commitImport(ctx, req, target, stage, vmDir, original); err != nil {
 		return result, err
 	}
 	var fallback string
-	if unsupportedController {
+	if staged.unsupportedController {
 		if detail.DiskController != "" && detail.DiskController != controller {
 			fallback = fmt.Sprintf("This reims-ctl does not support --disk-controller; requested %s, using %s.", controller, detail.DiskController)
 		}
@@ -204,22 +239,113 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	detail.Graphics = graphics
 	result = goldengate.BuildResult{
 		VMHardware: detail.VMHardware, DiskControllerFallback: fallback, ReimsGPUInjected: req.InjectReimsGPU,
-		Name: req.Name, Dir: target, DiskPath: filepath.Join(target, diskName),
-		OpenCorePath: filepath.Join(target, bootName), EFIPath: savedEFI,
+		FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: detail.LogsEnabled, ZeroCopyTakeover: zeroCopy,
+		Name: req.Name, Dir: comparablePath(target), DiskPath: comparablePath(filepath.Join(target, staged.diskName)),
+		OpenCorePath: comparablePath(filepath.Join(target, staged.bootName)), EFIPath: savedEFI,
 	}
 	if req.Start {
-		unlock, err := lockVMOperation(result.Dir)
+		unlock, err := lockVMOperation(target)
 		if err != nil {
 			result.StartError = err.Error()
 			return result, nil
 		}
 		defer unlock()
-		detail.Dir, detail.Disk, detail.OpenCore = result.Dir, result.DiskPath, result.OpenCorePath
-		if err := r.startLockedOpenCore(ctx, detail, meta, new(bool), new(bool)); err != nil {
+		detail.Dir, detail.Disk, detail.OpenCore = target, filepath.Join(target, staged.diskName), filepath.Join(target, staged.bootName)
+		if err := r.startLockedOpenCore(ctx, detail, meta, new(bool), new(bool), new(bool)); err != nil {
 			result.StartError = err.Error()
 		}
 	}
 	return result, nil
+}
+
+type stagedVM struct {
+	detail                VMDetail
+	diskName, bootName    string
+	unsupportedController bool
+}
+
+func (r Runtime) stageImportVM(ctx context.Context, req ImportRequest, vmDir, controller string, args []string) (stagedVM, error) {
+	if _, err := r.Control(ctx, args...); err != nil {
+		return stagedVM{}, err
+	}
+	unsupportedController := false
+	if err := r.setDiskController(ctx, req.Name, controller); err != nil {
+		if ctx.Err() != nil || !unknownDiskControllerFlag.MatchString(err.Error()) {
+			return stagedVM{}, err
+		}
+		unsupportedController = true
+	}
+	if err := r.setLogging(ctx, req.Name, req.LogsEnabled); err != nil {
+		if ctx.Err() != nil || !unknownLogsFlag.MatchString(err.Error()) {
+			return stagedVM{}, err
+		}
+	}
+	detail, err := r.findVM(ctx, req.Name)
+	if err != nil {
+		return stagedVM{}, err
+	}
+	if !sameFilePath(detail.Dir, vmDir) || detail.Disk == "" || detail.OpenCore == "" {
+		return stagedVM{}, errors.New("runtime did not register the staged VM")
+	}
+	diskName, diskErr := filepath.Rel(comparablePath(vmDir), comparablePath(detail.Disk))
+	bootName, bootErr := filepath.Rel(comparablePath(vmDir), comparablePath(detail.OpenCore))
+	if diskErr != nil || bootErr != nil || !filepath.IsLocal(diskName) || !filepath.IsLocal(bootName) {
+		return stagedVM{}, errors.New("the staged VM must own its disk and OpenCore image")
+	}
+	detail.Dir, detail.Disk, detail.OpenCore = vmDir, filepath.Join(vmDir, diskName), filepath.Join(vmDir, bootName)
+	return stagedVM{detail, diskName, bootName, unsupportedController}, nil
+}
+
+var stagedFile = regexp.MustCompile(`^["']([^"'/\\:<>|?*\x00-\x1f]+)["']$`)
+
+func (vm stagedVM) checkPlaceholder(dir string) error {
+	// reims-ctl writes the disk fields as root scalars before arrays and tables.
+	// Anything outside that layout goes through the regular copy import.
+	raw, err := readVMMetadata(filepath.Join(dir, "vm.toml"))
+	if err != nil {
+		return err
+	}
+	var disk, format string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		field := vmConfigScalar.FindStringSubmatch(line)
+		if field == nil {
+			break
+		}
+		switch field[1] {
+		case "disk":
+			if disk != "" {
+				return errors.New("the staged VM has duplicate disk settings")
+			}
+			disk = field[2]
+		case "disk_format":
+			if format != "" {
+				return errors.New("the staged VM has duplicate disk format settings")
+			}
+			format = field[2]
+		}
+	}
+	name := stagedFile.FindStringSubmatch(disk)
+	if name == nil || !filepath.IsLocal(name[1]) || strings.TrimRight(name[1], " .") != name[1] ||
+		!sameDonorPath(filepath.Join(dir, name[1]), vm.detail.Disk) ||
+		(format != `"qcow2"` && format != "'qcow2'") || sameFilePath(vm.detail.OpenCore, vm.detail.Disk) {
+		return errors.New("the staged VM does not have a relative QCOW2 placeholder")
+	}
+	dirInfo, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(vm.detail.Disk)
+	if err != nil {
+		return err
+	}
+	if !dirInfo.IsDir() || !info.Mode().IsRegular() {
+		return errors.New("the staged QCOW2 placeholder is not a regular VM file")
+	}
+	return nil
 }
 
 func emptyTarget(path string) (os.FileInfo, error) {

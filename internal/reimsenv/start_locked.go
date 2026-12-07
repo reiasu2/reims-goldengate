@@ -111,17 +111,22 @@ func (q lockedQMPEndpoint) waitForGreeting(ctx context.Context) bool {
 	return false
 }
 
-func (r Runtime) StartLockedOpenCore(ctx context.Context, name string) (restored, gpuSynced bool, err error) {
+func (r Runtime) StartLockedOpenCore(ctx context.Context, name string, fixedDisplayMode *bool) (restored, gpuSynced, fixedDisplayModeApplied bool, err error) {
 	detail, meta, unlock, err := r.lockOpenCoreVM(ctx, name)
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	defer unlock()
-	err = r.startLockedOpenCore(ctx, detail, meta, &restored, &gpuSynced)
-	return restored, gpuSynced, err
+	if fixedDisplayMode != nil {
+		if err := meta.saveDisplayMode(detail, *fixedDisplayMode); err != nil {
+			return false, false, false, err
+		}
+	}
+	err = r.startLockedOpenCore(ctx, detail, meta, &restored, &gpuSynced, &fixedDisplayModeApplied)
+	return restored, gpuSynced, fixedDisplayModeApplied, err
 }
 
-func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta CustomOpenCoreMeta, restored, gpuSynced *bool) (err error) {
+func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta CustomOpenCoreMeta, restored, gpuSynced, fixedDisplayModeApplied *bool) (err error) {
 	if detail.State != "stopped" || detail.PID != nil {
 		return fmt.Errorf("%s is not stopped", detail.Name)
 	}
@@ -189,13 +194,14 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 	var sockets, serialFiles []string
 	var mainQMP lockedQMPEndpoint
 	firstQMP := true
+	hasReimsGraphics := false
 	for i := 1; i < len(argv); i++ {
 		flag := argv[i]
 		if strings.HasPrefix(flag, "--") {
 			flag = flag[1:]
 		}
 		switch flag {
-		case "-pidfile", "-qmp", "-serial":
+		case "-pidfile", "-qmp", "-serial", "-device":
 			if i+1 == len(argv) || argv[i+1] == "" || strings.HasPrefix(argv[i+1], "-") {
 				return fmt.Errorf("missing value for %s in QEMU command", flag)
 			}
@@ -205,6 +211,9 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 		}
 		value := argv[i]
 		switch flag {
+		case "-device":
+			device, _, _ := strings.Cut(value, ",")
+			hasReimsGraphics = hasReimsGraphics || device == "reims-graphics-pci"
 		case "-pidfile":
 			pidfile = vmRelativePath(detail.Dir, value)
 		case "-qmp":
@@ -299,6 +308,13 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 	defer releaseParent()
 	cmd.Dir, cmd.Stdout, cmd.Stderr = detail.Dir, logFile, logFile
 	cmd.Env = ApplyEnvChanges(r.Env, setEnv, unsetEnv)
+	const fixedModeEnv = "REIMS_VGPU_WINDOW_FIXED_MODE"
+	fixedMode := meta.FixedDisplayMode && r.DisplayFixedModeSupported && hasReimsGraphics
+	if fixedMode {
+		cmd.Env = ApplyEnvChanges(cmd.Env, map[string]string{fixedModeEnv: "1"}, nil)
+	} else {
+		cmd.Env = ApplyEnvChanges(cmd.Env, nil, []string{fixedModeEnv})
+	}
 	if err := ctx.Err(); err != nil {
 		return errors.Join(err, logFile.Close())
 	}
@@ -397,6 +413,7 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 			if err := startup.Err(); err != nil {
 				return err
 			}
+			*fixedDisplayModeApplied = fixedMode
 			return nil
 		}
 	}

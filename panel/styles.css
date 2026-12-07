@@ -533,10 +533,55 @@ button {
 
 .gg-guide-body {
   border-top: 1px solid var(--gg-divider);
-  padding: 10px 14px 11px;
+  padding: 12px 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
+
+/* 3-up Quick Facts Strip */
+.gg-guide-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gg-guide-fact {
+  background: var(--gg-card-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gg-guide-fact-label {
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  color: var(--text-3);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gg-guide-fact-value {
+  font-size: 13.5px;
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gg-guide-fact-sub {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  line-height: 1.35;
 }
 
 .gg-guide-steps {
@@ -545,7 +590,7 @@ button {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 .gg-guide-step {
@@ -555,7 +600,7 @@ button {
 }
 
 .gg-guide-step + .gg-guide-step {
-  padding-top: 9px;
+  padding-top: 8px;
   border-top: 1px solid var(--gg-divider);
 }
 
@@ -580,7 +625,7 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .gg-guide-step-title {
@@ -588,6 +633,13 @@ button {
   font-weight: var(--fw-strong);
   color: var(--text);
   line-height: 1.35;
+}
+
+.gg-guide-step-desc {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--text-2);
 }
 
 .gg-guide-bullets {
@@ -602,8 +654,34 @@ button {
 }
 
 .gg-guide-lead {
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-strong);
   color: var(--text);
+}
+
+.gg-guide-import-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--gg-card-inset);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
+.gg-guide-import-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-soft-text);
+}
+
+.gg-guide-import-text {
+  min-width: 0;
+  flex: 1;
 }
 
 .gg-guide-sublist {
@@ -689,6 +767,135 @@ button {
   word-break: break-word;
 }
 
+.gg-guide-inline-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  margin: 2px 0 2px 4px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card-elevated);
+  color: var(--accent-soft-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+
+.gg-guide-inline-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.gg-guide-inline-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.gg-guide-inline-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.gg-guide-inline-btn.is-copied {
+  background: var(--ok-soft);
+  border-color: transparent;
+  color: var(--ok-text);
+}
+
+.gg-guide-inline-btn.is-failed {
+  background: var(--err-soft);
+  border-color: var(--err-border);
+  color: var(--err-text);
+}
+
+.gg-guide-ssh-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gg-guide-ssh-step {
+  background: var(--gg-card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gg-guide-ssh-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gg-guide-ssh-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  font-size: 10.5px;
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.gg-guide-ssh-head .gg-guide-env {
+  margin-right: 0;
+}
+
+.gg-guide-ssh-title {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.gg-guide-ssh-desc {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.48;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+.gg-guide-callout {
+  margin: 3px 0 0;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: var(--notice-soft);
+  border: 1px solid var(--notice-border);
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+.gg-guide-callout-lead {
+  font-weight: var(--fw-strong);
+  color: var(--warn-text);
+}
+
 .gg-guide-code {
   display: inline;
   padding: 1px 5px;
@@ -700,6 +907,101 @@ button {
   color: var(--text-code);
   user-select: text;
   word-break: break-all;
+}
+
+.gg-guide-env {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  margin-right: 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: var(--fw-strong);
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.gg-guide-env-mac {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.gg-guide-env-win {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.gg-guide-cmd-wrap {
+  margin: 6px 0 2px;
+  border-radius: var(--r-sm);
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.gg-guide-cmd-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 7px 4px 9px;
+  border-bottom: 1px solid var(--gg-divider);
+  background: var(--surface-hover);
+}
+
+.gg-guide-cmd-lang {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+  user-select: none;
+}
+
+.gg-guide-copy-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card-elevated);
+  color: var(--text-2);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+
+.gg-guide-copy-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.gg-guide-copy-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.gg-guide-copy-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.gg-guide-copy-btn.is-copied {
+  background: var(--ok-soft);
+  border-color: transparent;
+  color: var(--ok-text);
+}
+
+.gg-guide-copy-btn.is-failed {
+  background: var(--err-soft);
+  border-color: var(--err-border);
+  color: var(--err-text);
 }
 
 .gg-guide-cmd {
@@ -719,11 +1021,85 @@ button {
   user-select: text;
 }
 
+.gg-guide-cmd-wrap .gg-guide-cmd {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
 .gg-guide-cmd code {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
   user-select: text;
+}
+
+.gg-guide-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--gg-divider);
+}
+
+.gg-guide-link {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background: var(--gg-card-inset);
+  color: var(--accent-soft-text);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+
+.gg-guide-link:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.gg-guide-link:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.gg-guide-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.gg-guide-link.is-copied {
+  background: var(--ok-soft);
+  border-color: transparent;
+  color: var(--ok-text);
+}
+
+.gg-guide-link.is-failed {
+  background: var(--err-soft);
+  border-color: var(--err-border);
+  color: var(--err-text);
+}
+
+.gg-guide-link-icon,
+.gg-guide-link-ext {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.gg-guide-link-ext {
+  opacity: 0.72;
 }
 
 .gg-guide-footnote {
@@ -2029,6 +2405,18 @@ button {
   padding: 6px 14px 9px;
   background: var(--gg-card-inset);
   border-top: 1px solid var(--gg-divider);
+  flex-wrap: wrap;
+}
+
+.gg-vm-toggles-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px 9px;
+  background: var(--gg-card-inset);
+  border-top: 1px solid var(--gg-divider);
+  flex-wrap: wrap;
 }
 
 .gg-vm-ctrl-label {
@@ -2351,11 +2739,22 @@ button {
     grid-template-columns: repeat(2, 1fr);
   }
   .gg-vm-ctrl-bar,
+  .gg-vm-toggles-bar,
   .gg-cache-bucket,
   .gg-cache-busy,
   .gg-cache-confirm {
     flex-direction: column;
     align-items: stretch;
+  }
+  .gg-guide-facts {
+    grid-template-columns: 1fr;
+  }
+  .gg-guide-links {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .gg-guide-link {
+    justify-content: center;
   }
   .gg-footer {
     flex-wrap: wrap;

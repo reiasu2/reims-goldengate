@@ -208,7 +208,7 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 	}
 	if firmware == "" {
 		template := filepath.Join(stage, "template.img")
-		if _, err := r.Tool(ctx, stage, r.Util, "opencore", "-o", template); err != nil {
+		if _, err := r.Tool(ctx, "", r.Util, "opencore", "-o", template); err != nil {
 			return "", "", err
 		}
 		if err := os.Remove(template); err != nil {
@@ -244,7 +244,20 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 
 func (r Runtime) packOpenCoreEFI(ctx context.Context, stage, efi, boot string, requireESP bool) error {
 	rawPath := filepath.Join(stage, "efi.img")
-	if _, err := r.Tool(ctx, stage, r.QemuImg, "convert", "-O", "raw", "fat:"+filepath.ToSlash(efi), rawPath); err != nil {
+	// QEMU's vvfat appends forward slashes when walking the tree, which Windows rejects under \\?\.
+	fatDir := efi
+	if strings.HasPrefix(efi, `\\?\`) {
+		temp, err := os.MkdirTemp("", "goldengate-efi-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(temp)
+		if err := copyTree(ctx, efi, "EFI", filepath.Join(temp, "EFI")); err != nil {
+			return err
+		}
+		fatDir = temp
+	}
+	if _, err := r.Tool(ctx, "", r.QemuImg, "convert", "-O", "raw", "fat:"+filepath.ToSlash(fatDir), rawPath); err != nil {
 		return err
 	}
 	gptPath := filepath.Join(stage, "efi-gpt.img")
@@ -282,7 +295,7 @@ func (r Runtime) extractEFI(ctx context.Context, imagePath, stage string, extrac
 	raw := imagePath
 	if format != "raw" {
 		raw = filepath.Join(stage, "opencore-source.raw")
-		if _, err := r.Tool(ctx, stage, r.QemuImg, "convert", "-f", format, "-O", "raw", imagePath, raw); err != nil {
+		if _, err := r.Tool(ctx, "", r.QemuImg, "convert", "-f", format, "-O", "raw", imagePath, raw); err != nil {
 			return "", err
 		}
 	}
@@ -298,7 +311,7 @@ func (r Runtime) convertDisk(ctx context.Context, source, dest string, openCore 
 	if err != nil {
 		return err
 	}
-	_, err = r.Tool(ctx, filepath.Dir(dest), r.QemuImg, "convert", "-f", format, "-O", "qcow2", source, dest)
+	_, err = r.Tool(ctx, "", r.QemuImg, "convert", "-f", format, "-O", "qcow2", source, dest)
 	return err
 }
 

@@ -26,6 +26,34 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestAlpha7CLIAndManifest(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Version     string
+		Contributes struct{ Commands []map[string]json.RawMessage }
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.7" {
+		t.Fatalf("plugin version = %q, %v", manifest.Version, err)
+	}
+	for command, flag := range map[string]string{"set-vm-display-mode": "fixedDisplayMode", "set-vm-logging": "logsEnabled"} {
+		found := false
+		for _, contribution := range manifest.Contributes.Commands {
+			if string(contribution["id"]) != fmt.Sprintf("%q", command) {
+				continue
+			}
+			found = len(contribution) == 2 && len(contribution["title"]) > 0
+		}
+		args, err := parseCLI([]string{command, "name=golden", flag + "=false"})
+		if !found || !strings.Contains(cliUsage, command) || !strings.Contains(cliUsage, flag) ||
+			err != nil || args.command != command || args.params[strings.ToLower(flag)] != "false" {
+			t.Fatalf("%s contribution or CLI arguments: %+v, %v", command, args, err)
+		}
+	}
+}
+
 func TestCLIDataDirPrecedence(t *testing.T) {
 	base := t.TempDir()
 	pointer := filepath.Join(base, "location.json")

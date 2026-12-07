@@ -18,19 +18,21 @@ import (
 )
 
 type hardwareArgs struct {
-	DiskController string     `json:"diskController"`
-	Name           string     `json:"name"`
-	OperationID    string     `json:"operationId"`
-	DataRoot       string     `json:"dataRoot"`
-	TargetDir      string     `json:"targetDir"`
-	IPSWPath       string     `json:"ipswPath"`
-	CPUs           integerArg `json:"cpus"`
-	Memory         string     `json:"memory"`
-	Resolution     string     `json:"resolution"`
-	GPU            string     `json:"gpu"`
-	InjectReimsGPU boolArg    `json:"injectReimsGPU"`
-	Start          boolArg    `json:"start"`
-	Wait           boolArg    `json:"wait"`
+	DiskController   string     `json:"diskController"`
+	Name             string     `json:"name"`
+	OperationID      string     `json:"operationId"`
+	DataRoot         string     `json:"dataRoot"`
+	TargetDir        string     `json:"targetDir"`
+	IPSWPath         string     `json:"ipswPath"`
+	CPUs             integerArg `json:"cpus"`
+	Memory           string     `json:"memory"`
+	Resolution       string     `json:"resolution"`
+	GPU              string     `json:"gpu"`
+	InjectReimsGPU   boolArg    `json:"injectReimsGPU"`
+	FixedDisplayMode boolArg    `json:"fixedDisplayMode"`
+	LogsEnabled      boolArg    `json:"logsEnabled"`
+	Start            boolArg    `json:"start"`
+	Wait             boolArg    `json:"wait"`
 }
 
 func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
@@ -38,6 +40,7 @@ func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
 		Name: args.Name, TargetDir: args.TargetDir, IPSWPath: args.IPSWPath,
 		CPUs: int(args.CPUs), Memory: args.Memory, Resolution: args.Resolution, GPU: args.GPU,
 		InjectReimsGPU: bool(args.InjectReimsGPU), Start: bool(args.Start), DiskController: args.DiskController,
+		FixedDisplayMode: bool(args.FixedDisplayMode), LogsEnabled: bool(args.LogsEnabled),
 	}
 }
 
@@ -76,6 +79,10 @@ type lockedVM struct {
 	State                   string `json:"state"`
 	Suspended               bool   `json:"suspended"`
 	CanChangeDiskController bool   `json:"canChangeDiskController"`
+	CanChangeDisplayMode    bool   `json:"canChangeDisplayMode"`
+	FixedDisplayMode        bool   `json:"fixedDisplayMode"`
+	LogsEnabled             *bool  `json:"logsEnabled,omitempty"`
+	CanChangeLogging        bool   `json:"canChangeLogging"`
 	Dir                     string `json:"dir"`
 	Build                   string `json:"build"`
 	Kind                    string `json:"kind"`
@@ -90,21 +97,22 @@ type statusResult struct {
 	CacheSummary goldengate.CacheSummary `json:"cacheSummary"`
 	SpaceBudget  goldengate.SpaceBudget  `json:"spaceBudget"`
 	goldengate.InputInspection
-	Supported           bool            `json:"supported"`
-	Reason              string          `json:"reason"`
-	DataRoot            string          `json:"dataRoot"`
-	RuntimeCommit       string          `json:"runtimeCommit"`
-	PrebuiltKextsReady  bool            `json:"prebuiltKextsReady"`
-	PrebuiltKextsReason string          `json:"prebuiltKextsReason"`
-	TargetVersion       string          `json:"targetVersion"`
-	TargetBuild         string          `json:"targetBuild"`
-	DonorBuild          string          `json:"donorBuild"`
-	MinDiskSizeGiB      int             `json:"minDiskSizeGiB"`
-	MinFreeSpaceGiB     int             `json:"minFreeSpaceGiB"`
-	Host                reimsenv.Host   `json:"host"`
-	Donors              []donor         `json:"donors"`
-	LockedVMs           []lockedVM      `json:"lockedVMs"`
-	ActiveOperation     *operationState `json:"activeOperation"`
+	Supported                 bool            `json:"supported"`
+	Reason                    string          `json:"reason"`
+	DataRoot                  string          `json:"dataRoot"`
+	RuntimeCommit             string          `json:"runtimeCommit"`
+	DisplayFixedModeSupported bool            `json:"displayFixedModeSupported"`
+	PrebuiltKextsReady        bool            `json:"prebuiltKextsReady"`
+	PrebuiltKextsReason       string          `json:"prebuiltKextsReason"`
+	TargetVersion             string          `json:"targetVersion"`
+	TargetBuild               string          `json:"targetBuild"`
+	DonorBuild                string          `json:"donorBuild"`
+	MinDiskSizeGiB            int             `json:"minDiskSizeGiB"`
+	MinFreeSpaceGiB           int             `json:"minFreeSpaceGiB"`
+	Host                      reimsenv.Host   `json:"host"`
+	Donors                    []donor         `json:"donors"`
+	LockedVMs                 []lockedVM      `json:"lockedVMs"`
+	ActiveOperation           *operationState `json:"activeOperation"`
 }
 
 func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessage) (interface{}, error) {
@@ -164,6 +172,33 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return nil, err
 		}
 		return rt.SetDiskController(ctx, args.Name, args.DiskController)
+	case "set-vm-display-mode", "set-vm-logging":
+		var args struct {
+			Name             string   `json:"name"`
+			DataRoot         string   `json:"dataRoot"`
+			FixedDisplayMode *boolArg `json:"fixedDisplayMode"`
+			LogsEnabled      *boolArg `json:"logsEnabled"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if !goldengate.ValidVMName(args.Name) {
+			return nil, invalidArguments(fmt.Errorf("invalid VM name %q", args.Name))
+		}
+		if command == "set-vm-display-mode" && args.FixedDisplayMode == nil {
+			return nil, invalidArguments(errors.New("provide fixedDisplayMode"))
+		}
+		if command == "set-vm-logging" && args.LogsEnabled == nil {
+			return nil, invalidArguments(errors.New("provide logsEnabled"))
+		}
+		rt, _, err := w.runtime(args.DataRoot)
+		if err != nil {
+			return nil, err
+		}
+		if command == "set-vm-display-mode" {
+			return rt.SetDisplayMode(ctx, args.Name, bool(*args.FixedDisplayMode))
+		}
+		return rt.SetLogging(ctx, args.Name, bool(*args.LogsEnabled))
 	case "pick-path":
 		var args reimsenv.PickRequest
 		if err := commandArgs(raw, &args); err != nil {
@@ -251,8 +286,9 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		}{state}, err
 	case "launch-vm":
 		var args struct {
-			Name     string `json:"name"`
-			DataRoot string `json:"dataRoot"`
+			Name             string   `json:"name"`
+			DataRoot         string   `json:"dataRoot"`
+			FixedDisplayMode *boolArg `json:"fixedDisplayMode"`
 		}
 		if err := commandArgs(raw, &args); err != nil {
 			return nil, err
@@ -264,18 +300,19 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		restored, gpuSynced, err := rt.StartLockedOpenCore(ctx, args.Name)
+		restored, gpuSynced, fixedDisplayModeApplied, err := rt.StartLockedOpenCore(ctx, args.Name, (*bool)(args.FixedDisplayMode))
 		if err != nil {
 			return nil, err
 		}
 		return struct {
-			OK        bool   `json:"ok"`
-			Started   bool   `json:"started"`
-			Name      string `json:"name"`
-			Error     string `json:"error"`
-			Restored  bool   `json:"restored"`
-			GPUSynced bool   `json:"gpuSynced"`
-		}{OK: true, Started: true, Name: args.Name, Restored: restored, GPUSynced: gpuSynced}, nil
+			OK                      bool   `json:"ok"`
+			Started                 bool   `json:"started"`
+			Name                    string `json:"name"`
+			Error                   string `json:"error"`
+			Restored                bool   `json:"restored"`
+			GPUSynced               bool   `json:"gpuSynced"`
+			FixedDisplayModeApplied bool   `json:"fixedDisplayModeApplied"`
+		}{OK: true, Started: true, Name: args.Name, Restored: restored, GPUSynced: gpuSynced, FixedDisplayModeApplied: fixedDisplayModeApplied}, nil
 	case "repair-opencore":
 		var args struct {
 			Name           string  `json:"name"`
@@ -350,6 +387,7 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 		return nil
 	}
 	result.RuntimeCommit = rt.Commit
+	result.DisplayFixedModeSupported = rt.DisplayFixedModeSupported
 	if _, _, err := rt.PrebuiltKexts(); err != nil {
 		result.PrebuiltKextsReason = err.Error()
 	} else {
@@ -381,14 +419,20 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 		if err == nil && meta.Locked {
 			backupReady, tampered, _ := meta.OpenCoreStatus(inventory, vm.Dir)
 			detail, showErr := rt.Show(inventory, vm)
-			suspended, canChange := detail.DiskControllerEligibility()
 			if showErr != nil {
-				suspended, _ = vm.DiskControllerEligibility()
+				detail = vm.ConfiguredDetail()
+			}
+			suspended, canChange := detail.DiskControllerEligibility()
+			var logsEnabled *bool
+			if detail.LogsKnown {
+				val := detail.LogsEnabled
+				logsEnabled = &val
 			}
 			result.LockedVMs = append(result.LockedVMs, lockedVM{
 				VMHardware: detail.VMHardware,
 				Name:       vm.Name, State: vm.State, Dir: vm.Dir, Build: meta.Build, Kind: meta.Kind,
-				Suspended: suspended, CanChangeDiskController: canChange,
+				Suspended: suspended, CanChangeDiskController: canChange, CanChangeDisplayMode: canChange && meta.IsGoldenGate(),
+				FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: logsEnabled, CanChangeLogging: canChange,
 				BackupReady: backupReady, OpenCoreTampered: tampered,
 				ReimsKextsInjected: meta.Injected, RuntimeCommit: meta.RuntimeCommit,
 				GPUSyncNeeded: result.PrebuiltKextsReady && (!meta.Injected || meta.RuntimeCommit == "" || meta.RuntimeCommit != result.RuntimeCommit),

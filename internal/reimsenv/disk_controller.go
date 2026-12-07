@@ -64,24 +64,17 @@ func (r Runtime) setDiskController(ctx context.Context, name, controller string)
 }
 
 func (r Runtime) SetDiskController(ctx context.Context, name, controller string) (DiskControllerChange, error) {
-	vm, err := r.findVMRecord(ctx, name)
-	if err != nil {
-		return DiskControllerChange{}, err
-	}
-	if vm.State != "stopped" || vm.PID != nil {
-		return DiskControllerChange{}, errors.New("stop the VM before changing its disk controller")
-	}
-	unlock, err := lockVMOperation(vm.Dir)
+	vm, unlock, err := r.lockRegisteredVM(ctx, name)
 	if err != nil {
 		return DiskControllerChange{}, err
 	}
 	defer unlock()
-	detail, err := r.findVM(ctx, vm.Name)
+	if vm.State != "stopped" || vm.PID != nil {
+		return DiskControllerChange{}, errors.New("stop the VM before changing its disk controller")
+	}
+	detail, err := r.Show(ctx, vm)
 	if err != nil {
 		return DiskControllerChange{}, err
-	}
-	if !sameFilePath(detail.Dir, vm.Dir) {
-		return DiskControllerChange{}, errors.New("the VM registration changed while acquiring its lock")
 	}
 	if _, canChange := detail.DiskControllerEligibility(); !canChange {
 		return DiskControllerChange{}, errors.New("the VM must be stopped without a saved suspend state")
@@ -89,7 +82,7 @@ func (r Runtime) SetDiskController(ctx context.Context, name, controller string)
 	if err := CheckDonorStopped(detail.Dir); err != nil {
 		return DiskControllerChange{}, err
 	}
-	if err := r.setDiskController(ctx, detail.Name, controller); err != nil {
+	if err := r.setRegisteredVMOption(ctx, detail.VM, "--disk-controller", controller); err != nil {
 		return DiskControllerChange{}, err
 	}
 	return DiskControllerChange{true, detail.Name, controller, detail.DiskController}, nil

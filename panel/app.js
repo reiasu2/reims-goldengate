@@ -17,8 +17,20 @@
   const HIGH_RESOLUTIONS = ['2560x1440', '2560x1600', '3840x2160'];
   const RESOLUTION_OPTIONS = ['1280x800', '1440x900', '1920x1080', '2560x1440', '2560x1600', '3840x2160'];
   const CACHE_SCOPES = ['downloads', 'partial', 'generated', 'staleWorkspaces'];
-  const PLUGIN_VERSION = '0.1.0-alpha.6';
+  const PLUGIN_VERSION = '0.1.0-alpha.7';
   const PSP_DOWNLOAD_URL = 'https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg';
+  const GUIDE_DOC_URLS = {
+    'zh-CN': {
+      guide: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.zh-CN.md',
+      troubleshooting: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.zh-CN.md',
+      kdk: 'https://developer.apple.com/download/all/?q=25G342',
+    },
+    'en-US': {
+      guide: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.md',
+      troubleshooting: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.md',
+      kdk: 'https://developer.apple.com/download/all/?q=25G342',
+    },
+  };
   const OP_NOT_FOUND_MARKER = 'GG_OPERATION_NOT_FOUND';
   const OP_NOT_FOUND_CODE = -32004;
 
@@ -79,48 +91,86 @@
       kpiKextsSubReady: 'Metal-over-Vulkan',
       kpiTargetSub: '{build} · ≥{minDisk}G',
       guideTitle: '快速上手教程',
-      guideSubtitle: '3 步完成构建、导入与安全启动',
-      guideStep1Title: '准备供体与环境',
-      guideStep1Line1: '确认顶部「运行时」与「GPU 驱动」已就绪，按目标盘容量预留空间（80 GiB 盘目标卷 ≥ 120 GiB；默认 128 GiB 盘独立工作卷 ≥ 200 GiB、独立目标卷 ≥ 136 GiB、同卷 ≥ 264 GiB）；构建会在宿主工作目录挂载临时稀疏工作盘，无需把供体自身虚拟盘扩到 200+ GB。',
-      guideStep1Line2: '在 macOS 26 Tahoe（25G342）供体安装 Xcode Command Line Tools（xcode-select --install），配置免密 SSH 与 sudo（如需自定义私钥可在下方填写本机私钥路径），用实际免密 SSH 账户跑完下方预检命令后正常关机；并准备好本地 25G342 KDK。',
-      guideStep1Line3: '默认构建会自动获取固定独立版 CPython 3.14.10 与 Dortania PatcherSupportPkg 2.0.5 并在供体现场生成内核修补材料（无需在供体手动安装 Python，首次需要额外时间），后续构建自动复用本机生成缓存或已验证的手工 r44 缓存；选择 Release Manifest 时仅使用清单声明的附件。',
-      guideStep1Line4: '构建期间仅在一次性隔离快照中使用临时 OpenCore 放宽 SIP/AMFI 权限以完成目标盘 firmlink 装配，结束后立即销毁，不会改动供体原盘、原 OpenCore 或原始 SIP 设置。',
-      guideStep2Title: '构建或导入',
-      guideStep2BuildLabel: '从供体构建：',
-      guideStep2BuildDesc: '选择供体、本地 KDK（或复用缓存）与自动下载或本地 26B131 IPSW → 填名称 → 点「开始构建」并保持面板打开；也可在终端前台直接运行 reims-goldengate.exe。',
-      guideStep2ImportLabel: '导入已有磁盘：',
-      guideStep2ImportDesc: '无需供体、PSP 与 KDK，填名称 → 选磁盘与 OpenCore / EFI → 点「导入已有磁盘」（同样支持终端前台 reims-goldengate.exe import）。',
-      guideStep3Title: '安全启动与维护',
-      guideStep3Line1: '完成后请在本页「已安装的锁定虚拟机」中点「锁定启动」（勿从主界面直接启动）。',
-      guideStep3Line2: '宿主机升级运行时后，点「锁定启动」会自动同步新 GPU 驱动；若引导异常，点「修复引导」即可恢复。',
+      guideSubtitle: '4 步上手构建、导入与防卡顿启动',
+      guideFactSpaceLabel: '所需空间',
+      guideFactSpaceVal: '约 245 GiB',
+      guideFactSpaceSub: '默认 128 GiB 同盘含空缓存，看下方预算',
+      guideFactDownloadLabel: '首次下载',
+      guideFactDownloadVal: '约 44 GB',
+      guideFactDownloadSub: '开自动 IPSW，支持断点续传',
+      guideFactTimeLabel: '首次耗时',
+      guideFactTimeVal: '1.5–2 小时',
+      guideFactTimeSub: '保持本页打开，关闭系统休眠',
+      guideStep1Title: '准备供体和 KDK',
+      guideStep1Body: '准备一台正常关机的 macOS 26 Tahoe（25G342）供体（无需扩容、不改原盘）和本地 25G342 KDK。',
+      guideStep1P1: '准备一台正常关机的 macOS 26 Tahoe（',
+      guideStep1P2: '）供体（无需扩容、不改原盘）和本地 ',
+      guideStep1P3: ' KDK。',
+      guideStep2Title: '填好 4 项直接开建',
+      guideStep2Body: '选好供体虚拟机、SSH 用户名、本地 Tahoe KDK，开启自动下载 macOS 27 IPSW（或选本地），其余保持默认点开始构建 macOS 27。',
+      guideStep2P1: '选好 ',
+      guideStep2F1: '供体虚拟机',
+      guideStep2Sep1: '、',
+      guideStep2F2: 'SSH 用户名',
+      guideStep2Sep2: '、',
+      guideStep2F3: '本地 Tahoe KDK',
+      guideStep2P2: '，开启 ',
+      guideStep2F4: '自动下载 macOS 27 IPSW',
+      guideStep2P3: '（或选本地），其余保持默认点 ',
+      guideStep2F5: '开始构建 macOS 27',
+      guideStep2P4: '。',
+      guideStep3Title: '等待完成别休眠',
+      guideStep3Body: '构建期间保持本页打开，并临时关闭 Windows 自动睡眠/休眠，避免中途断连。',
+      guideStep4Title: '锁定启动与清缓存',
+      guideStep4Body: '完成后务必点下方锁定启动（切勿从主列表直接开）；如觉卡顿可在 macOS「辅助功能 → 显示」开启降低透明与动态效果，确认可用后到底部缓存与临时文件清理构建缓存（全量自动下载项约 41.8 GiB，具体以卡片估算为准）。',
+      guideStep4P1: '完成后务必点下方 ',
+      guideStep4F1: '锁定启动',
+      guideStep4P2: '（切勿从主列表直接开）；如觉卡顿可在 macOS「辅助功能 → 显示」开启降低透明与动态效果，确认可用后到底部 ',
+      guideStep4F2: '缓存与临时文件',
+      guideStep4P3: ' 清理构建缓存（全量自动下载项约 ',
+      guideStep4P4: '，具体以卡片估算为准）。',
+      guideImportNoteP1: '已有现成 macOS 27 磁盘？直接切到 ',
+      guideImportNoteLead: '导入已有磁盘',
+      guideImportNoteP2: '（选系统盘 + 包含 ',
+      guideImportNoteP3: ' 子目录的上一级目录），无需供体和 KDK。',
       guideKdkTitle: 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）',
-      guideKdkStep1Pre: '登录 Apple 开发者下载页 ',
-      guideKdkStep1Post: '（免费 Apple 账号即可）。',
+      guideOpenKdk: '打开 Apple 下载页 ↗',
+      guideKdkStep1Pre: '打开 ',
+      guideKdkStep1Post: '，使用普通免费 Apple ID 登录。',
       guideKdkStep2Pre: '搜索 ',
       guideKdkStep2Mid1: '，确认构建号为 ',
       guideKdkStep2Mid2: '，下载 ',
-      guideKdkStep2Post: '。',
-      guideKdkStep3Pre: '回到本页「本地 Tahoe KDK」栏点击「浏览」选中该 ',
+      guideKdkStep2Post: '（约 1.10 GiB）。',
+      guideKdkStep3Pre: '回到下方「本地 Tahoe KDK」点「浏览」选中该 ',
       guideKdkStep3Post: ' 即可（插件不会自动下载 KDK）。',
       guideSshTitle: '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）',
-      guideSshStep1Lead: '开启远程登录：',
-      guideSshStep1Pre: '启动供体 macOS 26 Tahoe（',
-      guideSshStep1Post: '），打开「系统设置 → 通用 → 共享 → 远程登录」。',
-      guideSshStep2Lead: '生成 Windows SSH 公钥',
-      guideSshStep2Desc: '（若已有密钥可跳过，不要设密码口令）：',
-      guideSshStep3Lead: '写入供体免密公钥：',
-      guideSshStep3Pre: '将 ',
-      guideSshPubKeyPath: 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub',
-      guideSshStep3Mid: ' 的整行内容追加到供体 macOS 的 ',
-      guideSshStep3Post: '，并在供体终端执行：',
-      guideSshStep4Lead: '配置免密 sudo：',
-      guideSshStep4Pre: '在供体 macOS 终端执行以下命令：',
-      guideSshStep5Lead: '安装 Xcode Command Line Tools：',
-      guideSshStep5Desc: '只需在供体安装 Xcode Command Line Tools（插件会自动获取固定独立版 CPython 3.14.10，无需手动安装 Python）：',
-      guideSshStep6Lead: 'SSH 预检后正常关机：',
-      guideSshStep6Pre: '用实际免密 SSH 账户运行下列检查命令并确认全部通过，随后将供体',
-      guideSshStep6Strong: '正常关机',
-      guideSshStep6Post: '（不要挂起，且弹出安装盘；构建仅在一次性隔离快照中运行，不会改动供体原盘、原 OpenCore 或原始 SIP 设置）：',
+      guideEnvMac: 'macOS 供体终端',
+      guideEnvWin: 'Windows PowerShell',
+      guideCopy: '复制',
+      guideCopied: '已复制',
+      guideCopyFailed: '复制失败',
+      guideSshStep1Title: '开启远程登录并装工具链',
+      guideSshStep1Pre: '先在 Tahoe（',
+      guideSshStep1Post: '）供体打开「系统设置 → 通用 → 共享 → 远程登录」，再复制运行下方命令（无需手动装 Python）：',
+      guideSshStep2Title: '先跑等待公钥的授权脚本',
+      guideSshStep2Pre: '复制粘贴到 macOS 终端回车；终端会停在提示处等你贴公钥，',
+      guideSshStep2Strong: '先不要关闭该终端',
+      guideSshStep2Post: '：',
+      guideSshStep3Title: '生成并复制公钥，再切回 macOS 粘贴',
+      guideSshStep3Pre: '复制运行（遇 passphrase 口令提示',
+      guideSshStep3Strong: '直接按两次回车留空',
+      guideSshStep3Post: '）：',
+      guideSshStep3CalloutLead: '下一步动作：',
+      guideSshStep3CalloutBody: '切回上一步的 macOS 终端按 ⌘V 粘贴公钥并回车，再按提示输入一次 macOS 登录密码即可完成。',
+      guideSshStep4Title: '跑通自检并正常关机',
+      guideSshStep4Pre: '复制运行，',
+      guideSshStep4Strong1: '记下第一行输出的用户名',
+      guideSshStep4Mid: '（下方填 SSH 用户名用）；全部通过后弹出安装盘并',
+      guideSshStep4Strong: '正常关机',
+      guideSshStep4Post: '（切勿挂起）：',
+      guideLinkDocs: '完整新手教程',
+      guideLinkTroubleshoot: '卡顿优化与排障',
+      guideLinkCopied: '已复制链接',
       guideFootnote: '提示：当前为实验测试版，macOS 27 混合环境存在已知小瑕疵（如「系统设置」侧边栏部分图标缺失），仅供尝鲜与测试。',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
@@ -146,6 +196,7 @@
       launchRestoredSucceeded: '检测到引导镜像曾被覆盖，已自动恢复锁定 OpenCore 并启动虚拟机 {name}',
       launchGPUSyncedSucceeded: '已自动同步当前运行时 Reims GPU 驱动并启动虚拟机 {name}。',
       launchRestoredAndGPUSyncedSucceeded: '检测到引导镜像曾被覆盖，已自动恢复锁定 OpenCore、同步当前运行时 Reims GPU 驱动并启动虚拟机 {name}。',
+      launchFixedDisplaySuffix: '（已按固定分辨率启动）',
       launchFailed: '启动虚拟机 {name} 失败：{err}',
       repairBoot: '修复引导',
       repairingBoot: '正在修复…',
@@ -269,6 +320,31 @@
       resOpt2560x1440: '2560 × 1440 (QHD)',
       resOpt2560x1600: '2560 × 1600 (Retina)',
       resOpt3840x2160: '3840 × 2160 (4K UHD)',
+      fieldFixedDisplayMode: '锁定客体渲染分辨率（防 4K/HiDPI 放大卡顿）',
+      fieldFixedDisplayModeDesc: '开启后以固定像素渲染并缩放适配窗口，可将全屏纹理从 4K（31.6 MiB）压回 1080p（7.9 MiB）/ 1440×900（4.9 MiB），大幅减轻 Liquid Glass 卡顿。',
+      fieldFixedDisplayModeUnsupported: '当前运行时不支持固定客体分辨率模式（所选分辨率仅作为窗口初始尺寸），请更新运行时后启用。',
+      fieldFixedDisplayModeSVGAHint: '仅在 Reims vGPU 模式下生效；当前未勾选注入 Reims GPU 驱动（默认使用 VMware SVGA），勾选后仅保存为偏好。',
+      fieldLogsEnabled: '启用诊断串口日志',
+      fieldLogsEnabledDesc: '默认关闭（日用安静模式）以减少高频串口写盘 I/O 开销，仍保留宿主错误日志；排障时可随时开启。',
+      vmDisplayModeFixed: '固定像素',
+      vmDisplayModeFixedSVGAPref: '固定像素（仅 Reims vGPU 生效 / 偏好）',
+      vmDisplayModeWindow: '跟随窗口',
+      vmLoggingQuiet: '安静模式',
+      vmLoggingEnabled: '串口日志',
+      vmTogglesLabel: '运行选项',
+      vmDisplayModeSwitchToFixed: '锁定固定像素',
+      vmDisplayModeSwitchToWindow: '切回跟随窗口',
+      vmDisplayModeApplying: '切换中…',
+      vmDisplayModeUnsupportedHint: '当前运行时不支持固定分辨率模式',
+      vmDisplayModeSucceededFixed: '已为虚拟机 {name} 开启固定客体分辨率（下次冷启生效）。',
+      vmDisplayModeSucceededWindow: '已将虚拟机 {name} 切回跟随窗口分辨率（下次冷启生效）。',
+      vmDisplayModeFailed: '切换虚拟机 {name} 显示模式失败：{err}',
+      vmLoggingEnable: '开启串口日志',
+      vmLoggingDisable: '关闭串口日志',
+      vmLoggingApplying: '切换中…',
+      vmLoggingSucceededOn: '已为虚拟机 {name} 开启诊断串口日志。',
+      vmLoggingSucceededOff: '已为虚拟机 {name} 关闭串口日志（日用安静模式）。',
+      vmLoggingFailed: '切换虚拟机 {name} 串口日志失败：{err}',
       vmCtrlLabel: '磁盘控制器',
       vmCtrlApply: '切换控制器',
       vmCtrlApplying: '切换中…',
@@ -283,6 +359,7 @@
       copyDiagnosticsDone: '已复制诊断摘要',
       copyDiagnosticsFailed: '复制失败',
       resultGPUInjected: 'GPU 驱动已注入',
+      resultZeroCopyTakeover: '同卷零复制接管',
       resultControllerFallbackTitle: '磁盘控制器已回退到 AHCI',
       resultTipsTitle: '首启防卡顿建议',
       resultTipIndexing: '首次启动后 macOS 会在后台执行 Spotlight 索引与 Photos 分析，建议静置数分钟待 CPU 占用回落后再操作。',
@@ -312,9 +389,10 @@
       cacheCleanFailed: '清理缓存失败：{err}',
       cacheExternalBusy: '检测到其它进程正在执行任务，缓存清理已暂时禁用；任务结束后可刷新状态以解锁。',
       cacheRefreshLock: '刷新状态',
-      spaceBudgetNote: '空间与耗时预期：独立工作卷 ≥ {sep} GiB、独立目标卷 ≥ {target} GiB、工作与目标同卷 ≥ {same} GiB{missingNote}；首次联网下载约 44 GB，首次冷构建约 1.5–2 小时。',
+      spaceBudgetNote: '空间与耗时预期：独立工作卷 ≥ {sep} GiB、独立目标卷 ≥ {target} GiB、工作与目标同卷 ≥ {same} GiB{zeroCopyNote}{missingNote}；首次联网下载约 44 GB，首次冷构建约 1.5–2 小时。',
+      spaceBudgetZeroCopySuffix: '（同卷零复制接管）',
       spaceBudgetMissingSuffix: '（若缓存与工作/目标同卷再叠加缺失缓存 {missing}；独立缓存卷单独计入）',
-      fieldWorkDirBudget: '留空默认使用插件数据目录（<pluginDataDir>）；独立工作卷约需 {sep} GiB，独立目标卷约需 {target} GiB，与目标同卷约需 {same} GiB{missingNote}。',
+      fieldWorkDirBudget: '留空默认使用插件数据目录（<pluginDataDir>）；独立工作卷约需 {sep} GiB，独立目标卷约需 {target} GiB，与目标同卷约需 {same} GiB{zeroCopyNote}{missingNote}。',
       fieldGPU: '图形适配器',
       fieldGPUAuto: '自动选择最佳 GPU',
       fieldInjectGPU: '注入 Reims GPU 驱动（kext）',
@@ -424,48 +502,86 @@
       kpiKextsSubReady: 'Metal-over-Vulkan',
       kpiTargetSub: '{build} · ≥{minDisk}G',
       guideTitle: 'Quick Start Guide',
-      guideSubtitle: '3 steps to build, import & launch',
-      guideStep1Title: 'Prepare Donor & Environment',
-      guideStep1Line1: 'Make sure Runtime and GPU Kexts show ready above, and reserve space for your target disk size (80 GiB disk: ≥ 120 GiB target; default 128 GiB disk: ≥ 200 GiB work / ≥ 136 GiB target / ≥ 264 GiB same volume); builds attach a temporary sparse scratch disk in the host work directory, so you do not need to expand the donor VM disk to 200+ GB.',
-      guideStep1Line2: 'On your macOS 26 Tahoe (25G342) donor, install Xcode Command Line Tools (xcode-select --install), configure passwordless SSH & sudo (optionally specify a local SSH private key path below), run the precheck command below via the actual SSH account, then shut down cleanly; also prepare the local 25G342 KDK.',
-      guideStep1Line3: 'Default builds automatically fetch pinned standalone CPython 3.14.10 and Dortania PatcherSupportPkg 2.0.5 to build kernel repairs on the donor (no manual Python install on the donor required; first build takes longer), and reuse the local generated cache or verified manual r44 cache on subsequent runs. A Release Manifest uses only its declared assets.',
-      guideStep1Line4: 'During build, a one-time isolated snapshot boots with a temporary OpenCore to relax SIP/AMFI only for target disk firmlink assembly and is destroyed immediately afterward — your original donor disk, OpenCore image, and SIP settings are never modified.',
-      guideStep2Title: 'Build or Import',
-      guideStep2BuildLabel: 'Build from Donor: ',
-      guideStep2BuildDesc: 'pick your stopped donor, local KDK (or cached), and auto-download or local 26B131 IPSW → enter a name → click Build and keep this panel open, or run reims-goldengate.exe in a foreground terminal.',
-      guideStep2ImportLabel: 'Import Existing Disk: ',
-      guideStep2ImportDesc: 'skips donor, PSP, and KDK — enter a name → pick your disk and OpenCore / EFI → click Import (also available via reims-goldengate.exe import in a terminal).',
-      guideStep3Title: 'Launch & Maintain',
-      guideStep3Line1: 'Always launch from Safe Launch on this page (not the main VM page) to protect custom OpenCore.',
-      guideStep3Line2: 'After Reims-Go runtime updates, Safe Launch auto-syncs GPU kexts; use Repair Boot if the boot image is ever damaged.',
+      guideSubtitle: '4 steps to build, import & launch smoothly',
+      guideFactSpaceLabel: 'Disk Space',
+      guideFactSpaceVal: '~245 GiB',
+      guideFactSpaceSub: '128 GiB same drive + cache; see live budget',
+      guideFactDownloadLabel: 'First Download',
+      guideFactDownloadVal: '~44 GB',
+      guideFactDownloadSub: 'With auto IPSW; resumable',
+      guideFactTimeLabel: 'First Build',
+      guideFactTimeVal: '1.5–2 hours',
+      guideFactTimeSub: 'Keep open; disable PC sleep',
+      guideStep1Title: 'Prepare Donor & KDK',
+      guideStep1Body: 'Prepare a cleanly shut-down macOS 26 Tahoe (25G342) donor (no disk resize; original disk untouched) and a local 25G342 KDK.',
+      guideStep1P1: 'Prepare a cleanly shut-down macOS 26 Tahoe (',
+      guideStep1P2: ') donor (no disk resize; original disk untouched) and a local ',
+      guideStep1P3: ' KDK.',
+      guideStep2Title: 'Fill 4 Fields & Build',
+      guideStep2Body: 'Pick your Donor VM, enter SSH User, select Local Tahoe KDK, and enable Download macOS 27 IPSW Automatically (or pick local); leave defaults and click Build macOS 27 VM.',
+      guideStep2P1: 'Pick ',
+      guideStep2F1: 'Donor VM',
+      guideStep2Sep1: ', enter ',
+      guideStep2F2: 'SSH User',
+      guideStep2Sep2: ', select ',
+      guideStep2F3: 'Local Tahoe KDK',
+      guideStep2P2: ', and enable ',
+      guideStep2F4: 'Download macOS 27 IPSW Automatically',
+      guideStep2P3: ' (or pick local); keep defaults and click ',
+      guideStep2F5: 'Build macOS 27 VM',
+      guideStep2P4: '.',
+      guideStep3Title: 'Wait Without Sleep',
+      guideStep3Body: 'Keep this page open during the build and temporarily disable Windows automatic sleep/hibernation to avoid interruptions.',
+      guideStep4Title: 'Launch Safely & Clean Up',
+      guideStep4Body: 'When finished, always click Launch Safely below (never start from the main VM list). If sluggish, enable Reduce transparency & motion in macOS Accessibility → Display. Once working, clean build cache in Cache & Temp Storage (~41.8 GiB for full auto-downloads; see card estimate).',
+      guideStep4P1: 'When finished, always click ',
+      guideStep4F1: 'Launch Safely',
+      guideStep4P2: ' below (never start from the main list). If sluggish, enable Reduce transparency & motion in macOS Accessibility → Display. Once working, clean build cache in ',
+      guideStep4F2: 'Cache & Temp Storage',
+      guideStep4P3: ' (~',
+      guideStep4P4: ' for full auto-downloads; see card estimate).',
+      guideImportNoteP1: 'Already have a macOS 27 disk? Switch straight to ',
+      guideImportNoteLead: 'Import Existing Disk',
+      guideImportNoteP2: ' (pick the system disk + parent folder containing ',
+      guideImportNoteP3: '); no donor or KDK needed.',
       guideKdkTitle: 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)',
-      guideKdkStep1Pre: 'Sign in to Apple Developer Downloads at ',
-      guideKdkStep1Post: '.',
+      guideOpenKdk: 'Open Apple Downloads ↗',
+      guideKdkStep1Pre: 'Open ',
+      guideKdkStep1Post: ' and sign in with a free Apple ID.',
       guideKdkStep2Pre: 'Search for ',
       guideKdkStep2Mid1: ', verify build ',
       guideKdkStep2Mid2: ', and download ',
-      guideKdkStep2Post: '.',
-      guideKdkStep3Pre: 'Select the downloaded ',
-      guideKdkStep3Post: ' in the Local Tahoe KDK field below (the plugin never downloads the KDK automatically).',
+      guideKdkStep2Post: ' (~1.10 GiB).',
+      guideKdkStep3Pre: 'Return to “Local Tahoe KDK” below and click Browse to select the ',
+      guideKdkStep3Post: ' file (the plugin never auto-downloads the KDK).',
       guideSshTitle: 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)',
-      guideSshStep1Lead: 'Enable Remote Login: ',
-      guideSshStep1Pre: 'Boot the macOS 26 Tahoe (',
-      guideSshStep1Post: ') donor VM and enable System Settings → General → Sharing → Remote Login.',
-      guideSshStep2Lead: 'Generate a Windows SSH key',
-      guideSshStep2Desc: ' (skip if you already have an unencrypted key):',
-      guideSshStep3Lead: 'Authorize the key in the donor: ',
-      guideSshStep3Pre: 'Append the line from ',
-      guideSshPubKeyPath: 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub',
-      guideSshStep3Mid: ' into ',
-      guideSshStep3Post: ' inside macOS, then run:',
-      guideSshStep4Lead: 'Allow passwordless sudo: ',
-      guideSshStep4Pre: 'Run this in donor macOS Terminal:',
-      guideSshStep5Lead: 'Install Xcode Command Line Tools: ',
-      guideSshStep5Desc: 'Install only Xcode Command Line Tools on the donor (the plugin automatically fetches pinned standalone CPython 3.14.10; no manual Python install needed):',
-      guideSshStep6Lead: 'Verify over SSH & shut down cleanly: ',
-      guideSshStep6Pre: 'Run this precheck using the actual passwordless SSH account, then ',
-      guideSshStep6Strong: 'shut down',
-      guideSshStep6Post: ' cleanly (no suspend state, installer ejected; builds run only in a one-time isolated snapshot and never modify the original donor disk, OpenCore, or SIP settings):',
+      guideEnvMac: 'macOS Donor Terminal',
+      guideEnvWin: 'Windows PowerShell',
+      guideCopy: 'Copy',
+      guideCopied: 'Copied',
+      guideCopyFailed: 'Copy failed',
+      guideSshStep1Title: 'Enable Remote Login & Install CLT',
+      guideSshStep1Pre: 'On your Tahoe (',
+      guideSshStep1Post: ') donor, enable System Settings → General → Sharing → Remote Login, then copy and run below (no manual Python install needed):',
+      guideSshStep2Title: 'Start Waiting Auth Script First',
+      guideSshStep2Pre: 'Paste and run in macOS Terminal; it will pause waiting for your public key — ',
+      guideSshStep2Strong: 'keep this Terminal window open',
+      guideSshStep2Post: ':',
+      guideSshStep3Title: 'Generate & Copy Key, Then Paste in macOS',
+      guideSshStep3Pre: 'Copy and run in PowerShell (press ',
+      guideSshStep3Strong: 'Enter twice',
+      guideSshStep3Post: ' to leave the passphrase empty):',
+      guideSshStep3CalloutLead: 'Next step: ',
+      guideSshStep3CalloutBody: 'Switch back to the macOS Terminal from Step 2, press ⌘V and Enter to paste the public key, then enter your macOS login password once.',
+      guideSshStep4Title: 'Run Precheck & Shut Down Cleanly',
+      guideSshStep4Pre: 'Copy and run, and ',
+      guideSshStep4Strong1: 'note the username on the first line',
+      guideSshStep4Mid: ' (for the SSH User field below). Once it passes, eject installer media and ',
+      guideSshStep4Strong: 'shut down cleanly',
+      guideSshStep4Post: ' (do not suspend):',
+      guideLinkDocs: 'Full Beginner Guide',
+      guideLinkTroubleshoot: 'Performance & Troubleshooting',
+      guideLinkCopied: 'Link copied',
       guideFootnote: 'Note: Experimental alpha — macOS 27 hybrid guest has known quirks (e.g., missing System Settings sidebar icons). For testing only.',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
@@ -491,6 +607,7 @@
       launchRestoredSucceeded: 'Detected overwritten boot image; automatically restored locked OpenCore and started VM {name}.',
       launchGPUSyncedSucceeded: 'Automatically synced Reims GPU kexts to the active runtime and launched VM {name}.',
       launchRestoredAndGPUSyncedSucceeded: 'Detected overwritten boot image; automatically restored locked OpenCore, synced Reims GPU kexts to the active runtime, and launched VM {name}.',
+      launchFixedDisplaySuffix: ' (fixed display resolution active)',
       launchFailed: 'Failed to launch VM {name}: {err}',
       repairBoot: 'Repair Boot',
       repairingBoot: 'Repairing…',
@@ -614,6 +731,31 @@
       resOpt2560x1440: '2560 × 1440 (QHD)',
       resOpt2560x1600: '2560 × 1600 (Retina)',
       resOpt3840x2160: '3840 × 2160 (4K UHD)',
+      fieldFixedDisplayMode: 'Lock guest display resolution',
+      fieldFixedDisplayModeDesc: 'Renders at fixed guest pixels and scales to fit, cutting fullscreen textures from 4K (31.6 MiB) down to 1080p (7.9 MiB) / 1440×900 (4.9 MiB) to reduce Liquid Glass lag.',
+      fieldFixedDisplayModeUnsupported: 'Current runtime does not support fixed guest display mode (resolution is only used as initial window size). Update runtime to enable.',
+      fieldFixedDisplayModeSVGAHint: 'Only takes effect in Reims vGPU mode; Reims GPU kext injection is currently off (VMware SVGA default), so enabling this only saves a preference.',
+      fieldLogsEnabled: 'Enable diagnostic serial log',
+      fieldLogsEnabledDesc: 'Off by default (quiet mode) to avoid frequent serial disk I/O while keeping host error logs; enable anytime for troubleshooting.',
+      vmDisplayModeFixed: 'Fixed pixels',
+      vmDisplayModeFixedSVGAPref: 'Fixed pixels (Reims vGPU only / preference)',
+      vmDisplayModeWindow: 'Follow window',
+      vmLoggingQuiet: 'Quiet mode',
+      vmLoggingEnabled: 'Serial log',
+      vmTogglesLabel: 'Runtime options',
+      vmDisplayModeSwitchToFixed: 'Lock Pixels',
+      vmDisplayModeSwitchToWindow: 'Follow Window',
+      vmDisplayModeApplying: 'Switching…',
+      vmDisplayModeUnsupportedHint: 'Runtime does not support fixed display mode',
+      vmDisplayModeSucceededFixed: 'Enabled fixed guest display resolution for VM {name} (takes effect on next cold boot).',
+      vmDisplayModeSucceededWindow: 'Switched VM {name} back to window-following display resolution (takes effect on next cold boot).',
+      vmDisplayModeFailed: 'Failed to switch display mode for VM {name}: {err}',
+      vmLoggingEnable: 'Enable Serial Log',
+      vmLoggingDisable: 'Disable Serial Log',
+      vmLoggingApplying: 'Switching…',
+      vmLoggingSucceededOn: 'Enabled diagnostic serial log for VM {name}.',
+      vmLoggingSucceededOff: 'Disabled serial log for VM {name} (quiet mode).',
+      vmLoggingFailed: 'Failed to switch serial logging for VM {name}: {err}',
       vmCtrlLabel: 'Disk controller',
       vmCtrlApply: 'Switch',
       vmCtrlApplying: 'Switching…',
@@ -628,6 +770,7 @@
       copyDiagnosticsDone: 'Copied!',
       copyDiagnosticsFailed: 'Copy failed',
       resultGPUInjected: 'GPU kexts injected',
+      resultZeroCopyTakeover: 'Zero-copy takeover',
       resultControllerFallbackTitle: 'Disk controller fell back to AHCI',
       resultTipsTitle: 'First-Boot Smoothness Tips',
       resultTipIndexing: 'After first boot, macOS runs Spotlight indexing and Photos analysis in the background — give it a few minutes for CPU usage to settle.',
@@ -657,9 +800,10 @@
       cacheCleanFailed: 'Failed to clear cache: {err}',
       cacheExternalBusy: 'Another process is currently running an operation, so cache cleanup is temporarily disabled. Refresh status once it finishes.',
       cacheRefreshLock: 'Refresh Status',
-      spaceBudgetNote: 'Space & time estimate: separate work volume ≥ {sep} GiB, separate target volume ≥ {target} GiB, same volume ≥ {same} GiB{missingNote}; first online download ~44 GB, first cold build ~1.5–2 hours.',
+      spaceBudgetNote: 'Space & time estimate: separate work volume ≥ {sep} GiB, separate target volume ≥ {target} GiB, same volume ≥ {same} GiB{zeroCopyNote}{missingNote}; first online download ~44 GB, first cold build ~1.5–2 hours.',
+      spaceBudgetZeroCopySuffix: ' (zero-copy takeover)',
       spaceBudgetMissingSuffix: ' (add {missing} missing cache if cache shares that volume; separate cache volume is budgeted separately)',
-      fieldWorkDirBudget: 'Leave blank to use the plugin data directory (<pluginDataDir>); separate work volume ~{sep} GiB, separate target volume ~{target} GiB, same volume ~{same} GiB{missingNote}.',
+      fieldWorkDirBudget: 'Leave blank to use the plugin data directory (<pluginDataDir>); separate work volume ~{sep} GiB, separate target volume ~{target} GiB, same volume ~{same} GiB{zeroCopyNote}{missingNote}.',
       fieldGPU: 'Graphics Adapter',
       fieldGPUAuto: 'Auto-select best GPU',
       fieldInjectGPU: 'Inject Reims GPU Kexts',
@@ -797,6 +941,37 @@
     return String(vm.state || '').toLowerCase() === 'stopped' && !vm.suspended;
   }
 
+  function canChangeVMDisplayMode(vm) {
+    if (!vm || typeof vm !== 'object') return false;
+    if (typeof vm.canChangeDisplayMode === 'boolean') {
+      return vm.canChangeDisplayMode;
+    }
+    return canChangeVMDiskController(vm);
+  }
+
+  function canChangeVMLogging(vm) {
+    if (!vm || typeof vm !== 'object') return false;
+    return vm.canChangeLogging === true;
+  }
+
+  function isDisplayFixedModeSupported(status) {
+    return Boolean(status && status.displayFixedModeSupported === true);
+  }
+
+  function isBuildLogsOptionSupported(status) {
+    return Boolean(status && typeof status.displayFixedModeSupported === 'boolean');
+  }
+
+  function isSVGAOnlyGraphics(graphics) {
+    return String(graphics || '').trim().toLowerCase() === 'vmware-svga';
+  }
+
+  function isSameVolumeZeroCopy(status) {
+    const sb = (status && status.spaceBudget && typeof status.spaceBudget === 'object') ? status.spaceBudget : null;
+    if (!sb) return false;
+    return sb.sameVolumeUsesZeroCopy === true || Number(sb.sameVolumeDiskMultiplier) === 1;
+  }
+
   function computeSpaceBudget(status, diskSizeGiB) {
     const st = status || {};
     const sb = (st.spaceBudget && typeof st.spaceBudget === 'object') ? st.spaceBudget : null;
@@ -805,14 +980,17 @@
     const disk = (Number.isFinite(parsedDisk) && parsedDisk >= minDisk) ? Math.round(parsedDisk) : minDisk;
     const sepOverhead = (sb && Number(sb.workSeparateOverheadGiB) > 0) ? Math.round(Number(sb.workSeparateOverheadGiB)) : 72;
     const targetOverhead = (sb && Number(sb.targetOverheadGiB) > 0) ? Math.round(Number(sb.targetOverheadGiB)) : 8;
-    const sameDiskMult = (sb && Number(sb.sameVolumeDiskMultiplier) > 0) ? Number(sb.sameVolumeDiskMultiplier) : 2;
-    const sameExtra = (sb && Number(sb.sameVolumeExtraGiB) > 0) ? Math.round(Number(sb.sameVolumeExtraGiB)) : 8;
+    const zeroCopy = isSameVolumeZeroCopy(st);
+    const sameDiskMult = (sb && Number(sb.sameVolumeDiskMultiplier) > 0) ? Number(sb.sameVolumeDiskMultiplier) : (zeroCopy ? 1 : 2);
+    const sameExtra = (sb && Number(sb.sameVolumeExtraGiB) > 0) ? Math.round(Number(sb.sameVolumeExtraGiB)) : (zeroCopy ? sepOverhead : 8);
     const targetFloorGiB = (sb && Number(sb.targetMinFreeGiB) > 0)
       ? Math.round(Number(sb.targetMinFreeGiB))
       : ((Number(st.minFreeSpaceGiB) > 0) ? Math.round(Number(st.minFreeSpaceGiB)) : 120);
     const sepGiB = disk + sepOverhead;
     const targetGiB = Math.max(targetFloorGiB, disk + targetOverhead);
-    const sameGiB = Math.max(sepGiB, Math.round(sameDiskMult * disk) + sameExtra);
+    const sameGiB = zeroCopy
+      ? Math.max(sepGiB, targetGiB)
+      : Math.max(sepGiB, targetGiB, Math.round(sameDiskMult * disk) + sameExtra);
     const cacheMissingBytes = (sb && Number(sb.cacheMissingBytes) > 0) ? Number(sb.cacheMissingBytes) : 0;
     return { sepGiB, targetGiB, sameGiB, targetMinFreeGiB: targetGiB, cacheMissingBytes };
   }
@@ -876,17 +1054,32 @@
       || (state && ((state.mode === 'import' ? state.importInjectGPU : state.buildInjectGPU) && st.prebuiltKextsReady ? 'reims-vgpu' : 'default'))
       || 'default';
     const gpu = (res && res.gpu) || (state && state.gpu) || 'auto';
+    const fixedDisplayVal = (hasResult && typeof res.fixedDisplayMode === 'boolean')
+      ? res.fixedDisplayMode
+      : (op && typeof op.requestedFixedDisplayMode === 'boolean')
+        ? op.requestedFixedDisplayMode
+        : (!hasResult ? Boolean(state && state.fixedDisplayMode && isDisplayFixedModeSupported(st)) : 'unknown');
+    const logsVal = (hasResult && typeof res.logsEnabled === 'boolean')
+      ? res.logsEnabled
+      : (op && typeof op.requestedLogsEnabled === 'boolean')
+        ? op.requestedLogsEnabled
+        : (!hasResult ? Boolean(state && state.logsEnabled) : 'unknown');
     const configParts = [`diskController=${ctrl}`];
     if (hasResult && !effectiveCtrl && submittedCtrl) {
       configParts.push(`requestedDiskController=${submittedCtrl}`);
     }
     configParts.push(
       `resolution=${resolution}`,
+      `fixedDisplayMode=${fixedDisplayVal}`,
+      `logsEnabled=${logsVal}`,
       `cpus=${cpus}`,
       `memory=${mem}`,
       `graphics=${graphics}`,
       `gpu=${gpu}`,
     );
+    if (hasResult && res.zeroCopyTakeover === true) {
+      configParts.push('zeroCopyTakeover=true');
+    }
     lines.push(`Config: ${configParts.join(' · ')}`);
     if (res && res.diskControllerFallback) {
       lines.push(`Controller fallback: ${res.diskControllerFallback}`);
@@ -1112,6 +1305,8 @@
       resolution: state.resolution || '1920x1080',
       gpu: state.gpu || 'auto',
       diskController: normalizeDiskController(state.diskController),
+      fixedDisplayMode: Boolean(state.fixedDisplayMode && isDisplayFixedModeSupported(status)),
+      logsEnabled: Boolean(state.logsEnabled && isBuildLogsOptionSupported(status)),
       start: Boolean(state.startAfter),
     };
 
@@ -1174,7 +1369,8 @@
     }
 
     function onMessage(e) {
-      const msg = e && e.data;
+      if (!targetParent || !e || e.source !== targetParent) return;
+      const msg = e.data;
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'reims:rpc-result' && typeof msg.id === 'string') {
         const entry = pending.get(msg.id);
@@ -1293,6 +1489,8 @@
       memGB: 8,
       diskController: 'nvme',
       resolution: '1920x1080',
+      fixedDisplayMode: false,
+      logsEnabled: false,
       gpu: 'auto',
       startAfter: false,
       hardwareInitialized: false,
@@ -1334,6 +1532,7 @@
       launchedVMName: '',
       launchedVMRestored: false,
       launchedVMGPUSynced: false,
+      launchedVMFixedDisplayMode: false,
       launchError: '',
       launchErrorVMName: '',
       syncingGPUVMName: '',
@@ -1359,9 +1558,23 @@
       changeControllerError: '',
       changeControllerErrorVMName: '',
 
-      // Diagnostic copy feedback
+      // Locked VM display mode & serial logging switching
+      changingDisplayModeVMName: '',
+      changedDisplayModeVMName: '',
+      changedDisplayModeTo: false,
+      changeDisplayModeError: '',
+      changeDisplayModeErrorVMName: '',
+      changingLoggingVMName: '',
+      changedLoggingVMName: '',
+      changedLoggingTo: false,
+      changeLoggingError: '',
+      changeLoggingErrorVMName: '',
+
+      // Diagnostic & guide command copy feedback
       diagCopied: false,
       diagCopyError: '',
+      guideCopyStates: {},
+      guideDocStates: {},
 
       // Cache cleanup state
       cacheSelectedScopes: {},
@@ -1372,6 +1585,7 @@
 
     let ipswReqSeq = 0;
     let opPollSeq = 0;
+    let statusReqSeq = 0;
     let inFlightPolls = 0;
     let pollTimer = null;
     let destroyed = false;
@@ -1440,6 +1654,20 @@
         : (op.requestedDiskController !== undefined
           ? normalizeDiskControllerOrEmpty(op.requestedDiskController)
           : (prev && prev.operationId === nextOpId ? normalizeDiskControllerOrEmpty(prev.requestedDiskController) : ''));
+      const requestedFixedDisplayMode = (extra && typeof extra.requestedFixedDisplayMode === 'boolean')
+        ? extra.requestedFixedDisplayMode
+        : (typeof op.requestedFixedDisplayMode === 'boolean'
+          ? op.requestedFixedDisplayMode
+          : (prev && prev.operationId === nextOpId && typeof prev.requestedFixedDisplayMode === 'boolean'
+            ? prev.requestedFixedDisplayMode
+            : undefined));
+      const requestedLogsEnabled = (extra && typeof extra.requestedLogsEnabled === 'boolean')
+        ? extra.requestedLogsEnabled
+        : (typeof op.requestedLogsEnabled === 'boolean'
+          ? op.requestedLogsEnabled
+          : (prev && prev.operationId === nextOpId && typeof prev.requestedLogsEnabled === 'boolean'
+            ? prev.requestedLogsEnabled
+            : undefined));
       const accepted = (extra && extra.accepted !== undefined)
         ? Boolean(extra.accepted)
         : true;
@@ -1469,6 +1697,8 @@
         result: op.result || null,
         autoStarted,
         requestedDiskController,
+        requestedFixedDisplayMode,
+        requestedLogsEnabled,
         accepted,
       };
       if (state.operation.mode === 'build' || state.operation.mode === 'import') {
@@ -1584,12 +1814,13 @@
     }
 
     async function refreshStatus() {
+      const reqSeq = ++statusReqSeq;
       state.statusLoading = true;
       state.statusError = '';
       notify();
       try {
         const st = await bridge.call('command.invoke', { command: 'status', args: {} });
-        if (destroyed) return null;
+        if (destroyed || reqSeq !== statusReqSeq) return null;
         state.status = st || null;
         state.statusError = '';
 
@@ -1609,6 +1840,10 @@
           state.repairInjectGPU = false;
         }
 
+        if (!isDisplayFixedModeSupported(st)) {
+          state.fixedDisplayMode = false;
+        }
+
         if (st && st.host && !state.hardwareInitialized) {
           state.cpus = recommendedCPUs(st.host);
           state.memGB = recommendedMemoryGB(st.host);
@@ -1621,11 +1856,11 @@
 
         return st;
       } catch (err) {
-        if (destroyed) return null;
+        if (destroyed || reqSeq !== statusReqSeq) return null;
         state.statusError = err && err.message ? err.message : String(err);
         return null;
       } finally {
-        if (!destroyed) {
+        if (!destroyed && reqSeq === statusReqSeq) {
           state.statusLoading = false;
           notify();
         }
@@ -1847,12 +2082,22 @@
         result: null,
         autoStarted: frozenStart,
         requestedDiskController: normalizeDiskController(args.diskController),
+        requestedFixedDisplayMode: Boolean(args.fixedDisplayMode),
+        requestedLogsEnabled: Boolean(args.logsEnabled),
         accepted: false,
       };
       notify();
       scrollElementIntoView(el('panel-progress'));
 
       const submittedDiskController = normalizeDiskController(args.diskController);
+      const submittedFixedDisplayMode = Boolean(args.fixedDisplayMode);
+      const submittedLogsEnabled = Boolean(args.logsEnabled);
+      const submitExtra = {
+        autoStarted: frozenStart,
+        requestedDiskController: submittedDiskController,
+        requestedFixedDisplayMode: submittedFixedDisplayMode,
+        requestedLogsEnabled: submittedLogsEnabled,
+      };
       try {
         const res = await bridge.call('command.invoke', {
           command: frozenMode,
@@ -1861,7 +2106,7 @@
         if (destroyed) return null;
 
         if (res && res.operation && typeof res.operation === 'object') {
-          await settleOperationState(res.operation, { autoStarted: frozenStart, requestedDiskController: submittedDiskController });
+          await settleOperationState(res.operation, submitExtra);
           return res;
         }
 
@@ -1880,7 +2125,7 @@
             error: '',
             errorDetail: '',
             result: null,
-          }, { autoStarted: frozenStart, requestedDiskController: submittedDiskController });
+          }, submitExtra);
           return res;
         }
 
@@ -1903,7 +2148,7 @@
           error: (res && res.error) || '',
           errorDetail: (res && res.errorDetail) || '',
           result: terminalStatus === 'done' ? res : null,
-        }, { autoStarted: frozenStart, requestedDiskController: submittedDiskController });
+        }, submitExtra);
         return res;
       } catch (err) {
         if (destroyed) return null;
@@ -2040,17 +2285,11 @@
       }
     }
 
-    async function launchVM(vmName) {
-      const name = String(vmName || '').trim();
-      if (!name || state.launchingVMName || state.repairingVMName || state.syncingGPUVMName || state.changingControllerVMName) return null;
-      const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
-        ? (state.operation.result.name || state.operation.vmName)
-        : '';
-      const isResultVM = Boolean(resultVMName && resultVMName === name);
-
-      state.launchingVMName = name;
+    function clearLockedVMFeedback() {
+      state.launchedVMName = '';
       state.launchedVMRestored = false;
       state.launchedVMGPUSynced = false;
+      state.launchedVMFixedDisplayMode = false;
       state.launchError = '';
       state.launchErrorVMName = '';
       state.syncedGPUVMName = '';
@@ -2065,6 +2304,37 @@
       state.changedControllerFrom = '';
       state.changeControllerError = '';
       state.changeControllerErrorVMName = '';
+      state.changedDisplayModeVMName = '';
+      state.changedDisplayModeTo = false;
+      state.changeDisplayModeError = '';
+      state.changeDisplayModeErrorVMName = '';
+      state.changedLoggingVMName = '';
+      state.changedLoggingTo = false;
+      state.changeLoggingError = '';
+      state.changeLoggingErrorVMName = '';
+    }
+
+    function isLockedVMActionBusy() {
+      return Boolean(
+        state.launchingVMName
+        || state.repairingVMName
+        || state.syncingGPUVMName
+        || state.changingControllerVMName
+        || state.changingDisplayModeVMName
+        || state.changingLoggingVMName,
+      );
+    }
+
+    async function launchVM(vmName) {
+      const name = String(vmName || '').trim();
+      if (!name || isLockedVMActionBusy()) return null;
+      const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
+        ? (state.operation.result.name || state.operation.vmName)
+        : '';
+      const isResultVM = Boolean(resultVMName && resultVMName === name);
+
+      state.launchingVMName = name;
+      clearLockedVMFeedback();
       if (isResultVM) {
         state.startingVM = true;
         state.startRetryError = '';
@@ -2081,6 +2351,7 @@
           state.launchedVMName = name;
           state.launchedVMRestored = Boolean(out.restored);
           state.launchedVMGPUSynced = Boolean(out.gpuSynced);
+          state.launchedVMFixedDisplayMode = Boolean(out.fixedDisplayModeApplied);
           state.launchError = '';
           state.launchErrorVMName = '';
           if (state.repairOpenVMName === name) {
@@ -2142,7 +2413,7 @@
 
     function openRepair(vmName) {
       const name = String(vmName || '').trim();
-      if (!name || state.repairingVMName || state.launchingVMName || state.syncingGPUVMName) return;
+      if (!name || isLockedVMActionBusy()) return;
       if (isOperationActive(state.operation)) return;
       const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
@@ -2211,7 +2482,7 @@
 
     async function repairOpenCore(vmName) {
       const name = String(vmName || state.repairOpenVMName || '').trim();
-      if (!name || state.repairingVMName || state.launchingVMName || state.syncingGPUVMName) return null;
+      if (!name || isLockedVMActionBusy()) return null;
       if (isOperationActive(state.operation)) return null;
 
       const kextsReady = Boolean(state.status && state.status.prebuiltKextsReady);
@@ -2220,18 +2491,7 @@
       const injectReimsGPU = Boolean(state.repairInjectGPU && kextsReady);
 
       state.repairingVMName = name;
-      state.repairedVMName = '';
-      state.repairError = '';
-      state.repairErrorVMName = '';
-      state.syncedGPUVMName = '';
-      state.syncedGPUCommit = '';
-      state.syncGPUError = '';
-      state.syncGPUErrorVMName = '';
-      state.launchedVMName = '';
-      state.launchedVMRestored = false;
-      state.launchedVMGPUSynced = false;
-      state.launchError = '';
-      state.launchErrorVMName = '';
+      clearLockedVMFeedback();
       notify();
 
       try {
@@ -2276,7 +2536,7 @@
 
     async function syncGPUDriver(vmName) {
       const name = String(vmName || '').trim();
-      if (!name || state.syncingGPUVMName || state.repairingVMName || state.launchingVMName) return null;
+      if (!name || isLockedVMActionBusy()) return null;
       if (isOperationActive(state.operation)) return null;
       if (!state.status || !state.status.prebuiltKextsReady) return null;
       const lockedVMs = Array.isArray(state.status.lockedVMs) ? state.status.lockedVMs : [];
@@ -2284,18 +2544,7 @@
       if (target && String(target.state || '').toLowerCase() === 'running') return null;
 
       state.syncingGPUVMName = name;
-      state.syncedGPUVMName = '';
-      state.syncedGPUCommit = '';
-      state.syncGPUError = '';
-      state.syncGPUErrorVMName = '';
-      state.launchedVMName = '';
-      state.launchedVMRestored = false;
-      state.launchedVMGPUSynced = false;
-      state.launchError = '';
-      state.launchErrorVMName = '';
-      state.repairedVMName = '';
-      state.repairError = '';
-      state.repairErrorVMName = '';
+      clearLockedVMFeedback();
       notify();
 
       try {
@@ -2349,6 +2598,26 @@
       notify();
     }
 
+    function setFixedDisplayMode(enabled) {
+      if (isOperationActive(state.operation)) return;
+      if (!isDisplayFixedModeSupported(state.status)) {
+        state.fixedDisplayMode = false;
+      } else {
+        state.fixedDisplayMode = Boolean(enabled);
+      }
+      notify();
+    }
+
+    function setLogsEnabled(enabled) {
+      if (isOperationActive(state.operation)) return;
+      if (!isBuildLogsOptionSupported(state.status)) {
+        state.logsEnabled = false;
+      } else {
+        state.logsEnabled = Boolean(enabled);
+      }
+      notify();
+    }
+
     function setVMDiskControllerDraft(vmName, ctrl) {
       const name = String(vmName || '').trim();
       if (!name) return;
@@ -2360,30 +2629,14 @@
       const name = String(vmName || '').trim();
       const targetCtrl = normalizeDiskControllerOrEmpty(ctrl || state.vmDiskControllerDrafts[name]);
       if (!name || !targetCtrl) return null;
-      if (state.changingControllerVMName || state.launchingVMName || state.repairingVMName || state.syncingGPUVMName) return null;
+      if (isLockedVMActionBusy()) return null;
       if (isOperationActive(state.operation)) return null;
       const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
       if (target && !canChangeVMDiskController(target)) return null;
 
       state.changingControllerVMName = name;
-      state.changedControllerVMName = '';
-      state.changedControllerTo = '';
-      state.changedControllerFrom = '';
-      state.changeControllerError = '';
-      state.changeControllerErrorVMName = '';
-      state.launchedVMName = '';
-      state.launchedVMRestored = false;
-      state.launchedVMGPUSynced = false;
-      state.launchError = '';
-      state.launchErrorVMName = '';
-      state.syncedGPUVMName = '';
-      state.syncedGPUCommit = '';
-      state.syncGPUError = '';
-      state.syncGPUErrorVMName = '';
-      state.repairedVMName = '';
-      state.repairError = '';
-      state.repairErrorVMName = '';
+      clearLockedVMFeedback();
       notify();
 
       try {
@@ -2426,9 +2679,110 @@
       }
     }
 
-    let diagCopyTimer = null;
-    async function copyDiagnosticSummary() {
-      const text = buildDiagnosticSummary(state);
+    async function setVMDisplayMode(vmName, fixedDisplayMode) {
+      const name = String(vmName || '').trim();
+      if (!name) return null;
+      if (isLockedVMActionBusy() || isOperationActive(state.operation)) return null;
+      if (!isDisplayFixedModeSupported(state.status)) return null;
+      const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+      const target = lockedVMs.find((vm) => vm && vm.name === name);
+      if (target && !canChangeVMDisplayMode(target)) return null;
+      const nextVal = typeof fixedDisplayMode === 'boolean'
+        ? fixedDisplayMode
+        : !(target && Boolean(target.fixedDisplayMode));
+
+      state.changingDisplayModeVMName = name;
+      clearLockedVMFeedback();
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'set-vm-display-mode',
+          args: { name, fixedDisplayMode: nextVal, dataRoot: '' },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          state.changeDisplayModeError = out.error || 'Failed to switch display mode';
+          state.changeDisplayModeErrorVMName = name;
+          state.changingDisplayModeVMName = '';
+          notify();
+          return out;
+        }
+        const applied = (out && typeof out.fixedDisplayMode === 'boolean') ? out.fixedDisplayMode : nextVal;
+        state.changedDisplayModeVMName = name;
+        state.changedDisplayModeTo = applied;
+        state.changeDisplayModeError = '';
+        state.changeDisplayModeErrorVMName = '';
+        if (target) {
+          target.fixedDisplayMode = applied;
+        }
+        state.changingDisplayModeVMName = '';
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.changedDisplayModeVMName = '';
+        state.changedDisplayModeTo = false;
+        state.changeDisplayModeError = err && err.message ? err.message : String(err);
+        state.changeDisplayModeErrorVMName = name;
+        state.changingDisplayModeVMName = '';
+        notify();
+        return null;
+      }
+    }
+
+    async function setVMLogging(vmName, logsEnabled) {
+      const name = String(vmName || '').trim();
+      if (!name) return null;
+      if (isLockedVMActionBusy() || isOperationActive(state.operation)) return null;
+      const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+      const target = lockedVMs.find((vm) => vm && vm.name === name);
+      if (target && !canChangeVMLogging(target)) return null;
+      const nextVal = typeof logsEnabled === 'boolean'
+        ? logsEnabled
+        : !(target && Boolean(target.logsEnabled));
+
+      state.changingLoggingVMName = name;
+      clearLockedVMFeedback();
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'set-vm-logging',
+          args: { name, logsEnabled: nextVal, dataRoot: '' },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          state.changeLoggingError = out.error || 'Failed to switch serial logging';
+          state.changeLoggingErrorVMName = name;
+          state.changingLoggingVMName = '';
+          notify();
+          return out;
+        }
+        const applied = (out && typeof out.logsEnabled === 'boolean') ? out.logsEnabled : nextVal;
+        state.changedLoggingVMName = name;
+        state.changedLoggingTo = applied;
+        state.changeLoggingError = '';
+        state.changeLoggingErrorVMName = '';
+        if (target) {
+          target.logsEnabled = applied;
+        }
+        state.changingLoggingVMName = '';
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.changedLoggingVMName = '';
+        state.changedLoggingTo = false;
+        state.changeLoggingError = err && err.message ? err.message : String(err);
+        state.changeLoggingErrorVMName = name;
+        state.changingLoggingVMName = '';
+        notify();
+        return null;
+      }
+    }
+
+    async function writeClipboardText(text, shouldContinue) {
       let ok = false;
       const bridgeInvoke = bridge && (typeof bridge.invoke === 'function'
         ? bridge.invoke.bind(bridge)
@@ -2444,6 +2798,9 @@
         }
       }
       if (!ok) {
+        if (destroyed || (typeof shouldContinue === 'function' && !shouldContinue())) {
+          return false;
+        }
         try {
           if (clipboard && typeof clipboard.writeText === 'function') {
             await clipboard.writeText(text);
@@ -2468,7 +2825,20 @@
           ok = false;
         }
       }
-      if (destroyed) return { ok: false, text };
+      return ok;
+    }
+
+    let clipboardActionSeq = 0;
+
+    let diagCopyTimer = null;
+    let diagCopySeq = 0;
+    async function copyDiagnosticSummary() {
+      clipboardActionSeq += 1;
+      const seq = clipboardActionSeq;
+      diagCopySeq = seq;
+      const text = buildDiagnosticSummary(state);
+      const ok = await writeClipboardText(text, () => !destroyed && seq === clipboardActionSeq);
+      if (destroyed || seq !== diagCopySeq) return { ok: false, text };
       state.diagCopied = ok;
       state.diagCopyError = ok ? '' : 'copy_failed';
       notify();
@@ -2477,13 +2847,103 @@
       }
       diagCopyTimer = setTimeout(() => {
         diagCopyTimer = null;
-        if (!destroyed) {
+        if (!destroyed && seq === diagCopySeq) {
           state.diagCopied = false;
           state.diagCopyError = '';
           notify();
         }
       }, 2400);
       return { ok, text };
+    }
+
+    const guideCopyTimers = new Map();
+    const guideCopySeqs = new Map();
+    async function copyGuideCommand(cmdId) {
+      const id = String(cmdId || '').trim();
+      if (!id) return { ok: false, text: '' };
+      const codeEl = el(id);
+      const text = codeEl ? String(codeEl.textContent || '').trim() : '';
+      if (!text) return { ok: false, text: '' };
+      clipboardActionSeq += 1;
+      const seq = clipboardActionSeq;
+      guideCopySeqs.set(id, seq);
+      const ok = await writeClipboardText(text, () => !destroyed && seq === clipboardActionSeq);
+      if (destroyed || guideCopySeqs.get(id) !== seq) return { ok: false, text };
+      state.guideCopyStates[id] = ok ? 'copied' : 'failed';
+      notify();
+      if (guideCopyTimers.has(id)) {
+        clearTimeout(guideCopyTimers.get(id));
+      }
+      const timer = setTimeout(() => {
+        guideCopyTimers.delete(id);
+        if (!destroyed && guideCopySeqs.get(id) === seq) {
+          delete state.guideCopyStates[id];
+          notify();
+        }
+      }, 1800);
+      guideCopyTimers.set(id, timer);
+      return { ok, text };
+    }
+
+    const guideDocTimers = new Map();
+    async function openGuideDoc(docKey) {
+      const key = String(docKey || '').trim();
+      const guideUrls = GUIDE_DOC_URLS[normalizeLocale(state.locale)] || GUIDE_DOC_URLS['en-US'];
+      const url = key && Object.prototype.hasOwnProperty.call(guideUrls, key) ? guideUrls[key] : '';
+      if (!url) return { ok: false, opened: false, copied: false, url: '' };
+
+      clipboardActionSeq += 1;
+      const seq = clipboardActionSeq;
+
+      let opened = false;
+      const bridgeInvoke = bridge && (typeof bridge.invoke === 'function'
+        ? bridge.invoke.bind(bridge)
+        : (typeof bridge.call === 'function' ? bridge.call.bind(bridge) : null));
+      if (bridgeInvoke) {
+        try {
+          const bridgeRes = await bridgeInvoke('ui.openExternal', { url });
+          if (bridgeRes === undefined || bridgeRes === true || (bridgeRes && bridgeRes.ok !== false)) {
+            opened = true;
+          }
+        } catch {
+          opened = false;
+        }
+      }
+      if (destroyed) return { ok: opened, opened, copied: false, url };
+      if (opened) {
+        if (seq === clipboardActionSeq) {
+          if (guideDocTimers.has(key)) {
+            clearTimeout(guideDocTimers.get(key));
+            guideDocTimers.delete(key);
+          }
+          if (state.guideDocStates[key]) {
+            delete state.guideDocStates[key];
+            notify();
+          }
+        }
+        return { ok: true, opened: true, copied: false, url };
+      }
+
+      if (seq !== clipboardActionSeq) {
+        return { ok: false, opened: false, copied: false, url };
+      }
+
+      const copied = await writeClipboardText(url, () => !destroyed && seq === clipboardActionSeq);
+      if (destroyed || seq !== clipboardActionSeq) return { ok: false, opened: false, copied: false, url };
+      state.guideDocStates[key] = copied ? 'copied' : 'failed';
+      notify();
+      if (guideDocTimers.has(key)) {
+        clearTimeout(guideDocTimers.get(key));
+      }
+      const timer = setTimeout(() => {
+        guideDocTimers.delete(key);
+        if (!destroyed) {
+          delete state.guideDocStates[key];
+          notify();
+        }
+      }, 1800);
+      guideDocTimers.set(key, timer);
+      return { ok: copied, opened: false, copied, url };
     }
 
     function isCacheBusy() {
@@ -2619,6 +3079,25 @@
       on('btn-copy-interrupted-diag', 'click', () => { void copyDiagnosticSummary(); });
       on('btn-copy-error-diag', 'click', () => { void copyDiagnosticSummary(); });
       on('btn-copy-result-diag', 'click', () => { void copyDiagnosticSummary(); });
+
+      const guideDetails = el('guide-details');
+      if (guideDetails) {
+        guideDetails.addEventListener('click', (e) => {
+          const target = e && e.target;
+          if (!target) return;
+          const copyBtn = typeof target.closest === 'function'
+            ? target.closest('[data-guide-copy]')
+            : (typeof target.getAttribute === 'function' && target.getAttribute('data-guide-copy') ? target : null);
+          if (!copyBtn || copyBtn.disabled) return;
+          const cmdId = copyBtn.getAttribute('data-guide-copy');
+          if (cmdId) {
+            void copyGuideCommand(cmdId);
+          }
+        });
+      }
+      on('guide-open-kdk', 'click', () => { void openGuideDoc('kdk'); });
+      on('guide-link-docs', 'click', () => { void openGuideDoc('guide'); });
+      on('guide-link-troubleshoot', 'click', () => { void openGuideDoc('troubleshooting'); });
       on('btn-canceled-back', 'click', () => clearOperation());
       on('btn-interrupted-back', 'click', () => clearOperation());
       on('btn-error-back', 'click', () => clearOperation());
@@ -2714,6 +3193,18 @@
           if (applyCtrlBtn && !applyCtrlBtn.disabled) {
             const vmName = applyCtrlBtn.getAttribute('data-vm-ctrl-apply');
             void setVMDiskController(vmName);
+            return;
+          }
+          const displayToggleBtn = target.closest('[data-vm-display-toggle]');
+          if (displayToggleBtn && !displayToggleBtn.disabled) {
+            const vmName = displayToggleBtn.getAttribute('data-vm-display-toggle');
+            void setVMDisplayMode(vmName);
+            return;
+          }
+          const loggingToggleBtn = target.closest('[data-vm-logging-toggle]');
+          if (loggingToggleBtn && !loggingToggleBtn.disabled) {
+            const vmName = loggingToggleBtn.getAttribute('data-vm-logging-toggle');
+            void setVMLogging(vmName);
           }
         });
 
@@ -2866,6 +3357,10 @@
         notify();
       });
 
+      on('toggle-fixed-display-mode', 'change', (e) => {
+        setFixedDisplayMode(Boolean(e.target.checked));
+      });
+
       on('select-gpu', 'change', (e) => {
         state.gpu = e.target.value;
         notify();
@@ -2875,6 +3370,10 @@
         if (state.mode === 'build') state.buildInjectGPU = Boolean(e.target.checked);
         else state.importInjectGPU = Boolean(e.target.checked);
         notify();
+      });
+
+      on('toggle-logs-enabled', 'change', (e) => {
+        setLogsEnabled(Boolean(e.target.checked));
       });
 
       on('toggle-start', 'change', (e) => {
@@ -2957,9 +3456,69 @@
           const key = node.getAttribute('data-i18n');
           if (key) node.textContent = t(key);
         }
+
+        // Guide command copy button feedback (applied after [data-i18n] so active feedback persists across renders/locale changes)
+        const guideCopyBtns = doc.querySelectorAll('[data-guide-copy]');
+        for (const btn of guideCopyBtns) {
+          const cmdId = btn.getAttribute('data-guide-copy');
+          const copyState = cmdId ? state.guideCopyStates[cmdId] : '';
+          if (copyState === 'copied') {
+            btn.textContent = t('guideCopied');
+            if (btn.classList) {
+              btn.classList.add('is-copied');
+              btn.classList.remove('is-failed');
+            }
+          } else if (copyState === 'failed') {
+            btn.textContent = t('guideCopyFailed');
+            if (btn.classList) {
+              btn.classList.remove('is-copied');
+              btn.classList.add('is-failed');
+            }
+          } else {
+            btn.textContent = t('guideCopy');
+            if (btn.classList) {
+              btn.classList.remove('is-copied', 'is-failed');
+            }
+          }
+        }
+      }
+
+      // Guide external doc buttons (locale-aware, opened via ui.openExternal with clipboard fallback)
+      const guideUrls = GUIDE_DOC_URLS[normalizeLocale(state.locale)] || GUIDE_DOC_URLS['en-US'];
+      const guideDocButtons = [
+        { el: el('guide-open-kdk'), key: 'kdk', labelKey: 'guideOpenKdk', url: guideUrls.kdk },
+        { el: el('guide-link-docs'), key: 'guide', labelKey: 'guideLinkDocs', url: guideUrls.guide },
+        { el: el('guide-link-troubleshoot'), key: 'troubleshooting', labelKey: 'guideLinkTroubleshoot', url: guideUrls.troubleshooting },
+      ];
+      for (const item of guideDocButtons) {
+        const btn = item.el;
+        if (!btn) continue;
+        btn.setAttribute('data-url', item.url);
+        btn.title = item.url;
+        const docState = state.guideDocStates[item.key] || '';
+        const labelEl = typeof btn.querySelector === 'function' ? (btn.querySelector('[data-i18n]') || btn) : btn;
+        if (docState === 'copied') {
+          labelEl.textContent = t('guideLinkCopied');
+          if (btn.classList) {
+            btn.classList.add('is-copied');
+            btn.classList.remove('is-failed');
+          }
+        } else if (docState === 'failed') {
+          labelEl.textContent = t('guideCopyFailed');
+          if (btn.classList) {
+            btn.classList.remove('is-copied');
+            btn.classList.add('is-failed');
+          }
+        } else {
+          labelEl.textContent = t(item.labelKey);
+          if (btn.classList) {
+            btn.classList.remove('is-copied', 'is-failed');
+          }
+        }
       }
 
       const budget = computeSpaceBudget(st, state.diskSizeGiB);
+      const zeroCopyNote = isSameVolumeZeroCopy(st) ? t('spaceBudgetZeroCopySuffix') : '';
       const missingNote = budget.cacheMissingBytes > 0
         ? t('spaceBudgetMissingSuffix', { missing: formatBytes(budget.cacheMissingBytes) })
         : '';
@@ -2967,6 +3526,7 @@
         sep: budget.sepGiB,
         target: budget.targetGiB,
         same: budget.sameGiB,
+        zeroCopyNote,
         missingNote,
       });
 
@@ -2984,7 +3544,7 @@
 
       const refreshBtn = el('btn-refresh');
       if (refreshBtn) {
-        refreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName) || Boolean(state.changingControllerVMName) || state.clearingCache;
+        refreshBtn.disabled = state.statusLoading || locked || isLockedVMActionBusy() || state.clearingCache;
         refreshBtn.title = t('refresh');
         refreshBtn.setAttribute('aria-label', t('refresh'));
       }
@@ -3124,7 +3684,8 @@
         const list = el('locked-vms-list');
         if (list) {
           list.textContent = '';
-          const busyLockedAction = locked || Boolean(state.launchingVMName) || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName) || Boolean(state.changingControllerVMName);
+          const busyLockedAction = locked || isLockedVMActionBusy();
+          const displayFixedSupported = isDisplayFixedModeSupported(st);
           for (const vm of lockedVMs) {
             const item = doc.createElement('div');
             item.className = 'gg-locked-vm-item';
@@ -3219,6 +3780,27 @@
             }
             if (vm.graphics || vm.gpu) {
               vmSpecs.push({ text: String(vm.graphics || vm.gpu), cls: 'gg-badge gg-badge-muted gg-mono-sm' });
+            }
+            const hasFixedDisplayField = typeof vm.fixedDisplayMode === 'boolean';
+            const vmFixedDisplay = vm.fixedDisplayMode === true;
+            const vmIsSVGA = isSVGAOnlyGraphics(vm.graphics);
+            if (hasFixedDisplayField) {
+              vmSpecs.push({
+                text: vmFixedDisplay
+                  ? t(vmIsSVGA ? 'vmDisplayModeFixedSVGAPref' : 'vmDisplayModeFixed')
+                  : t('vmDisplayModeWindow'),
+                cls: (vmFixedDisplay && !vmIsSVGA) ? 'gg-badge gg-badge-accent' : 'gg-badge gg-badge-muted',
+                attr: ['data-vm-display-mode-badge', vm.name || ''],
+              });
+            }
+            const hasLogsField = typeof vm.logsEnabled === 'boolean';
+            const vmLogsOn = vm.logsEnabled === true;
+            if (hasLogsField) {
+              vmSpecs.push({
+                text: t(vmLogsOn ? 'vmLoggingEnabled' : 'vmLoggingQuiet'),
+                cls: vmLogsOn ? 'gg-badge gg-badge-warn' : 'gg-badge gg-badge-muted',
+                attr: ['data-vm-logging-badge', vm.name || ''],
+              });
             }
             if (vmSpecs.length > 0) {
               const specsRow = doc.createElement('div');
@@ -3317,6 +3899,63 @@
                 ctrlBar.appendChild(ctrlHint);
               }
               item.appendChild(ctrlBar);
+
+              const hasDisplayCapability = Boolean(st && typeof st.displayFixedModeSupported === 'boolean');
+              const hasLoggingCapability = typeof vm.canChangeLogging === 'boolean';
+              if (hasDisplayCapability || hasLoggingCapability) {
+                const togglesBar = doc.createElement('div');
+                togglesBar.className = 'gg-vm-toggles-bar';
+                togglesBar.setAttribute('data-vm-toggles-bar', vm.name || '');
+
+                const togglesLabel = doc.createElement('span');
+                togglesLabel.className = 'gg-vm-ctrl-label';
+                togglesLabel.textContent = t('vmTogglesLabel');
+                togglesBar.appendChild(togglesLabel);
+
+                const togglesActions = doc.createElement('div');
+                togglesActions.className = 'gg-vm-ctrl-actions';
+
+                if (hasDisplayCapability) {
+                  const canChangeDisplay = canChangeVMDisplayMode(vm);
+                  const isChangingDisplay = state.changingDisplayModeVMName === vm.name;
+                  const displayToggleBtn = doc.createElement('button');
+                  displayToggleBtn.type = 'button';
+                  displayToggleBtn.className = 'gg-btn gg-btn-sm';
+                  displayToggleBtn.setAttribute('data-vm-display-toggle', vm.name || '');
+                  displayToggleBtn.disabled = busyLockedAction || !canChangeDisplay || !displayFixedSupported;
+                  displayToggleBtn.textContent = isChangingDisplay
+                    ? t('vmDisplayModeApplying')
+                    : (vmFixedDisplay ? t('vmDisplayModeSwitchToWindow') : t('vmDisplayModeSwitchToFixed'));
+                  if (!displayFixedSupported) {
+                    displayToggleBtn.title = t('vmDisplayModeUnsupportedHint');
+                  }
+                  togglesActions.appendChild(displayToggleBtn);
+                }
+
+                if (hasLoggingCapability) {
+                  const canChangeLog = canChangeVMLogging(vm);
+                  const isChangingLog = state.changingLoggingVMName === vm.name;
+                  const loggingToggleBtn = doc.createElement('button');
+                  loggingToggleBtn.type = 'button';
+                  loggingToggleBtn.className = 'gg-btn gg-btn-sm';
+                  loggingToggleBtn.setAttribute('data-vm-logging-toggle', vm.name || '');
+                  loggingToggleBtn.disabled = busyLockedAction || !canChangeLog;
+                  loggingToggleBtn.textContent = isChangingLog
+                    ? t('vmLoggingApplying')
+                    : (vmLogsOn ? t('vmLoggingDisable') : t('vmLoggingEnable'));
+                  togglesActions.appendChild(loggingToggleBtn);
+                }
+
+                togglesBar.appendChild(togglesActions);
+                if (hasDisplayCapability && !displayFixedSupported) {
+                  const displayHint = doc.createElement('div');
+                  displayHint.className = 'gg-vm-ctrl-hint gg-warn-text';
+                  displayHint.setAttribute('data-vm-display-hint', vm.name || '');
+                  displayHint.textContent = t('vmDisplayModeUnsupportedHint');
+                  togglesBar.appendChild(displayHint);
+                }
+                item.appendChild(togglesBar);
+              }
             }
 
             if (isRepairOpen) {
@@ -3477,7 +4116,11 @@
           || state.repairedVMName
           || state.repairError
           || state.changedControllerVMName
-          || state.changeControllerError,
+          || state.changeControllerError
+          || state.changedDisplayModeVMName
+          || state.changeDisplayModeError
+          || state.changedLoggingVMName
+          || state.changeLoggingError,
         );
         setHidden(fbWrap, !hasFeedback);
         if (hasFeedback && fbBox) {
@@ -3506,13 +4149,26 @@
               name: state.changeControllerErrorVMName || '',
               err: state.changeControllerError,
             }));
+          } else if (state.changeDisplayModeError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('vmDisplayModeFailed', {
+              name: state.changeDisplayModeErrorVMName || '',
+              err: state.changeDisplayModeError,
+            }));
+          } else if (state.changeLoggingError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('vmLoggingFailed', {
+              name: state.changeLoggingErrorVMName || '',
+              err: state.changeLoggingError,
+            }));
           } else if (state.launchedVMName) {
             fbBox.classList.add('gg-notice-ok');
+            const launchText = t(launchFeedbackKey(state.launchedVMRestored, state.launchedVMGPUSynced, 'launchSucceeded'), {
+              name: state.launchedVMName,
+            });
             setText(
               el('locked-vm-feedback-text'),
-              t(launchFeedbackKey(state.launchedVMRestored, state.launchedVMGPUSynced, 'launchSucceeded'), {
-                name: state.launchedVMName,
-              }),
+              state.launchedVMFixedDisplayMode ? `${launchText}${t('launchFixedDisplaySuffix')}` : launchText,
             );
           } else if (state.syncedGPUVMName) {
             fbBox.classList.add('gg-notice-ok');
@@ -3543,6 +4199,22 @@
               fromLabel
                 ? t('vmCtrlSucceeded', { name: state.changedControllerVMName, to: toLabel, from: fromLabel })
                 : t('vmCtrlSucceededNoPrev', { name: state.changedControllerVMName, to: toLabel }),
+            );
+          } else if (state.changedDisplayModeVMName) {
+            fbBox.classList.add('gg-notice-ok');
+            setText(
+              el('locked-vm-feedback-text'),
+              t(state.changedDisplayModeTo ? 'vmDisplayModeSucceededFixed' : 'vmDisplayModeSucceededWindow', {
+                name: state.changedDisplayModeVMName,
+              }),
+            );
+          } else if (state.changedLoggingVMName) {
+            fbBox.classList.add('gg-notice-ok');
+            setText(
+              el('locked-vm-feedback-text'),
+              t(state.changedLoggingTo ? 'vmLoggingSucceededOn' : 'vmLoggingSucceededOff', {
+                name: state.changedLoggingVMName,
+              }),
             );
           }
         }
@@ -3909,10 +4581,35 @@
           if (res.reimsGPUInjected) {
             badges.push({ text: t('resultGPUInjected'), cls: 'gg-badge gg-badge-ok' });
           }
+          if (res.zeroCopyTakeover === true) {
+            badges.push({
+              text: t('resultZeroCopyTakeover'),
+              cls: 'gg-badge gg-badge-ok',
+              attr: ['data-result-zero-copy', '1'],
+            });
+          }
+          if (typeof res.fixedDisplayMode === 'boolean') {
+            const resIsSVGA = isSVGAOnlyGraphics(resGraphics);
+            badges.push({
+              text: res.fixedDisplayMode
+                ? t(resIsSVGA ? 'vmDisplayModeFixedSVGAPref' : 'vmDisplayModeFixed')
+                : t('vmDisplayModeWindow'),
+              cls: (res.fixedDisplayMode && !resIsSVGA) ? 'gg-badge gg-badge-accent' : 'gg-badge gg-badge-muted',
+              attr: ['data-result-display-mode', res.fixedDisplayMode ? (resIsSVGA ? 'fixed-svga-pref' : 'fixed') : 'window'],
+            });
+          }
+          if (typeof res.logsEnabled === 'boolean') {
+            badges.push({
+              text: t(res.logsEnabled ? 'vmLoggingEnabled' : 'vmLoggingQuiet'),
+              cls: res.logsEnabled ? 'gg-badge gg-badge-warn' : 'gg-badge gg-badge-muted',
+              attr: ['data-result-logging', res.logsEnabled ? 'on' : 'quiet'],
+            });
+          }
           setHidden(resConfigEl, badges.length === 0);
           for (const b of badges) {
             const span = doc.createElement('span');
             span.className = b.cls;
+            if (b.attr) span.setAttribute(b.attr[0], b.attr[1]);
             span.textContent = b.text;
             resConfigEl.appendChild(span);
           }
@@ -3941,9 +4638,10 @@
               : state.launchedVMGPUSynced
                 ? 'launchGPUSyncedSucceeded'
                 : 'startSucceeded';
+          const startedText = t(startedKey, { name: resultVMName });
           setText(
             el('result-started-msg'),
-            t(startedKey, { name: resultVMName }),
+            state.launchedVMFixedDisplayMode ? `${startedText}${t('launchFixedDisplaySuffix')}` : startedText,
           );
         }
 
@@ -4110,7 +4808,7 @@
 
         const srcRefreshBtn = el('btn-source-inputs-refresh');
         if (srcRefreshBtn) {
-          srcRefreshBtn.disabled = state.statusLoading || locked || Boolean(state.repairingVMName) || Boolean(state.syncingGPUVMName);
+          srcRefreshBtn.disabled = state.statusLoading || locked || isLockedVMActionBusy();
         }
       } else if (sourceErrWrap && 'open' in sourceErrWrap) {
         sourceErrWrap.open = false;
@@ -4264,6 +4962,7 @@
         sep: budget.sepGiB,
         target: budget.targetGiB,
         same: budget.sameGiB,
+        zeroCopyNote,
         missingNote,
       }));
       syncPathInput('input-work-dir', 'btn-clear-work-dir', 'btn-pick-work-dir', state.workDir, dirPh, locked);
@@ -4395,6 +5094,34 @@
         descRes.classList.toggle('gg-warn-text', HIGH_RESOLUTIONS.includes(state.resolution));
       }
 
+      const hasImportBootSource = Boolean(trimPath(state.efiDir) || trimPath(state.openCorePath));
+      const hwInjectOn = state.mode === 'build'
+        ? Boolean(state.buildInjectGPU && v.kextsReady)
+        : Boolean(state.importInjectGPU && v.kextsReady && hasImportBootSource);
+
+      const fixedDisplaySupported = isDisplayFixedModeSupported(st);
+      const fixedDisplayDisabled = locked || !fixedDisplaySupported;
+      const fixedDisplayToggle = el('toggle-fixed-display-mode');
+      if (fixedDisplayToggle) {
+        fixedDisplayToggle.checked = Boolean(state.fixedDisplayMode && fixedDisplaySupported);
+        fixedDisplayToggle.disabled = fixedDisplayDisabled;
+      }
+      if (el('row-fixed-display-mode')) {
+        el('row-fixed-display-mode').classList.toggle('is-disabled', fixedDisplayDisabled);
+      }
+      const descFixedDisplay = el('desc-fixed-display-mode');
+      setText(
+        descFixedDisplay,
+        fixedDisplaySupported ? t('fieldFixedDisplayModeDesc') : t('fieldFixedDisplayModeUnsupported'),
+      );
+      if (descFixedDisplay && descFixedDisplay.classList) {
+        descFixedDisplay.classList.toggle('gg-warn-text', !fixedDisplaySupported);
+      }
+      const hintFixedDisplaySVGA = el('hint-fixed-display-svga');
+      const showFixedDisplaySVGAHint = fixedDisplaySupported && !hwInjectOn;
+      setHidden(hintFixedDisplaySVGA, !showFixedDisplaySVGAHint);
+      setText(hintFixedDisplaySVGA, showFixedDisplaySVGAHint ? t('fieldFixedDisplayModeSVGAHint') : '');
+
       const gpus = (Array.isArray(host.gpus) ? host.gpus : []).filter((g) => g && g.kind !== 'virtual');
       const gpuSelect = el('select-gpu');
       if (gpuSelect) {
@@ -4419,13 +5146,10 @@
       setText(el('desc-gpu-compat'), compatText);
 
       // GPU Kext injection
-      const hasImportBootSource = Boolean(trimPath(state.efiDir) || trimPath(state.openCorePath));
       const injectDisabled = locked || !v.kextsReady || (state.mode === 'import' && !hasImportBootSource);
       const injectToggle = el('toggle-inject-gpu');
       if (injectToggle) {
-        injectToggle.checked = state.mode === 'build'
-          ? Boolean(state.buildInjectGPU && v.kextsReady)
-          : Boolean(state.importInjectGPU && v.kextsReady && hasImportBootSource);
+        injectToggle.checked = hwInjectOn;
         injectToggle.disabled = injectDisabled;
       }
       if (el('row-inject-gpu')) el('row-inject-gpu').classList.toggle('is-disabled', injectDisabled);
@@ -4438,15 +5162,23 @@
             : t('fieldInjectGPUDesc'),
       );
 
+      const logsSupported = isBuildLogsOptionSupported(st);
+      const logsDisabled = locked || !logsSupported;
+      const logsToggle = el('toggle-logs-enabled');
+      if (logsToggle) {
+        logsToggle.checked = logsSupported && Boolean(state.logsEnabled);
+        logsToggle.disabled = logsDisabled;
+      }
+      if (el('row-logs-enabled')) {
+        el('row-logs-enabled').classList.toggle('is-disabled', logsDisabled);
+      }
+
       const startToggle = el('toggle-start');
       if (startToggle) {
         startToggle.checked = state.startAfter;
         startToggle.disabled = locked;
       }
 
-      const hwInjectOn = state.mode === 'build'
-        ? Boolean(state.buildInjectGPU && v.kextsReady)
-        : Boolean(state.importInjectGPU && v.kextsReady && hasImportBootSource);
       const resLabel = String(state.resolution || '1920x1080').replace('x', '×');
       setText(el('hardware-summary'), t('hardwareSummaryFmt', {
         cpus: Math.max(1, Math.round(Number(state.cpus) || 4)),
@@ -4529,9 +5261,15 @@
       repairOpenCore,
       retryStart,
       setDiskController,
+      setFixedDisplayMode,
+      setLogsEnabled,
       setVMDiskControllerDraft,
       setVMDiskController,
+      setVMDisplayMode,
+      setVMLogging,
       copyDiagnosticSummary,
+      copyGuideCommand,
+      openGuideDoc,
       toggleCacheScope,
       requestClearCache,
       cancelClearCache,
@@ -4540,11 +5278,21 @@
       render,
       destroy() {
         destroyed = true;
+        opPollSeq += 1;
+        statusReqSeq += 1;
         stopPolling();
         if (diagCopyTimer !== null) {
           clearTimeout(diagCopyTimer);
           diagCopyTimer = null;
         }
+        for (const timer of guideCopyTimers.values()) {
+          clearTimeout(timer);
+        }
+        guideCopyTimers.clear();
+        for (const timer of guideDocTimers.values()) {
+          clearTimeout(timer);
+        }
+        guideDocTimers.clear();
         for (const u of unsubs) u();
         unsubs.length = 0;
         listeners.clear();
@@ -4580,6 +5328,7 @@
     CACHE_SCOPES,
     PLUGIN_VERSION,
     PSP_DOWNLOAD_URL,
+    GUIDE_DOC_URLS,
     OP_NOT_FOUND_MARKER,
     OP_NOT_FOUND_CODE,
     FILE_FILTERS,
@@ -4591,6 +5340,11 @@
     normalizeDiskController,
     normalizeDiskControllerOrEmpty,
     canChangeVMDiskController,
+    canChangeVMDisplayMode,
+    canChangeVMLogging,
+    isDisplayFixedModeSupported,
+    isSVGAOnlyGraphics,
+    isSameVolumeZeroCopy,
     computeSpaceBudget,
     buildDiagnosticSummary,
     recommendedCPUs,

@@ -134,6 +134,38 @@ def archive_delivery(payload):
     return delivered_files
 
 
+def storage_drivers(data):
+    if len(data) < 32:
+        return None
+    magic, cpu, _, filetype, count, command_bytes = struct.unpack_from("<6I", data)
+    end = 32 + command_bytes
+    if (magic, cpu, filetype) != (0xfeedfacf, 0x01000007, 12) or end > len(data):
+        return None
+    entries = set()
+    offset = 32
+    for _ in range(count):
+        if offset + 8 > end:
+            return None
+        command, size = struct.unpack_from("<2I", data, offset)
+        if size < 8 or size % 8 or offset + size > end:
+            return None
+        if command == 0x80000035:  # LC_FILESET_ENTRY
+            if size < 32:
+                return None
+            name_offset = struct.unpack_from("<I", data, offset + 24)[0]
+            if not 32 <= name_offset < size:
+                return None
+            name_end = data.find(b"\0", offset + name_offset, offset + size)
+            if name_end == -1:
+                return None
+            entries.add(data[offset + name_offset:name_end])
+        offset += size
+    if offset != end:
+        return None
+    return dict(appleVirtIO=b"com.apple.driver.AppleVirtIO" in entries,
+                ioNVMeFamily=b"com.apple.iokit.IONVMeFamily" in entries)
+
+
 def assemble_record():
     upstream = read(export / "manifest.json")
     if action == "record":
@@ -144,7 +176,8 @@ def assemble_record():
 
     rec = read(out / "post/hao-opencore/kc-binder.json")
     collection = out / "BootKernelExtensions.kc"
-    kc_hash = sha(collection)
+    kc = collection.read_bytes()
+    kc_hash = hashlib.sha256(kc).hexdigest()
     require(upstream["os_build"] == "26B131" and upstream["kernel_collection_sha256"] == rec["boot_kc_sha256"] == kc_hash
             and rec["kernel_uuid"] == kernel_uuid and rec["recipe"] == recipe
             and rec["mode"] in ("binder", "binder-only") and len(rec["patches"]) == 4,
@@ -160,7 +193,9 @@ def assemble_record():
             and rec["row_record_sha256"] == sha(post / "inputs/kernel_repair_efi/build.json"),
             "final binder used a different repair group")
     repair = runpy.run_path(str(post / "src/repair_binding.py"))
-    boot_uuid = repair["outer_uuid"](collection.read_bytes()).hex()
+    boot_uuid = repair["outer_uuid"](kc).hex()
+    drivers = storage_drivers(kc)
+    del kc
     reference_path = out / "post/hao-opencore/kernel-repair-binding.json"
     reference_reason = ""
     if rec["mode"] == "binder":
@@ -281,6 +316,8 @@ def assemble_record():
                   restamped=table["restamped"], table_sha256=table["sha256"] or "",
                   pre_signature_kext_sha256=before_sha, signed_kext_sha256=after_sha,
                   upstream_manifest=efi_manifest(upstream, upstream["files"]))
+    if drivers is not None:
+        record["storageDrivers"] = drivers
     proof.write_text(json.dumps(record))
     print("Final binding: %s (%s); IntelCommpage signature verified" % (rec["mode"], reference_mode))
 

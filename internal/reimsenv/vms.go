@@ -26,6 +26,8 @@ type VMDetail struct {
 	goldengate.VMHardware
 	Kind, Disk, OpenCore string
 	Network, Installer   bool
+	LogsEnabled          bool
+	LogsKnown            bool
 }
 
 func (r Runtime) List(ctx context.Context) ([]VM, error) {
@@ -43,13 +45,238 @@ func (r Runtime) List(ctx context.Context) ([]VM, error) {
 var displaySize = regexp.MustCompile(`opening at ([0-9]+x[0-9]+(?:, [0-9]+x[0-9]+)*(?: and [0-9]+x[0-9]+)?),`)
 
 var showSeparator = regexp.MustCompile(`\s{2,}`)
+var vmConfigTable = regexp.MustCompile(`^\[([A-Za-z0-9_.\- \t]+)\][ \t]*(?:#.*)?$`)
+var vmConfigScalar = regexp.MustCompile(`^([A-Za-z0-9_.\- \t]+?)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_+-]+)[ \t]*(?:#.*)?$`)
+var vmConfigInlineTable = regexp.MustCompile(`^([A-Za-z0-9_.\- \t]+?)[ \t]*=[ \t]*\{(.*)\}[ \t]*(?:#.*)?$`)
+
+func stripTOMLComment(line string) string {
+	var quote byte
+	escaped := false
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if quote != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if quote == '"' && ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+			continue
+		}
+		if ch == '#' {
+			return strings.TrimSpace(line[:i])
+		}
+	}
+	return strings.TrimSpace(line)
+}
+
+func normalizeTOMLKeyPath(raw string) string {
+	parts := strings.Split(raw, ".")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	return strings.Join(parts, ".")
+}
+
+func parseTOMLInlineLogsEnabled(body string) (enabled bool, found bool, ok bool) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return false, false, true
+	}
+	var entries []string
+	var quote byte
+	escaped := false
+	depth := 0
+	start := 0
+	for i := 0; i < len(body); i++ {
+		ch := body[i]
+		if quote != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if quote == '"' && ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			quote = ch
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth == 0 {
+				return false, false, false
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				entries = append(entries, strings.TrimSpace(body[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	if quote != 0 || depth != 0 {
+		return false, false, false
+	}
+	entries = append(entries, strings.TrimSpace(body[start:]))
+	for _, entry := range entries {
+		if entry == "" {
+			continue
+		}
+		k, v, hasEq := strings.Cut(entry, "=")
+		if !hasEq {
+			return false, false, false
+		}
+		if normalizeTOMLKeyPath(k) == "enabled" {
+			switch strings.TrimSpace(v) {
+			case "true":
+				return true, true, true
+			case "false":
+				return false, true, true
+			default:
+				return false, true, false
+			}
+		}
+	}
+	return false, false, true
+}
+
+func (vm VM) ConfiguredDetail() VMDetail {
+	detail := VMDetail{VM: vm}
+	raw, err := readVMMetadata(filepath.Join(vm.Dir, "vm.toml"))
+	if err != nil {
+		return detail
+	}
+	logsKnown := true
+	logsExplicit := false
+	var table string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		line = stripTOMLComment(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			table = line
+			if match := vmConfigTable.FindStringSubmatch(line); match != nil {
+				table = normalizeTOMLKeyPath(match[1])
+				if table == "q35" {
+					detail.DiskController = "ahci"
+				}
+			}
+			continue
+		}
+		if inline := vmConfigInlineTable.FindStringSubmatch(line); inline != nil {
+			key := normalizeTOMLKeyPath(inline[1])
+			full := key
+			if table != "" {
+				full = table + "." + key
+			}
+			if full == "logs" {
+				val, found, ok := parseTOMLInlineLogsEnabled(inline[2])
+				if !ok {
+					logsKnown = false
+				} else if found {
+					detail.LogsEnabled = val
+					logsExplicit = true
+				}
+			}
+			continue
+		}
+		field := vmConfigScalar.FindStringSubmatch(line)
+		if field == nil {
+			if k, _, hasEq := strings.Cut(line, "="); hasEq {
+				norm := normalizeTOMLKeyPath(k)
+				if table == "logs" || norm == "logs" || strings.HasPrefix(norm, "logs.") {
+					logsKnown = false
+				}
+			}
+			continue
+		}
+		key := normalizeTOMLKeyPath(field[1])
+		value := field[2]
+		if value[0] == '"' {
+			value, _ = strconv.Unquote(value)
+		} else if value[0] == '\'' {
+			value = value[1 : len(value)-1]
+		}
+		fullKey := table + "." + key
+		switch fullKey {
+		case ".cpus":
+			detail.CPUs, _ = strconv.Atoi(value)
+		case ".memory_mib":
+			if mib, err := strconv.ParseUint(value, 10, 64); err == nil {
+				detail.Memory = fmt.Sprintf("%dM", mib)
+				if mib%1024 == 0 {
+					detail.Memory = fmt.Sprintf("%dG", mib/1024)
+				}
+			}
+		case ".graphics":
+			if value == "apple-gfx" {
+				value = "reims-vgpu"
+			}
+			detail.Graphics = value
+		case "display.resolution", ".display.resolution":
+			detail.Resolution = value
+		case "gpu.name", ".gpu.name":
+			detail.GPU = value
+		case "q35.disk_controller", ".q35.disk_controller":
+			if goldengate.ValidDiskController(value) {
+				detail.DiskController = value
+			}
+		case "logs.enabled", ".logs.enabled":
+			switch field[2] {
+			case "true":
+				detail.LogsEnabled = true
+				logsExplicit = true
+			case "false":
+				detail.LogsEnabled = false
+				logsExplicit = true
+			default:
+				logsKnown = false
+			}
+		}
+	}
+	if logsKnown || logsExplicit {
+		detail.LogsKnown = logsKnown
+	}
+	return detail
+}
 
 func (r Runtime) Show(ctx context.Context, vm VM) (VMDetail, error) {
+	detail, err := r.showVM(ctx, vm)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	kind := strings.ToLower(detail.Kind)
+	if detail.DiskController == "" && detail.Disk != "" &&
+		(strings.Contains(kind, "x86-64") || strings.Contains(kind, "x86_64") || strings.Contains(kind, "q35")) {
+		detail.DiskController = r.detectDiskController(ctx, vm)
+	}
+	return detail, nil
+}
+
+func (r Runtime) showVM(ctx context.Context, vm VM) (VMDetail, error) {
 	raw, err := r.Control(ctx, "show", vm.Name)
 	if err != nil {
 		return VMDetail{}, err
 	}
 	detail := VMDetail{VM: vm}
+	logsReported := false
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		pair := showSeparator.Split(strings.TrimSpace(line), 2)
 		if len(pair) != 2 {
@@ -112,12 +339,19 @@ func (r Runtime) Show(ctx context.Context, vm VM) (VMDetail, error) {
 			if controller := strings.ToLower(value); goldengate.ValidDiskController(controller) {
 				detail.DiskController = controller
 			}
+		case "logs":
+			flag, _, _ := strings.Cut(strings.ToLower(value), " ")
+			switch flag {
+			case "on", "true":
+				detail.LogsEnabled, detail.LogsKnown, logsReported = true, true, true
+			case "off", "false":
+				detail.LogsKnown, logsReported = true, true
+			}
 		}
 	}
-	kind := strings.ToLower(detail.Kind)
-	if detail.DiskController == "" && detail.Disk != "" &&
-		(strings.Contains(kind, "x86-64") || strings.Contains(kind, "x86_64") || strings.Contains(kind, "q35")) {
-		detail.DiskController = r.detectDiskController(ctx, vm)
+	if !logsReported {
+		cfg := vm.ConfiguredDetail()
+		detail.LogsEnabled, detail.LogsKnown = cfg.LogsEnabled, cfg.LogsKnown
 	}
 	return detail, nil
 }

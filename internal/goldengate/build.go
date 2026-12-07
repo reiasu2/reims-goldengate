@@ -88,6 +88,9 @@ type BuildResult struct {
 	VMHardware
 	DiskControllerFallback string `json:"diskControllerFallback,omitempty"`
 	ReimsGPUInjected       bool   `json:"reimsGPUInjected"`
+	FixedDisplayMode       bool   `json:"fixedDisplayMode"`
+	LogsEnabled            bool   `json:"logsEnabled"`
+	ZeroCopyTakeover       bool   `json:"zeroCopyTakeover"`
 	StartError             string `json:"startError"`
 	Name                   string `json:"name"`
 	Dir                    string `json:"dir"`
@@ -291,7 +294,15 @@ func existingVolumeDir(path string) (string, error) {
 
 const workOverheadGiB = 72
 const targetStagingGiB = 8
-const sameVolumeDiskMultiplier = 2
+
+func SameVolume(a, b string) bool {
+	left, err := volumeID(a)
+	if err != nil {
+		return false
+	}
+	right, err := volumeID(b)
+	return err == nil && left == right
+}
 
 type SpaceBudget struct {
 	WorkSeparateOverheadGiB   int   `json:"workSeparateOverheadGiB"`
@@ -302,20 +313,22 @@ type SpaceBudget struct {
 	TargetOverheadGiB         int   `json:"targetOverheadGiB"`
 	SameVolumeDiskMultiplier  int   `json:"sameVolumeDiskMultiplier"`
 	SameVolumeExtraGiB        int   `json:"sameVolumeExtraGiB"`
+	SameVolumeUsesZeroCopy    bool  `json:"sameVolumeUsesZeroCopy"`
 	CacheMissingBytes         int64 `json:"cacheMissingBytes"`
 }
 
 func DefaultSpaceBudget(cache string, manifest Manifest) SpaceBudget {
 	separate := max(MinBuildFreeGiB, MinTargetDiskGiB+workOverheadGiB)
-	same := max(separate, sameVolumeDiskMultiplier*MinTargetDiskGiB+targetStagingGiB)
+	same := max(separate, MinTargetDiskGiB+targetStagingGiB, MinBuildFreeGiB)
 	return SpaceBudget{
 		WorkSeparateOverheadGiB:   separate - MinTargetDiskGiB,
 		WorkSameVolumeOverheadGiB: same - MinTargetDiskGiB,
 		DefaultWorkSeparateGiB:    separate, DefaultWorkSameVolumeGiB: same,
 		TargetMinFreeGiB:         MinBuildFreeGiB,
 		TargetOverheadGiB:        targetStagingGiB,
-		SameVolumeDiskMultiplier: sameVolumeDiskMultiplier,
-		SameVolumeExtraGiB:       targetStagingGiB,
+		SameVolumeDiskMultiplier: 1,
+		SameVolumeExtraGiB:       workOverheadGiB,
+		SameVolumeUsesZeroCopy:   true,
 		CacheMissingBytes:        MissingBuildCacheBytes(BuildOptions{CacheDir: cache, DownloadIPSW: true}, manifest),
 	}
 }
@@ -333,7 +346,7 @@ func checkBuildSpace(opts BuildOptions) error {
 		build, copy, cache float64
 	}{
 		{opts.Dir, "target", 0, size + targetStagingGiB, 0},
-		{opts.WorkDir, "work", max(MinBuildFreeGiB, size+workOverheadGiB), size, 0},
+		{opts.WorkDir, "work", size + workOverheadGiB, 0, 0},
 		{opts.CacheDir, "cache", 0, 0, float64(opts.CacheMissingBytes) / (1 << 30)},
 	} {
 		if phase.path == "" && phase.role != "target" {
@@ -399,6 +412,9 @@ func BuildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, r
 //go:embed guest_generation.sh
 var guestGeneration string
 
+//go:embed guest_storage.sh
+var guestStorage string
+
 //go:embed guest_generated.py
 var guestGeneratedPython string
 
@@ -411,6 +427,7 @@ var guestFinalPython string
 func init() {
 	// Checkouts may use CRLF. The embedded shell runs on macOS.
 	guestGeneration = strings.ReplaceAll(guestGeneration, "\r\n", "\n")
+	guestStorage = strings.ReplaceAll(guestStorage, "\r\n", "\n")
 	guestGeneratedPython = strings.ReplaceAll(guestGeneratedPython, "\r\n", "\n")
 	guestToolsPython = strings.ReplaceAll(guestToolsPython, "\r\n", "\n")
 	guestFinalPython = strings.ReplaceAll(guestFinalPython, "\r\n", "\n")
@@ -610,6 +627,7 @@ restore=store/inputs/ipsw-27.2.1-26B131/UniversalMac_27.2.1_26B131_Restore.ipsw
 mkdir -p "$(dirname "$restore")"
 mkdir -p store
 `)
+	script.WriteString(guestStorage)
 	if opts.ReleaseManifestPath != "" {
 		fmt.Fprintf(&script, "export HAO_MIRROR=%s\n", quote(strings.TrimRight(guestBridgeURL, "/")+"/"+token))
 		script.WriteString(`
@@ -719,6 +737,8 @@ p.write_text(text.replace(anchor, anchor + strip_block, 1))
 GG_PATCH_DONOR_INPUTS
 printf 'GOLDENGATE_STAGE=final-make\n'
 "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/prepare"
+payload=$("$python" -I -B pipeline/lock.py where pipeline/inputs/golden/26B131 golden_gate_userspace)
+gg_release_userspace_aea "$payload"
 `)
 	if opts.ReleaseManifestPath != "" {
 		script.WriteString(`
@@ -753,8 +773,14 @@ gg_post tool-provenance application/json "$work/tool-provenance.json"
 	script.WriteString(`
 check_guest_space "$work" "$kit_gb"
 printf 'GOLDENGATE_STAGE=stage-kit\n'
-HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
+if [[ -d "$work/kdk-stage" ]]; then
+    gg_stage_kdk_input
+fi
+GG_KDK_SUBSET="$work/kdk-stage" HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
     --stage-kit --link-on-target --no-cryptex-cache --work "$work/stage" --record "$work/record"
+if [[ -d "$work/kdk-stage" ]]; then
+    sudo -n rm -rf -- "$work/kdk-stage"
+fi
 
 progress prepare 100 'Generic Golden Gate kit staged'
 kit="$work/stage/share"

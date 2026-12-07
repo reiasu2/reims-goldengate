@@ -24,9 +24,10 @@ function createMockHost(handlers = {}) {
     },
   };
 
-  function dispatchFromHost(data) {
+  function dispatchFromHost(data, source) {
+    const src = arguments.length >= 2 ? source : mockParent;
     for (const fn of winListeners) {
-      fn({ data });
+      fn({ data, source: src });
     }
   }
 
@@ -63,7 +64,7 @@ function createMockHost(handlers = {}) {
   };
 
   const bridge = panel.createBridgeClient(mockWin, mockParent);
-  return { bridge, rpcCalls, dispatchFromHost };
+  return { bridge, rpcCalls, dispatchFromHost, mockParent, mockWin };
 }
 
 function sampleStatus(overrides = {}) {
@@ -115,10 +116,18 @@ test('static assets obey Reims-Go CSP, CSS safety, and bridgeApi 1.0.0 rules', (
   const js = fs.readFileSync(path.join(repoRoot, 'panel', 'app.js'), 'utf8');
 
   assert.equal(/https?:\/\//i.test(css), false, 'styles.css must not reference external http(s) URLs');
-  assert.equal(/<a\b/i.test(html), false, 'index.html must not contain external <a> links');
-  assert.equal(/(?:href|src|action)\s*=\s*["']\s*https?:/i.test(html), false, 'index.html must not contain external http(s) resource attributes');
+  const allowedDocUrls = new Set([
+    panel.GUIDE_DOC_URLS['zh-CN'].guide,
+    panel.GUIDE_DOC_URLS['zh-CN'].troubleshooting,
+    panel.GUIDE_DOC_URLS['zh-CN'].kdk,
+    panel.GUIDE_DOC_URLS['en-US'].guide,
+    panel.GUIDE_DOC_URLS['en-US'].troubleshooting,
+    panel.GUIDE_DOC_URLS['en-US'].kdk,
+  ]);
+  const allowedPlainUrls = new Set([panel.PSP_DOWNLOAD_URL, ...allowedDocUrls]);
+  assert.equal(/<a\b/i.test(html), false, 'index.html must not contain any <a> tags');
+  assert.equal(/(?:href|src|action)\s*=\s*["']\s*https?:/i.test(html), false, 'index.html must not contain external http(s) resource/link/form attributes');
   assert.equal(/url\s*\(\s*['"]?\s*https?:/i.test(html), false, 'index.html must not contain external CSS url() references');
-  const allowedPlainUrls = new Set([panel.PSP_DOWNLOAD_URL]);
   for (const [name, content] of [['index.html', html], ['app.js', js]]) {
     const urls = content.match(/https?:\/\/[^\s"'`<>)]+/gi) || [];
     for (const u of urls) {
@@ -521,6 +530,8 @@ test('async build returns immediately, polls operation-status to completion, and
     resolution: '1920x1080',
     gpu: 'auto',
     diskController: 'nvme',
+    fixedDisplayMode: false,
+    logsEnabled: false,
     injectReimsGPU: true,
     start: true,
   });
@@ -692,6 +703,8 @@ test('async import supports optional IPSW, submits exact path args, polls to don
     resolution: '1920x1080',
     gpu: 'auto',
     diskController: 'nvme',
+    fixedDisplayMode: false,
+    logsEnabled: false,
     injectReimsGPU: true,
     start: false,
   });
@@ -1787,22 +1800,57 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.ok(html.includes('id="guide-ssh"'), 'index.html must include #guide-ssh sub-guide');
   assert.equal(/<details[^>]*id="guide-kdk"[^>]*\bopen\b/i.test(html), false, '#guide-kdk must be collapsed by default');
   assert.equal(/<details[^>]*id="guide-ssh"[^>]*\bopen\b/i.test(html), false, '#guide-ssh must be collapsed by default');
-  assert.equal(/<a\b/i.test(html.slice(html.indexOf('id="guide-details"'), html.indexOf('id="status-loading"'))), false, 'guide must not include external <a> links');
+
+  const guideSlice = html.slice(html.indexOf('id="guide-details"'), html.indexOf('id="status-loading"'));
+  assert.ok(guideSlice.includes('class="gg-guide-facts" id="guide-facts"'), '#guide-details must include .gg-guide-facts 3-up strip');
+  assert.ok(guideSlice.includes('class="gg-guide-import-note" id="guide-import-note"'), '#guide-details must include .gg-guide-import-note');
+  assert.ok(guideSlice.includes('<button type="button" class="gg-guide-inline-btn" id="guide-open-kdk" data-guide-doc="kdk">'), '#guide-kdk must include #guide-open-kdk button');
+  assert.ok(guideSlice.includes('class="gg-guide-ssh-steps"'), '#guide-ssh must use .gg-guide-ssh-steps');
+  assert.equal((guideSlice.match(/class="gg-guide-ssh-step"/g) || []).length, 4, '#guide-ssh must render 4 .gg-guide-ssh-step cards');
+  assert.ok(guideSlice.includes('class="gg-guide-callout" id="guide-ssh-callout"'), '#guide-ssh must include Step 3 callout');
+  assert.ok(guideSlice.includes('<button type="button" class="gg-guide-link" id="guide-link-docs" data-guide-doc="guide">'), '#guide-details must include #guide-link-docs button');
+  assert.ok(guideSlice.includes('<button type="button" class="gg-guide-link" id="guide-link-troubleshoot" data-guide-doc="troubleshooting">'), '#guide-details must include #guide-link-troubleshoot button');
+  assert.equal(/<a\b/i.test(guideSlice), false, '#guide-details must not contain any <a> tags');
+  assert.equal(/type\s*=\s*["']submit["']/i.test(guideSlice), false, '#guide-details must not contain type="submit"');
+  for (const btnId of ['btn-guide-copy-clt', 'btn-guide-copy-win-ssh', 'btn-guide-copy-mac-auth', 'btn-guide-copy-mac-check']) {
+    assert.ok(guideSlice.includes(`id="${btnId}"`), `#guide-ssh must include copy button #${btnId}`);
+  }
 
   assert.ok(html.includes('developer.apple.com/download/all/'), '#guide-kdk must mention Apple Developer Downloads path');
   assert.ok(html.includes('Kernel_Debug_Kit_26.7.3_build_25G342.dmg'), '#guide-kdk must include exact KDK filename');
-  assert.ok(html.includes('ssh-keygen -t ed25519 -N ""'), '#guide-ssh must include ssh-keygen command');
-  assert.ok(html.includes('chmod 700 ~/.ssh &amp;&amp; chmod 600 ~/.ssh/authorized_keys'), '#guide-ssh must include authorized_keys chmod command');
+  assert.ok(html.includes('sw_vers &amp;&amp; xcode-select --install'), '#guide-ssh must include sw_vers && xcode-select --install command');
+  assert.ok(html.includes('ssh-keygen -t ed25519 -f "$HOME\\.ssh\\id_ed25519"'), '#guide-ssh must include PowerShell 5.1 & 7 compatible ssh-keygen command');
+  assert.ok(html.includes('Get-Content "$HOME\\.ssh\\id_ed25519.pub" | Set-Clipboard'), '#guide-ssh must copy public key to clipboard');
+  assert.ok(html.includes('IFS= read -r k') && html.includes('~/.ssh/authorized_keys') && html.includes('chmod 600 ~/.ssh/authorized_keys'), '#guide-ssh must include interactive read authorized_keys command');
+  assert.equal(guideSlice.includes('pbpaste'), false, '#guide-ssh must not rely on pbpaste');
   assert.ok(html.includes('/etc/sudoers.d/goldengate'), '#guide-ssh must include passwordless sudo command');
-  assert.ok(html.includes('xcode-select --install'), '#guide-ssh must include xcode-select --install command');
   assert.ok(
-    html.includes('xcode-select -p &amp;&amp; xcrun --find clang &amp;&amp; xcrun --find llvm-objdump &amp;&amp; command -v codesign &amp;&amp; git --version'),
-    '#guide-ssh must include updated Xcode CLT SSH precheck command without python3.14',
+    html.includes('whoami &amp;&amp; sudo -k &amp;&amp; sudo -n true &amp;&amp; xcode-select -p &amp;&amp; xcrun --find clang &amp;&amp; xcrun --find clang++ &amp;&amp; xcrun --find ld &amp;&amp; xcrun --find llvm-objdump &amp;&amp; xcrun --sdk macosx --show-sdk-path &amp;&amp; command -v codesign &amp;&amp; git --version'),
+    '#guide-ssh must include updated Xcode CLT + sudo -k precheck command without python3.14',
   );
   assert.equal(html.includes('python3.14 --version'), false, '#guide-ssh must not require python3.14 --version');
   assert.equal(html.includes('解除拦截'), false, 'guide must remove outdated source-inputs blocking wording');
 
-  for (const cls of ['.gg-guide-sublist', '.gg-guide-sub', '.gg-guide-sub-summary', '.gg-guide-sub-body', '.gg-guide-code', '.gg-guide-cmd']) {
+  for (const cls of [
+    '.gg-guide-facts',
+    '.gg-guide-fact',
+    '.gg-guide-import-note',
+    '.gg-guide-inline-btn',
+    '.gg-guide-ssh-steps',
+    '.gg-guide-ssh-step',
+    '.gg-guide-callout',
+    '.gg-guide-sublist',
+    '.gg-guide-sub',
+    '.gg-guide-sub-summary',
+    '.gg-guide-sub-body',
+    '.gg-guide-code',
+    '.gg-guide-cmd',
+    '.gg-guide-env',
+    '.gg-guide-cmd-wrap',
+    '.gg-guide-copy-btn',
+    '.gg-guide-links',
+    '.gg-guide-link',
+  ]) {
     assert.ok(css.includes(cls), `styles.css must define ${cls}`);
   }
   assert.ok(css.includes('overflow-x: auto;'), 'styles.css must allow horizontal scrolling on long command snippets');
@@ -1811,20 +1859,46 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   const guideKeys = [
     'guideTitle',
     'guideSubtitle',
+    'guideFactSpaceLabel',
+    'guideFactSpaceVal',
+    'guideFactSpaceSub',
+    'guideFactDownloadLabel',
+    'guideFactDownloadVal',
+    'guideFactDownloadSub',
+    'guideFactTimeLabel',
+    'guideFactTimeVal',
+    'guideFactTimeSub',
     'guideStep1Title',
-    'guideStep1Line1',
-    'guideStep1Line2',
-    'guideStep1Line3',
-    'guideStep1Line4',
+    'guideStep1P1',
+    'guideStep1P2',
+    'guideStep1P3',
     'guideStep2Title',
-    'guideStep2BuildLabel',
-    'guideStep2BuildDesc',
-    'guideStep2ImportLabel',
-    'guideStep2ImportDesc',
+    'guideStep2P1',
+    'guideStep2F1',
+    'guideStep2Sep1',
+    'guideStep2F2',
+    'guideStep2Sep2',
+    'guideStep2F3',
+    'guideStep2P2',
+    'guideStep2F4',
+    'guideStep2P3',
+    'guideStep2F5',
+    'guideStep2P4',
     'guideStep3Title',
-    'guideStep3Line1',
-    'guideStep3Line2',
+    'guideStep3Body',
+    'guideStep4Title',
+    'guideStep4P1',
+    'guideStep4F1',
+    'guideStep4P2',
+    'guideStep4F2',
+    'guideStep4P3',
+    'guideStep4P4',
+    'guideImportNoteP1',
+    'guideImportNoteLead',
+    'guideImportNoteP2',
+    'guideImportNoteP3',
     'guideKdkTitle',
+    'guideOpenKdk',
     'guideKdkStep1Pre',
     'guideKdkStep1Post',
     'guideKdkStep2Pre',
@@ -1834,24 +1908,30 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
     'guideKdkStep3Pre',
     'guideKdkStep3Post',
     'guideSshTitle',
-    'guideSshStep1Lead',
+    'guideEnvMac',
+    'guideEnvWin',
+    'guideCopy',
+    'guideSshStep1Title',
     'guideSshStep1Pre',
     'guideSshStep1Post',
-    'guideSshStep2Lead',
-    'guideSshStep2Desc',
-    'guideSshStep3Lead',
+    'guideSshStep2Title',
+    'guideSshStep2Pre',
+    'guideSshStep2Strong',
+    'guideSshStep2Post',
+    'guideSshStep3Title',
     'guideSshStep3Pre',
-    'guideSshPubKeyPath',
-    'guideSshStep3Mid',
+    'guideSshStep3Strong',
     'guideSshStep3Post',
-    'guideSshStep4Lead',
+    'guideSshStep3CalloutLead',
+    'guideSshStep3CalloutBody',
+    'guideSshStep4Title',
     'guideSshStep4Pre',
-    'guideSshStep5Lead',
-    'guideSshStep5Desc',
-    'guideSshStep6Lead',
-    'guideSshStep6Pre',
-    'guideSshStep6Strong',
-    'guideSshStep6Post',
+    'guideSshStep4Strong1',
+    'guideSshStep4Mid',
+    'guideSshStep4Strong',
+    'guideSshStep4Post',
+    'guideLinkDocs',
+    'guideLinkTroubleshoot',
     'guideFootnote',
   ];
 
@@ -1860,6 +1940,12 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
     assert.notEqual(panel.translate('zh-CN', key), key, `zh-CN translation missing for ${key}`);
     assert.notEqual(panel.translate('en-US', key), key, `en-US translation missing for ${key}`);
   }
+  assert.notEqual(panel.translate('zh-CN', 'guideCopied'), 'guideCopied');
+  assert.notEqual(panel.translate('en-US', 'guideCopied'), 'guideCopied');
+  assert.notEqual(panel.translate('zh-CN', 'guideCopyFailed'), 'guideCopyFailed');
+  assert.notEqual(panel.translate('en-US', 'guideCopyFailed'), 'guideCopyFailed');
+  assert.equal(panel.translate('zh-CN', 'guideLinkCopied'), '已复制链接');
+  assert.equal(panel.translate('en-US', 'guideLinkCopied'), 'Link copied');
 
   assert.equal(panel.translate('zh-CN', 'guideTitle'), '快速上手教程');
   assert.equal(panel.translate('en-US', 'guideTitle'), 'Quick Start Guide');
@@ -1868,7 +1954,7 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(panel.translate('zh-CN', 'guideSshTitle'), '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）');
   assert.equal(panel.translate('en-US', 'guideSshTitle'), 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)');
 
-  const doc = createMinimalDoc([]);
+  const doc = createMinimalDoc(['guide-open-kdk', 'guide-link-docs', 'guide-link-troubleshoot']);
   const i18nNodes = guideKeys.map((key) => {
     const node = doc.createElement('span');
     node.setAttribute('data-i18n', key);
@@ -1889,18 +1975,48 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   await ctrl.init();
   const byKey = new Map(guideKeys.map((k, idx) => [k, i18nNodes[idx]]));
   assert.equal(byKey.get('guideTitle').textContent, '快速上手教程');
-  assert.equal(byKey.get('guideSubtitle').textContent, '3 步完成构建、导入与安全启动');
+  assert.equal(byKey.get('guideSubtitle').textContent, '4 步上手构建、导入与防卡顿启动');
+  assert.equal(byKey.get('guideFactSpaceLabel').textContent, '所需空间');
+  assert.equal(byKey.get('guideFactSpaceVal').textContent, '约 245 GiB');
+  assert.equal(byKey.get('guideFactDownloadLabel').textContent, '首次下载');
+  assert.equal(byKey.get('guideFactDownloadVal').textContent, '约 44 GB');
+  assert.equal(byKey.get('guideFactTimeLabel').textContent, '首次耗时');
+  assert.equal(byKey.get('guideFactTimeVal').textContent, '1.5–2 小时');
   assert.equal(byKey.get('guideKdkTitle').textContent, 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）');
+  assert.equal(byKey.get('guideOpenKdk').textContent, '打开 Apple 下载页 ↗');
   assert.equal(byKey.get('guideSshTitle').textContent, '供体免密 SSH、sudo 与工具链配置教程（仅「从供体构建」需要）');
-  assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<用户名>\\.ssh\\id_ed25519.pub');
-  assert.ok(byKey.get('guideStep1Line1').textContent.includes('200+ GB'));
-  assert.ok(byKey.get('guideStep1Line2').textContent.includes('xcode-select --install'));
-  assert.equal(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'), false);
-  assert.ok(byKey.get('guideStep1Line3').textContent.includes('CPython 3.14.10'));
-  assert.ok(byKey.get('guideStep1Line4').textContent.includes('一次性隔离快照'));
-  assert.ok(byKey.get('guideStep1Line4').textContent.includes('不会改动供体原盘'));
-  assert.equal(byKey.get('guideSshStep5Lead').textContent.includes('Python 3.14'), false);
-  assert.ok(byKey.get('guideSshStep5Desc').textContent.includes('CPython 3.14.10'));
+  assert.ok(byKey.get('guideStep1P2').textContent.includes('无需扩容'));
+  assert.equal(byKey.get('guideStep2F5').textContent, '开始构建 macOS 27');
+  assert.ok(byKey.get('guideStep3Body').textContent.includes('自动睡眠'));
+  assert.equal(byKey.get('guideStep4F1').textContent, '锁定启动');
+  assert.equal(byKey.get('guideImportNoteLead').textContent, '导入已有磁盘');
+  assert.ok(byKey.get('guideSshStep3CalloutBody').textContent.includes('⌘V'));
+  assert.equal(byKey.get('guideLinkDocs').textContent, '完整新手教程');
+  assert.equal(byKey.get('guideLinkTroubleshoot').textContent, '卡顿优化与排障');
+  assert.equal(
+    doc.getElementById('guide-open-kdk').getAttribute('data-url'),
+    'https://developer.apple.com/download/all/?q=25G342',
+  );
+  assert.equal(
+    doc.getElementById('guide-open-kdk').title,
+    'https://developer.apple.com/download/all/?q=25G342',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-docs').getAttribute('data-url'),
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.zh-CN.md',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-docs').title,
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.zh-CN.md',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-troubleshoot').getAttribute('data-url'),
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.zh-CN.md',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-troubleshoot').title,
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.zh-CN.md',
+  );
 
   host.dispatchFromHost({
     type: 'reims:event',
@@ -1908,19 +2024,639 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
     data: { locale: 'en-US', dir: 'ltr' },
   });
   assert.equal(byKey.get('guideTitle').textContent, 'Quick Start Guide');
-  assert.equal(byKey.get('guideSubtitle').textContent, '3 steps to build, import & launch');
+  assert.equal(byKey.get('guideSubtitle').textContent, '4 steps to build, import & launch smoothly');
+  assert.equal(byKey.get('guideFactSpaceLabel').textContent, 'Disk Space');
+  assert.equal(byKey.get('guideFactSpaceVal').textContent, '~245 GiB');
+  assert.equal(byKey.get('guideFactDownloadLabel').textContent, 'First Download');
+  assert.equal(byKey.get('guideFactDownloadVal').textContent, '~44 GB');
+  assert.equal(byKey.get('guideFactTimeLabel').textContent, 'First Build');
+  assert.equal(byKey.get('guideFactTimeVal').textContent, '1.5–2 hours');
   assert.equal(byKey.get('guideKdkTitle').textContent, 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)');
+  assert.equal(byKey.get('guideOpenKdk').textContent, 'Open Apple Downloads ↗');
   assert.equal(byKey.get('guideSshTitle').textContent, 'Donor passwordless SSH, sudo & toolchain setup (Build mode only)');
-  assert.equal(byKey.get('guideSshPubKeyPath').textContent, 'C:\\Users\\<user>\\.ssh\\id_ed25519.pub');
-  assert.ok(byKey.get('guideStep1Line1').textContent.includes('200+ GB'));
-  assert.ok(byKey.get('guideStep1Line2').textContent.includes('xcode-select --install'));
-  assert.equal(byKey.get('guideStep1Line2').textContent.includes('Python 3.14'), false);
-  assert.ok(byKey.get('guideStep1Line3').textContent.includes('CPython 3.14.10'));
-  assert.ok(byKey.get('guideStep1Line4').textContent.includes('isolated snapshot'));
-  assert.ok(byKey.get('guideStep1Line4').textContent.includes('never modified'));
-  assert.equal(byKey.get('guideSshStep5Lead').textContent.includes('Python 3.14'), false);
-  assert.ok(byKey.get('guideSshStep5Desc').textContent.includes('CPython 3.14.10'));
+  assert.ok(byKey.get('guideStep1P2').textContent.includes('no disk resize'));
+  assert.equal(byKey.get('guideStep2F5').textContent, 'Build macOS 27 VM');
+  assert.ok(byKey.get('guideStep3Body').textContent.includes('sleep'));
+  assert.equal(byKey.get('guideStep4F1').textContent, 'Launch Safely');
+  assert.equal(byKey.get('guideImportNoteLead').textContent, 'Import Existing Disk');
+  assert.ok(byKey.get('guideSshStep3CalloutBody').textContent.includes('⌘V'));
+  assert.equal(byKey.get('guideLinkDocs').textContent, 'Full Beginner Guide');
+  assert.equal(byKey.get('guideLinkTroubleshoot').textContent, 'Performance & Troubleshooting');
+  assert.equal(
+    doc.getElementById('guide-open-kdk').getAttribute('data-url'),
+    'https://developer.apple.com/download/all/?q=25G342',
+  );
+  assert.equal(
+    doc.getElementById('guide-open-kdk').title,
+    'https://developer.apple.com/download/all/?q=25G342',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-docs').getAttribute('data-url'),
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.md',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-docs').title,
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.md',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-troubleshoot').getAttribute('data-url'),
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.md',
+  );
+  assert.equal(
+    doc.getElementById('guide-link-troubleshoot').title,
+    'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.md',
+  );
   assert.ok(byKey.get('guideFootnote').textContent.includes('Experimental alpha'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('guide command copy buttons copy full command text to clipboard and show bilingual copied/failed feedback', async () => {
+  const copiedTexts = [];
+  let failCopy = false;
+
+  const doc = createMinimalDoc([
+    'guide-details',
+    'guide-cmd-win-ssh',
+    'guide-cmd-mac-check',
+    'btn-guide-copy-win-ssh',
+    'btn-guide-copy-mac-check',
+  ]);
+  const winCmd = 'if (!(Test-Path "$HOME\\.ssh\\id_ed25519.pub")) { ssh-keygen -t ed25519 -f "$HOME\\.ssh\\id_ed25519" }\nGet-Content "$HOME\\.ssh\\id_ed25519.pub" | Set-Clipboard';
+  const checkCmd = 'whoami && sudo -k && sudo -n true && xcode-select -p && xcrun --find clang';
+  doc.getElementById('guide-cmd-win-ssh').textContent = winCmd;
+  doc.getElementById('guide-cmd-mac-check').textContent = checkCmd;
+
+  const btnWin = doc.getElementById('btn-guide-copy-win-ssh');
+  btnWin.setAttribute('data-guide-copy', 'guide-cmd-win-ssh');
+  btnWin.setAttribute('data-i18n', 'guideCopy');
+  const btnCheck = doc.getElementById('btn-guide-copy-mac-check');
+  btnCheck.setAttribute('data-guide-copy', 'guide-cmd-mac-check');
+  btnCheck.setAttribute('data-i18n', 'guideCopy');
+
+  doc.querySelectorAll = (sel) => {
+    if (sel === '[data-i18n]') return [btnWin, btnCheck];
+    if (sel === '[data-guide-copy]') return [btnWin, btnCheck];
+    return [];
+  };
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.copy': ({ text }) => {
+      if (failCopy) throw new Error('clipboard denied');
+      copiedTexts.push(text);
+      return { ok: true };
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(btnWin.textContent, '复制');
+  assert.equal(btnCheck.textContent, '复制');
+
+  // Delegated click inside #guide-details copies full command and flips label to 已复制
+  doc.getElementById('guide-details').dispatchEvent({ type: 'click', target: btnWin });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(copiedTexts, [winCmd]);
+  assert.equal(btnWin.textContent, '已复制');
+  assert.equal(btnWin.classList.contains('is-copied'), true);
+  assert.equal(btnCheck.textContent, '复制');
+
+  // Switching locale while copied feedback is active translates the feedback label too
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  assert.equal(btnWin.textContent, 'Copied');
+  assert.equal(btnWin.classList.contains('is-copied'), true);
+  assert.equal(btnCheck.textContent, 'Copy');
+
+  // Direct copy failure sets failed feedback without throwing
+  failCopy = true;
+  const failRes = await ctrl.copyGuideCommand('guide-cmd-mac-check');
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.text, checkCmd);
+  assert.equal(btnCheck.textContent, 'Copy failed');
+  assert.equal(btnCheck.classList.contains('is-failed'), true);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('guide doc buttons open via ui.openExternal with locale-aware URLs and fall back to clipboard copy on failure', async () => {
+  const openedUrls = [];
+  const copiedTexts = [];
+  let openMode = 'ok';
+  let failCopy = false;
+
+  const doc = createMinimalDoc(['guide-link-docs', 'guide-link-troubleshoot']);
+  const docsBtn = doc.getElementById('guide-link-docs');
+  const docsLabel = doc.createElement('span');
+  docsLabel.setAttribute('data-i18n', 'guideLinkDocs');
+  docsBtn.appendChild(docsLabel);
+
+  const troubleBtn = doc.getElementById('guide-link-troubleshoot');
+  const troubleLabel = doc.createElement('span');
+  troubleLabel.setAttribute('data-i18n', 'guideLinkTroubleshoot');
+  troubleBtn.appendChild(troubleLabel);
+
+  doc.querySelectorAll = (sel) => (sel === '[data-i18n]' ? [docsLabel, troubleLabel] : []);
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.openExternal': ({ url }) => {
+      openedUrls.push(url);
+      if (openMode === 'throw') throw new Error('openExternal unsupported');
+      if (openMode === 'false') return { ok: false };
+      return { ok: true };
+    },
+    'ui.copy': ({ text }) => {
+      if (failCopy) throw new Error('clipboard denied');
+      copiedTexts.push(text);
+      return { ok: true };
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // zh-CN click invokes ui.openExternal with zh-CN guide URL
+  docsBtn.dispatchEvent('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(openedUrls, [panel.GUIDE_DOC_URLS['zh-CN'].guide]);
+  assert.deepEqual(copiedTexts, []);
+  assert.equal(docsLabel.textContent, '完整新手教程');
+  assert.equal(docsBtn.classList.contains('is-copied'), false);
+
+  // Switch to en-US and click troubleshoot button -> invokes ui.openExternal with en-US troubleshooting URL
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  assert.equal(docsBtn.getAttribute('data-url'), panel.GUIDE_DOC_URLS['en-US'].guide);
+  assert.equal(troubleBtn.getAttribute('data-url'), panel.GUIDE_DOC_URLS['en-US'].troubleshooting);
+
+  troubleBtn.dispatchEvent('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(openedUrls, [
+    panel.GUIDE_DOC_URLS['zh-CN'].guide,
+    panel.GUIDE_DOC_URLS['en-US'].troubleshooting,
+  ]);
+  assert.equal(troubleLabel.textContent, 'Performance & Troubleshooting');
+
+  // When ui.openExternal throws, fall back to copying the exact URL and show Link copied feedback
+  openMode = 'throw';
+  const fallbackRes = await ctrl.openGuideDoc('guide');
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackRes.opened, false);
+  assert.equal(fallbackRes.copied, true);
+  assert.equal(fallbackRes.url, panel.GUIDE_DOC_URLS['en-US'].guide);
+  assert.deepEqual(copiedTexts, [panel.GUIDE_DOC_URLS['en-US'].guide]);
+  assert.equal(docsLabel.textContent, 'Link copied');
+  assert.equal(docsBtn.classList.contains('is-copied'), true);
+
+  // Switching locale back to zh-CN while feedback is active translates the feedback label
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'zh-CN', dir: 'ltr' },
+  });
+  assert.equal(docsLabel.textContent, '已复制链接');
+  assert.equal(docsBtn.classList.contains('is-copied'), true);
+
+  // When ui.openExternal returns { ok: false } and clipboard also fails, show Copy failed / 复制失败
+  openMode = 'false';
+  failCopy = true;
+  const failRes = await ctrl.openGuideDoc('troubleshooting');
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.opened, false);
+  assert.equal(failRes.copied, false);
+  assert.equal(failRes.url, panel.GUIDE_DOC_URLS['zh-CN'].troubleshooting);
+  assert.equal(troubleLabel.textContent, '复制失败');
+  assert.equal(troubleBtn.classList.contains('is-failed'), true);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('#guide-open-kdk opens Apple KDK search URL via ui.openExternal and falls back to clipboard copy on failure', async () => {
+  const kdkUrl = 'https://developer.apple.com/download/all/?q=25G342';
+  const openedUrls = [];
+  const copiedTexts = [];
+  let openMode = 'ok';
+  let failCopy = false;
+
+  const doc = createMinimalDoc(['guide-open-kdk']);
+  const kdkBtn = doc.getElementById('guide-open-kdk');
+  const kdkLabel = doc.createElement('span');
+  kdkLabel.setAttribute('data-i18n', 'guideOpenKdk');
+  kdkBtn.appendChild(kdkLabel);
+
+  doc.querySelectorAll = (sel) => (sel === '[data-i18n]' ? [kdkLabel] : []);
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.openExternal': ({ url }) => {
+      openedUrls.push(url);
+      if (openMode === 'throw') throw new Error('openExternal denied');
+      if (openMode === 'false') return { ok: false };
+      return { ok: true };
+    },
+    'ui.copy': ({ text }) => {
+      if (failCopy) throw new Error('clipboard denied');
+      copiedTexts.push(text);
+      return { ok: true };
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(kdkBtn.getAttribute('data-url'), kdkUrl);
+  assert.equal(kdkBtn.title, kdkUrl);
+  assert.equal(kdkLabel.textContent, '打开 Apple 下载页 ↗');
+
+  // Click opens Apple Downloads search URL via ui.openExternal
+  kdkBtn.dispatchEvent('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(openedUrls, [kdkUrl]);
+  assert.deepEqual(copiedTexts, []);
+  assert.equal(kdkLabel.textContent, '打开 Apple 下载页 ↗');
+  assert.equal(kdkBtn.classList.contains('is-copied'), false);
+
+  // Failure falls back to copying the exact KDK URL and shows bilingual copied feedback
+  openMode = 'throw';
+  const fallbackRes = await ctrl.openGuideDoc('kdk');
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackRes.opened, false);
+  assert.equal(fallbackRes.copied, true);
+  assert.equal(fallbackRes.url, kdkUrl);
+  assert.deepEqual(copiedTexts, [kdkUrl]);
+  assert.equal(kdkLabel.textContent, '已复制链接');
+  assert.equal(kdkBtn.classList.contains('is-copied'), true);
+
+  // Locale switch translates active feedback and preserves data-url
+  host.dispatchFromHost({
+    type: 'reims:event',
+    event: 'locale.changed',
+    data: { locale: 'en-US', dir: 'ltr' },
+  });
+  assert.equal(kdkBtn.getAttribute('data-url'), kdkUrl);
+  assert.equal(kdkLabel.textContent, 'Link copied');
+
+  // Both openExternal and clipboard failing shows failed feedback without throwing
+  openMode = 'false';
+  failCopy = true;
+  const failRes = await ctrl.openGuideDoc('kdk');
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.copied, false);
+  assert.equal(kdkLabel.textContent, 'Copy failed');
+  assert.equal(kdkBtn.classList.contains('is-failed'), true);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('guide SSH step order avoids clipboard overwrite: single-line read -r macOS auth precedes Windows key copy', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const sshStart = html.indexOf('id="guide-ssh"');
+  const sshEnd = html.indexOf('</details>', sshStart);
+  assert.ok(sshStart > 0 && sshEnd > sshStart, 'index.html must contain #guide-ssh');
+  const sshSlice = html.slice(sshStart, sshEnd);
+
+  const decodeEntities = (s) => s
+    .replace(/&amp;/g, '&')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&quot;/g, '"');
+
+  const macAuthMatch = sshSlice.match(/<code id="guide-cmd-mac-auth">([\s\S]*?)<\/code>/);
+  const winSshMatch = sshSlice.match(/<code id="guide-cmd-win-ssh">([\s\S]*?)<\/code>/);
+  assert.ok(macAuthMatch, '#guide-ssh must contain #guide-cmd-mac-auth');
+  assert.ok(winSshMatch, '#guide-ssh must contain #guide-cmd-win-ssh');
+
+  // Step 2 (macOS auth) must come BEFORE Step 3 (Windows PowerShell key copy)
+  assert.ok(
+    sshSlice.indexOf('id="guide-cmd-mac-auth"') < sshSlice.indexOf('id="guide-cmd-win-ssh"'),
+    '#guide-cmd-mac-auth must precede #guide-cmd-win-ssh to avoid overwriting the SSH public key in clipboard',
+  );
+
+  const macAuthCmd = decodeEntities(macAuthMatch[1]);
+  const winSshCmd = decodeEntities(winSshMatch[1]);
+  assert.equal(/[\r\n]/.test(macAuthCmd), false, '#guide-cmd-mac-auth must be a strict single-line command without newlines');
+  assert.ok(/\bread\s+-r\b/.test(macAuthCmd), '#guide-cmd-mac-auth must read the public key via read -r');
+  assert.equal(macAuthCmd.includes('pbpaste'), false, '#guide-cmd-mac-auth must not use pbpaste');
+
+  let clipboardText = '';
+  const doc = createMinimalDoc([
+    'guide-details',
+    'guide-cmd-mac-auth',
+    'guide-cmd-win-ssh',
+    'btn-guide-copy-mac-auth',
+    'btn-guide-copy-win-ssh',
+  ]);
+  doc.getElementById('guide-cmd-mac-auth').textContent = macAuthCmd;
+  doc.getElementById('guide-cmd-win-ssh').textContent = winSshCmd;
+  const btnMac = doc.getElementById('btn-guide-copy-mac-auth');
+  btnMac.setAttribute('data-guide-copy', 'guide-cmd-mac-auth');
+  btnMac.setAttribute('data-i18n', 'guideCopy');
+  const btnWin = doc.getElementById('btn-guide-copy-win-ssh');
+  btnWin.setAttribute('data-guide-copy', 'guide-cmd-win-ssh');
+  btnWin.setAttribute('data-i18n', 'guideCopy');
+  doc.querySelectorAll = (sel) => {
+    if (sel === '[data-i18n]') return [btnMac, btnWin];
+    if (sel === '[data-guide-copy]') return [btnMac, btnWin];
+    return [];
+  };
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.copy': ({ text }) => {
+      clipboardText = text;
+      return { ok: true };
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // Step 2: Copy macOS single-line command and run it in macOS Terminal (waits at read -r)
+  const step2Res = await ctrl.copyGuideCommand('guide-cmd-mac-auth');
+  assert.equal(step2Res.ok, true);
+  assert.equal(clipboardText, macAuthCmd);
+
+  // Step 3: Copy Windows PowerShell command, run it in PowerShell -> Set-Clipboard writes SSH public key
+  const step3Res = await ctrl.copyGuideCommand('guide-cmd-win-ssh');
+  assert.equal(step3Res.ok, true);
+  assert.equal(clipboardText, winSshCmd);
+
+  const samplePubKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestPublicKeyExample user@win-host';
+  clipboardText = samplePubKey; // simulates Set-Clipboard in PowerShell
+
+  // Clipboard ends with the SSH public key ready to paste into the waiting macOS Terminal
+  assert.equal(clipboardText, samplePubKey);
+  assert.notEqual(clipboardText, macAuthCmd);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('late openGuideDoc rejection does not overwrite a newer copied command in clipboard', async () => {
+  let clipboardText = '';
+  const copyCalls = [];
+  let rejectOpenExternal = null;
+
+  const doc = createMinimalDoc([
+    'guide-link-docs',
+    'guide-cmd-mac-auth',
+    'btn-guide-copy-mac-auth',
+  ]);
+  const docsBtn = doc.getElementById('guide-link-docs');
+  const docsLabel = doc.createElement('span');
+  docsLabel.setAttribute('data-i18n', 'guideLinkDocs');
+  docsBtn.appendChild(docsLabel);
+
+  const cmdText = 'mkdir -p ~/.ssh && printf \'Paste: \' && IFS= read -r k';
+  doc.getElementById('guide-cmd-mac-auth').textContent = cmdText;
+  const copyBtn = doc.getElementById('btn-guide-copy-mac-auth');
+  copyBtn.setAttribute('data-guide-copy', 'guide-cmd-mac-auth');
+  copyBtn.setAttribute('data-i18n', 'guideCopy');
+
+  doc.querySelectorAll = (sel) => {
+    if (sel === '[data-i18n]') return [docsLabel, copyBtn];
+    if (sel === '[data-guide-copy]') return [copyBtn];
+    return [];
+  };
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.openExternal': () => new Promise((_, reject) => {
+      rejectOpenExternal = reject;
+    }),
+    'ui.copy': ({ text }) => {
+      copyCalls.push(text);
+      clipboardText = text;
+      return { ok: true };
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // 1. Start openGuideDoc('guide') while ui.openExternal stays pending
+  const openPromise = ctrl.openGuideDoc('guide');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof rejectOpenExternal, 'function', 'ui.openExternal must be pending');
+
+  // 2. User clicks copy on a guide command before ui.openExternal settles
+  const copyRes = await ctrl.copyGuideCommand('guide-cmd-mac-auth');
+  assert.equal(copyRes.ok, true);
+  assert.equal(clipboardText, cmdText);
+  assert.equal(copyBtn.classList.contains('is-copied'), true);
+
+  // 3. Earlier ui.openExternal now rejects -> must NOT fall back to copying the URL
+  rejectOpenExternal(new Error('openExternal failed late'));
+  const openRes = await openPromise;
+
+  assert.equal(openRes.ok, false);
+  assert.equal(openRes.opened, false);
+  assert.equal(openRes.copied, false);
+  assert.equal(clipboardText, cmdText, 'clipboard must still contain the newer copied command, not the doc URL');
+  assert.deepEqual(copyCalls, [cmdText], 'ui.copy must not be called for stale openGuideDoc fallback');
+  assert.equal(docsBtn.classList.contains('is-copied'), false);
+  assert.equal(docsBtn.classList.contains('is-failed'), false);
+  assert.equal(docsLabel.textContent, '完整新手教程');
+  assert.equal(copyBtn.classList.contains('is-copied'), true);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('stale KDK ui.copy failure skips fallback clipboard after newer copy or destroy, and stale openExternal success keeps newer copied state', async () => {
+  const kdkUrl = 'https://developer.apple.com/download/all/?q=25G342';
+  const sshCmd = 'whoami && sudo -k && sudo -n true';
+  const fallbackWrites = [];
+  let rejectKdkCopy = null;
+  let openMode = 'fail';
+  let resolveFirstOpen = null;
+
+  const doc = createMinimalDoc(['guide-open-kdk', 'guide-cmd-verify', 'btn-copy-verify']);
+  const kdkBtn = doc.getElementById('guide-open-kdk');
+  const kdkLabel = doc.createElement('span');
+  kdkLabel.setAttribute('data-i18n', 'guideOpenKdk');
+  kdkBtn.appendChild(kdkLabel);
+  doc.getElementById('guide-cmd-verify').textContent = sshCmd;
+  const verifyBtn = doc.getElementById('btn-copy-verify');
+  verifyBtn.setAttribute('data-guide-copy', 'guide-cmd-verify');
+  verifyBtn.setAttribute('data-i18n', 'guideCopy');
+
+  doc.querySelectorAll = (sel) => {
+    if (sel === '[data-i18n]') return [kdkLabel, verifyBtn];
+    if (sel === '[data-guide-copy]') return [verifyBtn];
+    return [];
+  };
+
+  const clipboard = {
+    writeText: async (text) => {
+      fallbackWrites.push(text);
+    },
+  };
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.openExternal': () => {
+      if (openMode === 'pending-first') {
+        openMode = 'fail';
+        return new Promise((resolve) => { resolveFirstOpen = resolve; });
+      }
+      return Promise.reject(new Error('openExternal failed'));
+    },
+    'ui.copy': ({ text }) => {
+      if (text === kdkUrl && rejectKdkCopy === null) {
+        return new Promise((_, reject) => { rejectKdkCopy = reject; });
+      }
+      return { ok: true };
+    },
+  });
+
+  // Case A: stale KDK ui.copy rejection after newer SSH copy must NOT fall back to clipboard.writeText
+  const ctrlA = panel.createPanelController({ bridge: host.bridge, doc, clipboard, pollIntervalMs: 0 });
+  await ctrlA.init();
+  const kdkPending = ctrlA.openGuideDoc('kdk');
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof rejectKdkCopy, 'function', 'KDK ui.copy must be pending');
+
+  const sshRes = await ctrlA.copyGuideCommand('guide-cmd-verify');
+  assert.equal(sshRes.ok, true);
+  rejectKdkCopy(new Error('stale ui.copy failed'));
+  const kdkRes = await kdkPending;
+  assert.equal(kdkRes.copied, false);
+  assert.deepEqual(fallbackWrites, [], 'stale KDK copy must not overwrite via fallback clipboard');
+  ctrlA.destroy();
+
+  // Case B: stale KDK ui.copy rejection after destroy() must NOT write to fallback clipboard
+  rejectKdkCopy = null;
+  const ctrlB = panel.createPanelController({ bridge: host.bridge, doc, clipboard, pollIntervalMs: 0 });
+  await ctrlB.init();
+  const kdkPendingB = ctrlB.openGuideDoc('kdk');
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof rejectKdkCopy, 'function');
+  ctrlB.destroy();
+  rejectKdkCopy(new Error('ui.copy failed after destroy'));
+  await kdkPendingB;
+  assert.deepEqual(fallbackWrites, [], 'destroyed controller must not write fallback clipboard');
+
+  // Case C: earlier pending ui.openExternal resolving later must NOT clear newer copied badge
+  openMode = 'pending-first';
+  rejectKdkCopy = () => {};
+  const ctrlC = panel.createPanelController({ bridge: host.bridge, doc, clipboard, pollIntervalMs: 0 });
+  await ctrlC.init();
+  const firstOpen = ctrlC.openGuideDoc('kdk');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof resolveFirstOpen, 'function');
+  const secondOpen = await ctrlC.openGuideDoc('kdk');
+  assert.equal(secondOpen.copied, true);
+  assert.equal(kdkBtn.classList.contains('is-copied'), true);
+
+  resolveFirstOpen({ ok: true });
+  await firstOpen;
+  assert.equal(kdkBtn.classList.contains('is-copied'), true, 'earlier openExternal success must not clear newer copied state');
+  ctrlC.destroy();
+  host.bridge.destroy();
+});
+
+test('stale copyGuideCommand and copyDiagnosticSummary rejections do not overwrite newer copied feedback', async () => {
+  const sshCmd = 'whoami && sudo -k && sudo -n true';
+  let rejectFirstCopy = null;
+  let copyCallCount = 0;
+
+  const doc = createMinimalDoc(['guide-cmd-verify', 'btn-copy-verify', 'btn-copy-diag']);
+  doc.getElementById('guide-cmd-verify').textContent = sshCmd;
+  const verifyBtn = doc.getElementById('btn-copy-verify');
+  verifyBtn.setAttribute('data-guide-copy', 'guide-cmd-verify');
+  verifyBtn.setAttribute('data-i18n', 'guideCopy');
+
+  doc.querySelectorAll = (sel) => {
+    if (sel === '[data-i18n]') return [verifyBtn];
+    if (sel === '[data-guide-copy]') return [verifyBtn];
+    return [];
+  };
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.copy': () => {
+      copyCallCount += 1;
+      if (copyCallCount === 1 || copyCallCount === 3) {
+        return new Promise((_, reject) => { rejectFirstCopy = reject; });
+      }
+      return { ok: true };
+    },
+  });
+
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // Case 1: same SSH button clicked twice -> first pending failure must not overwrite second success
+  const firstCmd = ctrl.copyGuideCommand('guide-cmd-verify');
+  await new Promise((resolve) => setImmediate(resolve));
+  const secondCmd = await ctrl.copyGuideCommand('guide-cmd-verify');
+  assert.equal(secondCmd.ok, true);
+  assert.equal(verifyBtn.classList.contains('is-copied'), true);
+  rejectFirstCopy(new Error('first copy failed late'));
+  await firstCmd;
+  assert.equal(verifyBtn.classList.contains('is-copied'), true);
+  assert.equal(verifyBtn.classList.contains('is-failed'), false);
+
+  // Case 2: diagnostic copy clicked twice -> first pending failure must not overwrite second success
+  const firstDiag = ctrl.copyDiagnosticSummary();
+  await new Promise((resolve) => setImmediate(resolve));
+  const secondDiag = await ctrl.copyDiagnosticSummary();
+  assert.equal(secondDiag.ok, true);
+  assert.equal(ctrl.getState().diagCopied, true);
+  rejectFirstCopy(new Error('first diag copy failed late'));
+  await firstDiag;
+  assert.equal(ctrl.getState().diagCopied, true);
+  assert.equal(ctrl.getState().diagCopyError, '');
 
   ctrl.destroy();
   host.bridge.destroy();
@@ -2167,8 +2903,8 @@ test('Phase 2B non-blocking default build, sourceInputsMode states, legacy alpha
   assert.ok(doc.getElementById('source-inputs-body').textContent.includes('Xcode Command Line Tools'));
   assert.ok(doc.getElementById('source-inputs-body').textContent.includes('CPython 3.14.10'));
   assert.equal(doc.getElementById('source-inputs-body').textContent.includes('and Python 3.14'), false);
-  assert.ok(panel.translate('en-US', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
-  assert.ok(panel.translate('zh-CN', 'guideStep2BuildDesc').includes('reims-goldengate.exe'));
+  assert.ok(panel.translate('en-US', 'guideStep2Body').includes('Build macOS 27 VM'));
+  assert.ok(panel.translate('zh-CN', 'guideStep2Body').includes('开始构建 macOS 27'));
 
   ctrl.destroy();
   host.bridge.destroy();
@@ -3665,7 +4401,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   assert.equal(uiCopyCalls.length, 1);
   assert.equal(uiCopyCalls[0].text, diagRes.text);
   assert.equal(fallbackCopiedText, '', 'must prefer ui.copy over fallback clipboard');
-  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.6'), 'diagnostics must include plugin version');
+  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.7'), 'diagnostics must include plugin version');
   assert.ok(uiCopyCalls[0].text.includes('Sealing Cryptex & linking Preboot KC'));
   assert.ok(uiCopyCalls[0].text.includes('14m 22s'));
   assert.ok(uiCopyCalls[0].text.includes('diskController=nvme'));
@@ -3691,7 +4427,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   const fallbackRes = await ctrl.copyDiagnosticSummary();
   assert.equal(fallbackRes.ok, true);
   assert.equal(fallbackCopiedText, fallbackRes.text, 'must fall back to clipboard when ui.copy rejects');
-  assert.ok(fallbackRes.text.includes('0.1.0-alpha.6'));
+  assert.ok(fallbackRes.text.includes('0.1.0-alpha.7'));
   assert.ok(fallbackRes.text.includes('graphics=reims-vgpu'));
   assert.ok(fallbackRes.text.includes('gpu=NVIDIA GeForce RTX 4080'));
   assert.equal(fallbackRes.text.includes('Sealing Cryptex'), false, 'cleared substep must not appear in summary');
@@ -4547,5 +5283,805 @@ test('alpha.6 R2-3: late cancel response from an older operation cannot overwrit
   assert.equal(ctrl.getState().operation.status, 'done');
 
   ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7: fixedDisplayMode and logsEnabled toggles default false, submit in build & import, and degrade cleanly when displayFixedModeSupported=false', async () => {
+  const submitted = [];
+  let displayFixedSupported = true;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({ displayFixedModeSupported: displayFixedSupported });
+      }
+      if (command === 'build' || command === 'import') {
+        submitted.push({ command, args });
+        return {
+          operationId: args.operationId,
+          status: 'running',
+          operation: {
+            operationId: args.operationId,
+            mode: command,
+            vmName: args.name,
+            status: 'running',
+            step: 'prepare',
+            progress: 10,
+            cancelable: true,
+          },
+        };
+      }
+      if (command === 'operation-status') {
+        return {
+          operation: {
+            operationId: args.operationId,
+            mode: submitted[submitted.length - 1].command,
+            vmName: submitted[submitted.length - 1].args.name,
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: {
+              name: submitted[submitted.length - 1].args.name,
+              dir: 'D:\\VMs\\macos-goldengate',
+              fixedDisplayMode: submitted[submitted.length - 1].args.fixedDisplayMode,
+              logsEnabled: submitted[submitted.length - 1].args.logsEnabled,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'row-fixed-display-mode',
+    'toggle-fixed-display-mode',
+    'desc-fixed-display-mode',
+    'row-logs-enabled',
+    'toggle-logs-enabled',
+    'desc-logs-enabled',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const fixedToggle = doc.getElementById('toggle-fixed-display-mode');
+  const fixedDesc = doc.getElementById('desc-fixed-display-mode');
+  const logsToggle = doc.getElementById('toggle-logs-enabled');
+  assert.equal(fixedToggle.checked, false);
+  assert.equal(fixedToggle.disabled, false);
+  assert.ok(fixedDesc.textContent.includes('31.6 MiB'));
+  assert.ok(fixedDesc.textContent.includes('7.9 MiB'));
+  assert.ok(fixedDesc.textContent.includes('4.9 MiB'));
+  assert.equal(logsToggle.checked, false);
+  assert.equal(logsToggle.disabled, false);
+
+  // Enable both and submit in build mode
+  ctrl.setFixedDisplayMode(true);
+  ctrl.setLogsEnabled(true);
+  assert.equal(fixedToggle.checked, true);
+  assert.equal(logsToggle.checked, true);
+
+  await ctrl.submit();
+  assert.equal(submitted[0].command, 'build');
+  assert.equal(submitted[0].args.fixedDisplayMode, true);
+  assert.equal(submitted[0].args.logsEnabled, true);
+  // Disabled while running
+  assert.equal(fixedToggle.disabled, true);
+  assert.equal(logsToggle.disabled, true);
+
+  await ctrl.pollOperationStatus();
+  ctrl.clearOperation();
+
+  // Switch to import mode and verify both args propagate
+  ctrl.setMode('import');
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+  assert.equal(submitted[1].command, 'import');
+  assert.equal(submitted[1].args.fixedDisplayMode, true);
+  assert.equal(submitted[1].args.logsEnabled, true);
+  await ctrl.pollOperationStatus();
+  ctrl.clearOperation();
+
+  // When runtime does not support fixed display mode, disable & reset to false with bilingual warning
+  displayFixedSupported = false;
+  await ctrl.refreshStatus();
+  assert.equal(ctrl.getState().fixedDisplayMode, false);
+  assert.equal(fixedToggle.checked, false);
+  assert.equal(fixedToggle.disabled, true);
+  assert.equal(doc.getElementById('row-fixed-display-mode').classList.contains('is-disabled'), true);
+  assert.equal(fixedDesc.classList.contains('gg-warn-text'), true);
+  assert.ok(fixedDesc.textContent.includes('不支持固定'));
+
+  // Attempting to re-enable while unsupported is ignored and buildInvokeArgs forces false
+  ctrl.setFixedDisplayMode(true);
+  assert.equal(ctrl.getState().fixedDisplayMode, false);
+  const forcedArgs = panel.buildInvokeArgs(Object.assign({}, ctrl.getState(), { fixedDisplayMode: true }), 'op-force');
+  assert.equal(forcedArgs.fixedDisplayMode, false);
+
+  // Bilingual en-US copy check
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.ok(fixedDesc.textContent.includes('initial window size'));
+
+  displayFixedSupported = true;
+  await ctrl.refreshStatus();
+  assert.equal(fixedToggle.disabled, false);
+  assert.ok(fixedDesc.textContent.includes('31.6 MiB'));
+  assert.ok(fixedDesc.textContent.includes('7.9 MiB'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7: locked VM card renders fixedDisplayMode & logsEnabled badges, toggles via RPC with gating, and reports fixedDisplayModeApplied on launch', async () => {
+  const displayCalls = [];
+  const loggingCalls = [];
+  let statusCalls = 0;
+  let vmState = 'stopped';
+  let vmSuspended = false;
+  let vmCanChangeCtrl = true;
+  let vmCanChangeLog = true;
+  let vmFixedDisplay = false;
+  let vmLogsEnabled = false;
+  let displayFixedSupported = true;
+  let failDisplay = false;
+  let failLogging = false;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCalls += 1;
+        return sampleStatus({
+          displayFixedModeSupported: displayFixedSupported,
+          lockedVMs: [
+            {
+              name: 'macos27-a7',
+              dir: 'D:\\VMs\\macos27-a7',
+              state: vmState,
+              suspended: vmSuspended,
+              canChangeDiskController: vmCanChangeCtrl,
+              canChangeLogging: vmCanChangeLog,
+              diskController: 'nvme',
+              fixedDisplayMode: vmFixedDisplay,
+              logsEnabled: vmLogsEnabled,
+              cpus: 8,
+              memory: '16G',
+              resolution: '1920x1080',
+              graphics: 'reims-vgpu',
+            },
+          ],
+        });
+      }
+      if (command === 'set-vm-display-mode') {
+        displayCalls.push(args);
+        if (failDisplay) throw new Error('metadata lock busy');
+        vmFixedDisplay = Boolean(args.fixedDisplayMode);
+        return { ok: true, name: args.name, fixedDisplayMode: vmFixedDisplay, supportedByRuntime: true };
+      }
+      if (command === 'set-vm-logging') {
+        loggingCalls.push(args);
+        if (failLogging) throw new Error('reims-ctl does not support --logs');
+        const prev = vmLogsEnabled;
+        vmLogsEnabled = Boolean(args.logsEnabled);
+        return { ok: true, name: args.name, logsEnabled: vmLogsEnabled, previousLogsEnabled: prev };
+      }
+      if (command === 'launch-vm') {
+        vmState = 'running';
+        return { started: true, restored: false, gpuSynced: false, fixedDisplayModeApplied: vmFixedDisplay };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['locked-vms-card', 'locked-vms-list', 'locked-vm-feedback-wrap', 'locked-vm-feedback', 'locked-vm-feedback-text']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const list = doc.getElementById('locked-vms-list');
+  assert.equal(list.querySelector('[data-vm-display-mode-badge="macos27-a7"]').textContent, '跟随窗口');
+  assert.equal(list.querySelector('[data-vm-logging-badge="macos27-a7"]').textContent, '安静模式');
+
+  // Toggle fixedDisplayMode ON -> invokes set-vm-display-mode and refreshes status
+  const statusBeforeDisplay = statusCalls;
+  await ctrl.setVMDisplayMode('macos27-a7');
+  assert.deepEqual(displayCalls[0], { name: 'macos27-a7', fixedDisplayMode: true, dataRoot: '' });
+  assert.equal(statusCalls, statusBeforeDisplay + 1, 'set-vm-display-mode success must refresh status');
+  assert.equal(list.querySelector('[data-vm-display-mode-badge="macos27-a7"]').textContent, '固定像素');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('开启固定客体分辨率'));
+
+  // Toggle logsEnabled ON -> invokes set-vm-logging and refreshes status
+  const statusBeforeLog = statusCalls;
+  await ctrl.setVMLogging('macos27-a7');
+  assert.deepEqual(loggingCalls[0], { name: 'macos27-a7', logsEnabled: true, dataRoot: '' });
+  assert.equal(statusCalls, statusBeforeLog + 1, 'set-vm-logging success must refresh status');
+  assert.equal(list.querySelector('[data-vm-logging-badge="macos27-a7"]').textContent, '串口日志');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('开启诊断串口日志'));
+
+  // Error feedback for both commands
+  failDisplay = true;
+  await ctrl.setVMDisplayMode('macos27-a7', false);
+  assert.equal(doc.getElementById('locked-vm-feedback').classList.contains('gg-notice-error'), true);
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('metadata lock busy'));
+  failDisplay = false;
+
+  failLogging = true;
+  await ctrl.setVMLogging('macos27-a7', false);
+  assert.equal(doc.getElementById('locked-vm-feedback').classList.contains('gg-notice-error'), true);
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('--logs'));
+  failLogging = false;
+
+  // Unsupported runtime disables display toggle with hint and blocks RPC, while logging toggle still works
+  displayFixedSupported = false;
+  await ctrl.refreshStatus();
+  assert.equal(list.querySelector('[data-vm-display-toggle="macos27-a7"]').disabled, true);
+  assert.ok(list.querySelector('[data-vm-display-hint="macos27-a7"]').textContent.includes('不支持固定分辨率'));
+  assert.equal(await ctrl.setVMDisplayMode('macos27-a7', false), null);
+  assert.equal(displayCalls.length, 2);
+  assert.equal(list.querySelector('[data-vm-logging-toggle="macos27-a7"]').disabled, false);
+
+  // canChangeLogging=false disables logging toggle and blocks RPC
+  displayFixedSupported = true;
+  vmCanChangeLog = false;
+  await ctrl.refreshStatus();
+  assert.equal(panel.canChangeVMLogging({ state: 'stopped', canChangeLogging: false }), false);
+  assert.equal(list.querySelector('[data-vm-logging-toggle="macos27-a7"]').disabled, true);
+  assert.equal(await ctrl.setVMLogging('macos27-a7', false), null);
+  assert.equal(loggingCalls.length, 2);
+
+  // launch-vm returning fixedDisplayModeApplied=true appends bilingual note
+  vmCanChangeLog = true;
+  await ctrl.refreshStatus();
+  await ctrl.launchVM('macos27-a7');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('已按固定分辨率启动'));
+  // Running VM hides toggles bar
+  assert.equal(list.querySelector('[data-vm-toggles-bar="macos27-a7"]'), null);
+
+  // Bilingual en-US check
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.equal(list.querySelector('[data-vm-display-mode-badge="macos27-a7"]').textContent, 'Fixed pixels');
+  assert.equal(list.querySelector('[data-vm-logging-badge="macos27-a7"]').textContent, 'Serial log');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('fixed display resolution'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7: zero-copy same-volume spaceBudget formula (80->152, 128->200, 256->328), result card badges, and R2-6 diagnostic snapshot', async () => {
+  const zeroCopyBudget = {
+    workSeparateOverheadGiB: 72,
+    targetOverheadGiB: 8,
+    sameVolumeDiskMultiplier: 1,
+    sameVolumeExtraGiB: 72,
+    sameVolumeUsesZeroCopy: true,
+    defaultWorkSeparateGiB: 152,
+    defaultWorkSameVolumeGiB: 152,
+    targetMinFreeGiB: 120,
+    cacheMissingBytes: 0,
+  };
+
+  assert.equal(panel.isSameVolumeZeroCopy({ spaceBudget: zeroCopyBudget }), true);
+  assert.equal(panel.isSameVolumeZeroCopy({ spaceBudget: { sameVolumeDiskMultiplier: 1 } }), true);
+  assert.equal(panel.isSameVolumeZeroCopy({ spaceBudget: { sameVolumeDiskMultiplier: 2 } }), false);
+  assert.equal(panel.isSameVolumeZeroCopy({}), false);
+
+  // 80 GiB -> 152 GiB same-volume (was 168)
+  assert.deepEqual(
+    panel.computeSpaceBudget({ minDiskSizeGiB: 80, spaceBudget: zeroCopyBudget }, 80),
+    { sepGiB: 152, targetGiB: 120, sameGiB: 152, targetMinFreeGiB: 120, cacheMissingBytes: 0 },
+  );
+  // 128 GiB -> 200 GiB same-volume (was 264, saves 64 GiB!)
+  assert.deepEqual(
+    panel.computeSpaceBudget({ minDiskSizeGiB: 80, spaceBudget: zeroCopyBudget }, 128),
+    { sepGiB: 200, targetGiB: 136, sameGiB: 200, targetMinFreeGiB: 136, cacheMissingBytes: 0 },
+  );
+  // 256 GiB -> 328 GiB same-volume
+  assert.deepEqual(
+    panel.computeSpaceBudget({ minDiskSizeGiB: 80, spaceBudget: zeroCopyBudget }, 256),
+    { sepGiB: 328, targetGiB: 264, sameGiB: 328, targetMinFreeGiB: 264, cacheMissingBytes: 0 },
+  );
+  // Legacy backend without spaceBudget falls back conservatively
+  assert.deepEqual(
+    panel.computeSpaceBudget({ minDiskSizeGiB: 80, minFreeSpaceGiB: 120 }, 128),
+    { sepGiB: 200, targetGiB: 136, sameGiB: 264, targetMinFreeGiB: 136, cacheMissingBytes: 0 },
+  );
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'ui.copy': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          spaceBudget: zeroCopyBudget,
+        });
+      }
+      if (command === 'build') {
+        return {
+          operationId: args.operationId,
+          status: 'done',
+          operation: {
+            operationId: args.operationId,
+            mode: 'build',
+            vmName: args.name,
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: {
+              name: args.name,
+              dir: 'D:\\VMs\\macos-goldengate',
+              diskController: 'nvme',
+              cpus: 8,
+              memory: '16G',
+              resolution: '1920x1080',
+              graphics: 'reims-vgpu',
+              gpu: 'auto',
+              reimsGPUInjected: true,
+              zeroCopyTakeover: true,
+              fixedDisplayMode: true,
+              logsEnabled: false,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'space-budget-note',
+    'desc-work-dir',
+    'panel-result',
+    'result-title',
+    'result-config',
+    'result-dir',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const noteZh = doc.getElementById('space-budget-note').textContent;
+  assert.ok(noteZh.includes('同卷 ≥ 200 GiB（同卷零复制接管）'));
+  assert.ok(doc.getElementById('desc-work-dir').textContent.includes('200 GiB（同卷零复制接管）'));
+
+  // Submit build with fixedDisplayMode=true, logsEnabled=false
+  ctrl.setFixedDisplayMode(true);
+  ctrl.setLogsEnabled(false);
+  await ctrl.submit();
+
+  const resultConfig = doc.getElementById('result-config');
+  assert.equal(resultConfig.querySelector('[data-result-zero-copy="1"]').textContent, '同卷零复制接管');
+  assert.equal(resultConfig.querySelector('[data-result-display-mode="fixed"]').textContent, '固定像素');
+  assert.equal(resultConfig.querySelector('[data-result-logging="quiet"]').textContent, '安静模式');
+
+  // Switch locale to en-US and verify result badges & space budget note
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.ok(doc.getElementById('space-budget-note').textContent.includes('same volume ≥ 200 GiB (zero-copy takeover)'));
+  assert.equal(resultConfig.querySelector('[data-result-zero-copy="1"]').textContent, 'Zero-copy takeover');
+  assert.equal(resultConfig.querySelector('[data-result-display-mode="fixed"]').textContent, 'Fixed pixels');
+  assert.equal(resultConfig.querySelector('[data-result-logging="quiet"]').textContent, 'Quiet mode');
+
+  // Mutate form toggles AFTER completion -> diagnostics must preserve submitted/result snapshot (R2-6)
+  ctrl.setFixedDisplayMode(false);
+  ctrl.setLogsEnabled(true);
+  const diag = await ctrl.copyDiagnosticSummary();
+  assert.equal(diag.ok, true);
+  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.7'));
+  assert.ok(diag.text.includes('fixedDisplayMode=true'));
+  assert.ok(diag.text.includes('logsEnabled=false'));
+  assert.ok(diag.text.includes('zeroCopyTakeover=true'));
+
+  // Legacy recovered op without result/request booleans reports unknown instead of leaking post-edit form state
+  const legacyDiag = panel.buildDiagnosticSummary({
+    status: sampleStatus(),
+    mode: 'build',
+    fixedDisplayMode: true,
+    logsEnabled: true,
+    operation: {
+      mode: 'build',
+      vmName: 'legacy-vm',
+      status: 'done',
+      step: 'complete',
+      progress: 100,
+      result: { name: 'legacy-vm', dir: 'D:\\VMs\\legacy-vm' },
+    },
+  });
+  assert.ok(legacyDiag.includes('fixedDisplayMode=unknown'));
+  assert.ok(legacyDiag.includes('logsEnabled=unknown'));
+  assert.equal(legacyDiag.includes('zeroCopyTakeover='), false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7 R1 #8: delayed out-of-order refreshStatus response cannot revert toggled logsEnabled or clobber error/loading state', async () => {
+  let statusCallIdx = 0;
+  let resolveStatus1 = null;
+  let rejectStatus3 = null;
+  let vmLogsEnabled = false;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCallIdx += 1;
+        if (statusCallIdx === 1) {
+          return sampleStatus({
+            displayFixedModeSupported: true,
+            lockedVMs: [{
+              name: 'macos27-r1',
+              dir: 'D:\\VMs\\macos27-r1',
+              state: 'stopped',
+              suspended: false,
+              canChangeDiskController: true,
+              canChangeDisplayMode: true,
+              canChangeLogging: true,
+              fixedDisplayMode: false,
+              logsEnabled: false,
+              graphics: 'reims-vgpu',
+            }],
+          });
+        }
+        if (statusCallIdx === 2) {
+          // status#1: hangs with stale logsEnabled=false
+          return new Promise((resolve) => {
+            resolveStatus1 = () => resolve(sampleStatus({
+              displayFixedModeSupported: true,
+              lockedVMs: [{
+                name: 'macos27-r1',
+                dir: 'D:\\VMs\\macos27-r1',
+                state: 'stopped',
+                suspended: false,
+                canChangeDiskController: true,
+                canChangeDisplayMode: true,
+                canChangeLogging: true,
+                fixedDisplayMode: false,
+                logsEnabled: false,
+                graphics: 'reims-vgpu',
+              }],
+            }));
+          });
+        }
+        if (statusCallIdx === 3) {
+          // status#2: completes immediately after toggle with logsEnabled=true
+          return sampleStatus({
+            displayFixedModeSupported: true,
+            lockedVMs: [{
+              name: 'macos27-r1',
+              dir: 'D:\\VMs\\macos27-r1',
+              state: 'stopped',
+              suspended: false,
+              canChangeDiskController: true,
+              canChangeDisplayMode: true,
+              canChangeLogging: true,
+              fixedDisplayMode: false,
+              logsEnabled: vmLogsEnabled,
+              graphics: 'reims-vgpu',
+            }],
+          });
+        }
+        if (statusCallIdx === 4) {
+          // status#3: hangs and will reject later
+          return new Promise((_, reject) => {
+            rejectStatus3 = () => reject(new Error('stale status failure'));
+          });
+        }
+        // status#4: succeeds
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          lockedVMs: [{
+            name: 'macos27-r1',
+            dir: 'D:\\VMs\\macos27-r1',
+            state: 'stopped',
+            suspended: false,
+            canChangeDiskController: true,
+            canChangeDisplayMode: true,
+            canChangeLogging: true,
+            fixedDisplayMode: false,
+            logsEnabled: true,
+            graphics: 'reims-vgpu',
+          }],
+        });
+      }
+      if (command === 'set-vm-logging') {
+        vmLogsEnabled = Boolean(args.logsEnabled);
+        return { ok: true, name: args.name, logsEnabled: vmLogsEnabled, previousLogsEnabled: false };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['locked-vms-card', 'locked-vms-list', 'status-error']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(ctrl.getState().status.lockedVMs[0].logsEnabled, false);
+
+  // Fire status#1 (stays in flight with stale logsEnabled=false)
+  const pendingStatus1 = ctrl.refreshStatus();
+  assert.equal(ctrl.getState().statusLoading, true);
+
+  // Toggle logsEnabled -> true (internally triggers status#2 which resolves with logsEnabled=true)
+  await ctrl.setVMLogging('macos27-r1', true);
+  assert.equal(ctrl.getState().status.lockedVMs[0].logsEnabled, true);
+  assert.equal(ctrl.getState().statusLoading, false);
+  assert.equal(doc.getElementById('locked-vms-list').querySelector('[data-vm-logging-badge="macos27-r1"]').textContent, '串口日志');
+
+  // Now deliver the delayed stale status#1 -> must be discarded!
+  resolveStatus1();
+  const staleRes = await pendingStatus1;
+  assert.equal(staleRes, null);
+  assert.equal(ctrl.getState().status.lockedVMs[0].logsEnabled, true, 'delayed status#1 must not revert logsEnabled back to false');
+  assert.equal(ctrl.getState().statusLoading, false);
+  assert.equal(ctrl.getState().statusError, '');
+  assert.equal(doc.getElementById('locked-vms-list').querySelector('[data-vm-logging-badge="macos27-r1"]').textContent, '串口日志');
+
+  // Delayed stale error (status#3) arriving after newer success (status#4) must not set statusError
+  const pendingStatus3 = ctrl.refreshStatus();
+  await ctrl.refreshStatus();
+  assert.equal(ctrl.getState().statusLoading, false);
+  assert.equal(ctrl.getState().statusError, '');
+  rejectStatus3();
+  await pendingStatus3;
+  assert.equal(ctrl.getState().statusError, '', 'stale refreshStatus error must be ignored');
+  assert.equal(ctrl.getState().statusLoading, false);
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7 R1 #4: vmware-svga VM marks fixedDisplayMode as preference-only in locked/result cards and form shows Reims vGPU hint when GPU injection is off', async () => {
+  assert.equal(panel.isSVGAOnlyGraphics('vmware-svga'), true);
+  assert.equal(panel.isSVGAOnlyGraphics('VMWARE-SVGA'), true);
+  assert.equal(panel.isSVGAOnlyGraphics('reims-vgpu'), false);
+  assert.equal(panel.isSVGAOnlyGraphics(''), false);
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          lockedVMs: [{
+            name: 'svga-vm',
+            dir: 'D:\\VMs\\svga-vm',
+            state: 'stopped',
+            suspended: false,
+            canChangeDiskController: true,
+            canChangeDisplayMode: true,
+            canChangeLogging: true,
+            fixedDisplayMode: true,
+            logsEnabled: false,
+            graphics: 'vmware-svga',
+          }],
+        });
+      }
+      if (command === 'import') {
+        return {
+          operationId: args.operationId,
+          status: 'done',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: {
+              name: args.name,
+              dir: 'D:\\VMs\\svga-import',
+              diskController: 'nvme',
+              graphics: 'vmware-svga',
+              fixedDisplayMode: true,
+              logsEnabled: false,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'row-fixed-display-mode',
+    'toggle-fixed-display-mode',
+    'desc-fixed-display-mode',
+    'hint-fixed-display-svga',
+    'toggle-inject-gpu',
+    'locked-vms-card',
+    'locked-vms-list',
+    'panel-result',
+    'result-config',
+    'result-dir',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // Locked VM with vmware-svga must NOT show accent "固定像素" active badge
+  const lockedBadge = doc.getElementById('locked-vms-list').querySelector('[data-vm-display-mode-badge="svga-vm"]');
+  assert.equal(lockedBadge.classList.contains('gg-badge-accent'), false, 'SVGA fixedDisplayMode badge must not look active/accent');
+  assert.equal(lockedBadge.classList.contains('gg-badge-muted'), true);
+  assert.ok(lockedBadge.textContent.includes('仅 Reims vGPU 生效'));
+
+  // Build mode defaults to buildInjectGPU=true -> SVGA hint is hidden
+  const svgaHint = doc.getElementById('hint-fixed-display-svga');
+  assert.equal(svgaHint.classList.contains('is-hidden'), true);
+
+  // Import mode defaults to importInjectGPU=false (SVGA) -> SVGA hint is shown
+  ctrl.setMode('import');
+  assert.equal(svgaHint.classList.contains('is-hidden'), false);
+  assert.ok(svgaHint.textContent.includes('仅在 Reims vGPU 模式下生效'));
+
+  // Submit import with fixedDisplayMode=true -> result card shows preference-only SVGA badge
+  ctrl.setFixedDisplayMode(true);
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+
+  const resBadge = doc.getElementById('result-config').querySelector('[data-result-display-mode="fixed-svga-pref"]');
+  assert.ok(resBadge, 'SVGA result card must use fixed-svga-pref display badge');
+  assert.equal(resBadge.classList.contains('gg-badge-accent'), false);
+  assert.ok(resBadge.textContent.includes('仅 Reims vGPU 生效'));
+
+  // Bilingual en-US check
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.ok(svgaHint.textContent.includes('Only takes effect in Reims vGPU mode'));
+  assert.ok(doc.getElementById('locked-vms-list').querySelector('[data-vm-display-mode-badge="svga-vm"]').textContent.includes('Reims vGPU only'));
+  assert.ok(doc.getElementById('result-config').querySelector('[data-result-display-mode="fixed-svga-pref"]').textContent.includes('Reims vGPU only'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7 R1 #10: legacy alpha.6 status omits alpha.7 controls/badges conservatively and canChangeDisplayMode=false disables display toggle', async () => {
+  // Pure capability helper checks
+  assert.equal(panel.isDisplayFixedModeSupported(null), false);
+  assert.equal(panel.isDisplayFixedModeSupported({}), false);
+  assert.equal(panel.isDisplayFixedModeSupported({ displayFixedModeSupported: false }), false);
+  assert.equal(panel.isDisplayFixedModeSupported({ displayFixedModeSupported: true }), true);
+
+  assert.equal(panel.canChangeVMLogging({ state: 'stopped', canChangeDiskController: true }), false);
+  assert.equal(panel.canChangeVMLogging({ state: 'stopped', canChangeLogging: false }), false);
+  assert.equal(panel.canChangeVMLogging({ state: 'stopped', canChangeLogging: true }), true);
+
+  assert.equal(panel.canChangeVMDisplayMode({ state: 'stopped', canChangeDiskController: true, canChangeDisplayMode: false }), false);
+  assert.equal(panel.canChangeVMDisplayMode({ state: 'stopped', canChangeDiskController: false, canChangeDisplayMode: true }), true);
+
+  let mode = 'alpha6';
+  const invoked = [];
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        if (mode === 'alpha6') {
+          // Legacy alpha.6 shape: no displayFixedModeSupported, no canChangeLogging, no logsEnabled, no fixedDisplayMode
+          return sampleStatus({
+            lockedVMs: [{
+              name: 'legacy-a6-vm',
+              dir: 'D:\\VMs\\legacy-a6-vm',
+              state: 'stopped',
+              suspended: false,
+              canChangeDiskController: true,
+              diskController: 'nvme',
+            }],
+          });
+        }
+        // alpha.7 backend with a non-Golden-Gate locked VM (canChangeDisplayMode: false)
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          lockedVMs: [{
+            name: 'custom-oc-vm',
+            dir: 'D:\\VMs\\custom-oc-vm',
+            state: 'stopped',
+            suspended: false,
+            canChangeDiskController: true,
+            canChangeDisplayMode: false,
+            canChangeLogging: true,
+            fixedDisplayMode: false,
+            logsEnabled: false,
+            diskController: 'nvme',
+            graphics: 'reims-vgpu',
+          }],
+        });
+      }
+      invoked.push({ command, args });
+      return { ok: true };
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'row-fixed-display-mode',
+    'toggle-fixed-display-mode',
+    'desc-fixed-display-mode',
+    'row-logs-enabled',
+    'toggle-logs-enabled',
+    'locked-vms-card',
+    'locked-vms-list',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  // Legacy alpha.6 status: form fixedDisplayMode & logsEnabled disabled, locked VM omits badges & toggles bar
+  assert.equal(doc.getElementById('toggle-fixed-display-mode').disabled, true);
+  assert.equal(doc.getElementById('toggle-fixed-display-mode').checked, false);
+  assert.equal(doc.getElementById('toggle-logs-enabled').disabled, true);
+  assert.equal(doc.getElementById('toggle-logs-enabled').checked, false);
+  ctrl.setLogsEnabled(true);
+  assert.equal(ctrl.getState().logsEnabled, false, 'legacy alpha.6 status must keep form logsEnabled disabled/false');
+  const list = doc.getElementById('locked-vms-list');
+  assert.equal(list.querySelector('[data-vm-display-mode-badge="legacy-a6-vm"]'), null, 'must not fabricate display mode badge when field is undefined');
+  assert.equal(list.querySelector('[data-vm-logging-badge="legacy-a6-vm"]'), null, 'must not fabricate quiet mode badge when logsEnabled is undefined');
+  assert.equal(list.querySelector('[data-vm-toggles-bar="legacy-a6-vm"]'), null, 'must not show alpha.7 toggles bar on legacy alpha.6 backend');
+  assert.equal(list.querySelector('[data-vm-display-toggle="legacy-a6-vm"]'), null);
+  assert.equal(list.querySelector('[data-vm-logging-toggle="legacy-a6-vm"]'), null);
+  assert.equal(await ctrl.setVMDisplayMode('legacy-a6-vm', true), null);
+  assert.equal(await ctrl.setVMLogging('legacy-a6-vm', true), null);
+  assert.equal(invoked.length, 0, 'must not invoke alpha.7 commands on legacy alpha.6 status');
+
+  // alpha.7 status with canChangeDisplayMode=false (non-Golden-Gate locked VM):
+  // display toggle is disabled, logging toggle is enabled, AND disk controller switch MUST still invoke RPC!
+  mode = 'alpha7-non-gg';
+  await ctrl.refreshStatus();
+  assert.equal(doc.getElementById('toggle-logs-enabled').disabled, false, 'alpha.7 status enables form logsEnabled checkbox');
+  assert.equal(list.querySelector('[data-vm-display-toggle="custom-oc-vm"]').disabled, true, 'canChangeDisplayMode=false must disable display toggle');
+  assert.equal(list.querySelector('[data-vm-logging-toggle="custom-oc-vm"]').disabled, false, 'logging toggle remains enabled when canChangeLogging=true');
+  assert.equal(await ctrl.setVMDisplayMode('custom-oc-vm', true), null);
+  assert.equal(invoked.length, 0, 'canChangeDisplayMode=false must block set-vm-display-mode RPC');
+
+  const diskApplyRes = await ctrl.setVMDiskController('custom-oc-vm', 'virtio');
+  assert.ok(diskApplyRes && diskApplyRes.ok === true, 'canChangeDiskController=true must allow setVMDiskController even when canChangeDisplayMode=false');
+  assert.equal(invoked.length, 1);
+  assert.equal(invoked[0].command, 'set-vm-disk-controller');
+  assert.equal(invoked[0].args.diskController, 'virtio');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.7 R1 #16: bridge message listener rejects forged events from non-parent e.source', async () => {
+  let resolveHello = null;
+  const host = createMockHost({
+    hello: () => new Promise((resolve) => {
+      resolveHello = resolve;
+    }),
+  });
+
+  const receivedEvents = [];
+  host.bridge.on('theme.changed', (data) => receivedEvents.push({ type: 'theme', data }));
+  host.bridge.on('locale.changed', (data) => receivedEvents.push({ type: 'locale', data }));
+  host.bridge.on('custom.evt', (data) => receivedEvents.push({ type: 'custom', data }));
+
+  const helloPromise = host.bridge.call('hello', {});
+  await Promise.resolve();
+  const foreignWindow = { name: 'evil-frame' };
+
+  // Forged messages from foreign window, null, and undefined must all be dropped
+  for (const badSource of [foreignWindow, null, undefined, host.mockWin]) {
+    host.dispatchFromHost({ type: 'reims:theme', appearance: 'dark', locale: 'en-US' }, badSource);
+    host.dispatchFromHost({ type: 'reims:i18n', locale: 'en-US', dir: 'ltr' }, badSource);
+    host.dispatchFromHost({ type: 'reims:event', event: 'custom.evt', data: { pwned: true } }, badSource);
+    host.dispatchFromHost({ type: 'reims:rpc-result', id: 'gg-rpc-1', ok: true, result: { forged: true } }, badSource);
+  }
+  assert.equal(receivedEvents.length, 0, 'forged messages from non-parent e.source must be ignored');
+
+  // Legitimate parent messages and real RPC reply still succeed
+  host.dispatchFromHost({ type: 'reims:theme', appearance: 'light', locale: 'zh-CN' }, host.mockParent);
+  assert.equal(receivedEvents.length, 2);
+  assert.equal(receivedEvents[0].data.appearance, 'light');
+  assert.equal(receivedEvents[1].data.locale, 'zh-CN');
+
+  resolveHello({ bridgeApi: '1.0.0', locale: 'zh-CN' });
+  const helloRes = await helloPromise;
+  assert.deepEqual(helloRes, { bridgeApi: '1.0.0', locale: 'zh-CN' });
+
   host.bridge.destroy();
 });

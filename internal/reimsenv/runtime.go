@@ -83,6 +83,7 @@ type Runtime struct {
 	Commit, Dir, Ctl, Util, QEMU, QemuImg, Compiler string
 	DataDir, RegistryDir, FirmwareDir, TempDir      string
 	Env                                             []string
+	DisplayFixedModeSupported                       bool
 }
 
 func Resolve(root string) (Runtime, error) {
@@ -98,9 +99,12 @@ func Resolve(root string) (Runtime, error) {
 	}
 	base := filepath.Join(root, "runtimes")
 	type installed struct {
-		Commit string
-		Kind   string
-		Dir    string `json:"-"`
+		Commit       string
+		Kind         string
+		Dir          string                  `json:"-"`
+		Capabilities json.RawMessage         `json:"capabilities"`
+		Patches      []struct{ Name string } `json:"patches"`
+		FixedMode    bool                    `json:"-"`
 	}
 	var runtimes []installed
 	read := func(parent, kind string) error {
@@ -115,6 +119,22 @@ func Resolve(root string) (Runtime, error) {
 			item := installed{Dir: filepath.Join(parent, entry.Name()), Kind: kind}
 			if readJSON(filepath.Join(item.Dir, "manifest.json"), &item) != nil || item.Kind != "reims-vgpu" {
 				continue
+			}
+			if item.Capabilities == nil {
+				for _, patch := range item.Patches {
+					if strings.Contains(strings.ToLower(patch.Name), "display-fixed-mode") {
+						item.FixedMode = true
+						break
+					}
+				}
+			} else {
+				var capabilities []string
+				if json.Unmarshal(item.Capabilities, &capabilities) != nil {
+					continue
+				}
+				item.FixedMode = slices.ContainsFunc(capabilities, func(capability string) bool {
+					return strings.EqualFold(strings.TrimSpace(capability), "display-fixed-mode")
+				})
 			}
 			if item.Commit == "" {
 				item.Commit = entry.Name()
@@ -147,7 +167,8 @@ func Resolve(root string) (Runtime, error) {
 		return filepath.Join(dir, name)
 	}
 	r := Runtime{
-		Dir: item.Dir, Commit: item.Commit, Ctl: exe(bin, "reims-ctl"), Util: exe(bin, "reims-util"),
+		DisplayFixedModeSupported: item.FixedMode,
+		Dir:                       item.Dir, Commit: item.Commit, Ctl: exe(bin, "reims-ctl"), Util: exe(bin, "reims-util"),
 		QEMU: exe(qemuBin, "qemu-system-x86_64"), QemuImg: exe(qemuBin, "qemu-img"),
 		Compiler: exe(qemuBin, "reims-vgpu-compile"), DataDir: filepath.Join(root, "data", "reims-ctl"),
 		RegistryDir: filepath.Join(root, "config", "reims-ctl"), TempDir: filepath.Join(root, "tmp"),

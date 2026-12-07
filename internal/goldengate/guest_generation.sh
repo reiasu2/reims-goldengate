@@ -104,6 +104,7 @@ generate_repairs() {
     local G=pipeline/inputs/golden/26B131
     local payload kernel fs dyld kdkroot rel prep SYS scratch_mib free_kib tree_kib B bootkc
     payload=$("$python" -I -B pipeline/lock.py path "$G" golden_gate_userspace)
+    gg_release_userspace_aea "$payload"
     kernel=$("$python" -I -B pipeline/lock.py path "$G" darwin27_kernel)
     pinned 3c9317518535791503970fbec322b9bba70e91f3a233536205ccd77b047ffc83 "$kernel"
     fs="$work/gg-system"
@@ -211,6 +212,7 @@ PY
     rm -f -- "$work/bootstrap-root.sparseimage"
     gg_post generated-inputs application/x-tar "$work/generated.tar"
     gg_repair select "$work/generated" "$work/select-generated" on-donor
+    gg_keep_kdk_subset "$kdkroot"
     sudo -n rm -rf -- "$work/kdk-expanded" "$work/kdk-intel" "$donors" "$work/bootstrap-prepare" \
         "$work/bootstrap-system" "$work/reference-bound" "$work/bootstrap-bound" "$work/commpage" \
         "$work/repair-efi" "$work/binding" "$work/replay" "$work/upload-replay"

@@ -409,7 +409,7 @@ func TestAlpha6DiskController(t *testing.T) {
 func TestAlpha6ProgressPersistsTerminalTimings(t *testing.T) {
 	for _, scenario := range []string{"done", "error", "canceled"} {
 		t.Run(scenario, func(t *testing.T) {
-			data := t.TempDir()
+			data := workflowTestDir(t)
 			w := New(func() string { return data })
 			store, err := newOperationStore(data)
 			if err != nil {
@@ -591,21 +591,21 @@ func TestAlpha6ImportFallbackAndHardware(t *testing.T) {
 	if len(status.LockedVMs) != 4 || status.LockedVMs[0].CPUs != 8 || status.LockedVMs[0].Memory != "12G" ||
 		status.LockedVMs[0].DiskController != "nvme" || status.LockedVMs[1].DiskController != "ahci" ||
 		status.LockedVMs[2].DiskController != "nvme" || status.LockedVMs[3].DiskController != "" ||
-		status.SpaceBudget.DefaultWorkSeparateGiB != 152 || status.SpaceBudget.DefaultWorkSameVolumeGiB != 168 ||
+		status.SpaceBudget.DefaultWorkSeparateGiB != 152 || status.SpaceBudget.DefaultWorkSameVolumeGiB != 152 ||
 		status.SpaceBudget.TargetMinFreeGiB != 120 || status.SpaceBudget.CacheMissingBytes <= 0 ||
 		len(status.CacheSummary.Buckets) != 4 {
 		t.Fatalf("status = %+v", status)
 	}
 	budget := status.SpaceBudget
-	if budget.TargetOverheadGiB != 8 || budget.SameVolumeDiskMultiplier != 2 || budget.SameVolumeExtraGiB != 8 {
+	if budget.TargetOverheadGiB != 8 || budget.SameVolumeDiskMultiplier != 1 || budget.SameVolumeExtraGiB != 72 || !budget.SameVolumeUsesZeroCopy {
 		t.Fatalf("space budget parameters = %+v", budget)
 	}
 	for _, tc := range []struct{ disk, work, target, same int }{
-		{80, 152, 120, 168}, {128, 200, 136, 264}, {256, 328, 264, 520},
+		{80, 152, 120, 152}, {128, 200, 136, 200}, {256, 328, 264, 328},
 	} {
 		work := tc.disk + budget.WorkSeparateOverheadGiB
 		target := max(budget.TargetMinFreeGiB, tc.disk+budget.TargetOverheadGiB)
-		same := max(work, budget.SameVolumeDiskMultiplier*tc.disk+budget.SameVolumeExtraGiB)
+		same := max(work, target, budget.SameVolumeDiskMultiplier*tc.disk+budget.SameVolumeExtraGiB)
 		if work != tc.work || target != tc.target || same != tc.same {
 			t.Fatalf("%d GiB space budget = %d/%d/%d, want %d/%d/%d", tc.disk, work, target, same, tc.work, tc.target, tc.same)
 		}

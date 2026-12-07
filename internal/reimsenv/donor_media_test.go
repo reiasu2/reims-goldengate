@@ -2,6 +2,7 @@ package reimsenv
 
 import (
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,30 @@ exec /reims/qemu -drive 'if=pflash,file=/donor/OVMF_CODE.fd,readonly=on' -drive 
 	}
 	if strings.Contains(command, "file=/donor/opencore.qcow2") || strings.Contains(command, "file=/donor/OVMF_VARS.fd") {
 		t.Fatal("attached original donor OpenCore or VARS")
+	}
+	for _, tc := range []struct{ gib, cache int64 }{{80, 12}, {97, 13}, {128, 16}, {256, 32}, {512, 32}} {
+		opts.TargetDiskSizeGiB = tc.gib
+		_, args, _, _, err := BuildDonorSessionCommand(script, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, arg := range args {
+			switch {
+			case strings.HasPrefix(arg, "id=reimsdonortarget,"):
+				want := fmt.Sprintf(",snapshot=off,discard=unmap,cache=writeback,l2-cache-size=%dM", tc.cache)
+				if !strings.HasSuffix(arg, want) || strings.Contains(arg, "unsafe") {
+					t.Errorf("%d GiB target drive = %s", tc.gib, arg)
+				}
+			case strings.HasPrefix(arg, "id=reimsdonorscratch,"):
+				if !strings.HasSuffix(arg, ",snapshot=off,discard=unmap,cache=unsafe,l2-cache-size=32M") {
+					t.Errorf("scratch drive = %s", arg)
+				}
+			case strings.HasPrefix(arg, "if=pflash,file=/donor/OVMF_CODE.fd,"):
+				if !strings.HasSuffix(arg, ",readonly=on") {
+					t.Errorf("donor firmware code = %s", arg)
+				}
+			}
+		}
 	}
 	if _, _, _, _, err := BuildDonorSessionCommand(script+` -device 'ide-hd,bus=sata.4'`, opts); err == nil || !strings.Contains(err.Error(), "unused SATA ports") {
 		t.Fatalf("one-port donor command did not fail closed: %v", err)

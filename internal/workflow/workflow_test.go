@@ -59,7 +59,7 @@ func donorBridge(t *testing.T, script string) (url, auth string) {
 	return "http://127.0.0.1:" + endpoints[1], endpoints[2]
 }
 
-func uploadEFI(ctx context.Context, url, auth string) error {
+func uploadEFI(ctx context.Context, client *http.Client, url, auth string) error {
 	var contents bytes.Buffer
 	gz := gzip.NewWriter(&contents)
 	archive := tar.NewWriter(gz)
@@ -85,7 +85,7 @@ func uploadEFI(ctx context.Context, url, auth string) error {
 		return err
 	}
 	req.Header.Set("Authorization", auth)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func put(t *testing.T, path, contents string) {
 	}
 }
 
-func fixture(t *testing.T) (*Workflow, string, string) {
+func workflowTestDir(t *testing.T) string {
 	t.Helper()
 	root, err := os.MkdirTemp("", "gg-test-")
 	if err != nil {
@@ -136,6 +136,12 @@ func fixture(t *testing.T) (*Workflow, string, string) {
 		}
 		t.Error(err)
 	})
+	return root
+}
+
+func fixture(t *testing.T) (*Workflow, string, string) {
+	t.Helper()
+	root := workflowTestDir(t)
 	t.Setenv("REIMS_GO_DATA_ROOT", "")
 	t.Setenv("REIMS_CTL_CONFIG_DIR", "")
 	t.Setenv("REIMS_CTL_DATA_DIR", "")
@@ -694,13 +700,15 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 					return errors.New("injected SSH failure")
 				}
 				url, auth := donorBridge(t, script)
+				// The guest uses separate curl invocations, so the bridge should not see pooled test connections.
+				client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 				for name, want := range map[string]int{"listed.tar": 200, "unrelated.txt": 404} {
 					req, err := http.NewRequestWithContext(ctx, "GET", url+"/files/"+goldengate.ReleaseAssetKeyPrefix+name, nil)
 					if err != nil {
 						return err
 					}
 					req.Header.Set("Authorization", auth)
-					resp, err := http.DefaultClient.Do(req)
+					resp, err := client.Do(req)
 					if err != nil {
 						return err
 					}
@@ -709,7 +717,7 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 						return fmt.Errorf("release asset %s returned %d, wanted %d", name, resp.StatusCode, want)
 					}
 				}
-				return uploadEFI(ctx, url, auth)
+				return uploadEFI(ctx, client, url, auth)
 			}
 			op := startOperation(t, w, "build", map[string]interface{}{
 				"name": "golden", "donorName": "tahoe", "downloadIPSW": true, "kdkPath": kdk,
@@ -740,6 +748,9 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			finished := waitOperation(t, w, op.OperationID, want)
 			if (finished.Result != nil) != (want == "done") {
 				t.Fatalf("operation result: %+v", finished)
+			}
+			if finished.Result != nil && !finished.Result.ZeroCopyTakeover {
+				t.Fatalf("the completed donor disk was not taken over: %+v", finished.Result)
 			}
 			if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); port != 0 && err == nil {
 				conn.Close()
@@ -879,7 +890,15 @@ func fakeRuntime(args []string) error {
 	case "qemu-img":
 		switch args[0] {
 		case "create":
-			return fakeWrite(args[len(args)-2], qcowFixture())
+			data := qcowFixture()
+			if filepath.Base(args[len(args)-2]) == "placeholder.qcow2" {
+				size, err := strconv.ParseUint(strings.TrimSuffix(args[len(args)-1], "G"), 10, 32)
+				if err != nil {
+					return err
+				}
+				binary.LittleEndian.PutUint64(data[96:104], size<<30)
+			}
+			return fakeWrite(args[len(args)-2], data)
 		case "info":
 			size := uint64(1 << 30)
 			if name := filepath.Base(args[len(args)-1]); name == "scratch.qcow2" || name == "target.qcow2" {
@@ -948,7 +967,8 @@ func fakeRuntime(args []string) error {
 			return fakeWrite(args[len(args)-1], data)
 		}
 	case "reims-util":
-		for _, path := range []string{argAfter(args, "-o"), "OVMF_CODE.fd", "OVMF_VARS.fd"} {
+		output := argAfter(args, "-o")
+		for _, path := range []string{output, filepath.Join(filepath.Dir(output), "OVMF_CODE.fd"), filepath.Join(filepath.Dir(output), "OVMF_VARS.fd")} {
 			if err := fakeWrite(path, []byte("firmware")); err != nil {
 				return err
 			}
@@ -967,6 +987,19 @@ func fakeRuntime(args []string) error {
 var fakeEntry = regexp.MustCompile(`(?m)^name = ("(?:[^"\\]|\\.)*")\r?\ndir = ("(?:[^"\\]|\\.)*")`)
 
 func fakeControl(args []string) error {
+	if gate := os.Getenv("GOLDENGATE_FAKE_LOGGING_GATE"); gate != "" && args[0] == "set" && argAfter(args, "--logs") != "" {
+		if err := fakeWrite(gate+".ready", nil); err != nil {
+			return err
+		}
+		for {
+			if _, err := os.Stat(gate + ".done"); err == nil {
+				break
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	registry := filepath.Join(os.Getenv("REIMS_CTL_CONFIG_DIR"), "vms.toml")
 	raw, err := os.ReadFile(registry)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -992,24 +1025,63 @@ func fakeControl(args []string) error {
 		if failure := os.Getenv("GOLDENGATE_FAKE_LIST_ERROR"); failure != "" {
 			return errors.New(failure)
 		}
+		if dir := os.Getenv("GOLDENGATE_FAKE_REPOINT_AFTER_LIST"); dir != "" && len(list) == 1 && list[0].Dir != dir {
+			if err := fakeWrite(registry, fmt.Appendf(nil, "[[vm]]\nname = %q\ndir = %q\n", list[0].Name, dir)); err != nil {
+				return err
+			}
+		}
 		return json.NewEncoder(os.Stdout).Encode(list)
 	case "create":
 		if args[1] == "--help" {
 			fmt.Println("--disk --opencore")
 			return nil
 		}
+		source := argAfter(args, "--disk")
+		if source == "" && argAfter(args, "--disk-size") != "" && argAfter(args, "--installer") == "" &&
+			argAfter(args, "--macos") == "" && argAfter(args, "--download") == "" {
+			return errors.New("a new disk needs macOS installed on it")
+		}
 		dir := argAfter(args, "--dir")
-		for _, file := range []string{"disk.qcow2", "opencore.qcow2", "OVMF_CODE.fd", "OVMF_VARS.fd"} {
+		for _, file := range []string{"opencore.qcow2", "OVMF_CODE.fd", "OVMF_VARS.fd"} {
 			if err := fakeWrite(filepath.Join(dir, file), qcowFixture()); err != nil {
 				return err
 			}
+		}
+		diskName, mode := "disk.qcow2", argAfter(args, "--disk-mode")
+		disk := qcowFixture()
+		if source != "" {
+			var err error
+			disk, err = os.ReadFile(source)
+			if err != nil {
+				return err
+			}
+		}
+		if filepath.Base(source) == "placeholder.qcow2" {
+			if mode != "copy" {
+				return errors.New("expected to copy the placeholder")
+			}
+			if problem := os.Getenv("GOLDENGATE_FAKE_PLACEHOLDER"); problem == "unsupported" {
+				return errors.New("could not register the existing placeholder")
+			} else if problem == "absolute" {
+				diskName = filepath.Join(dir, diskName)
+			}
+			mode = fmt.Sprintf("%dG", binary.LittleEndian.Uint64(disk[96:104])>>30)
+		}
+		if err := fakeWrite(filepath.Join(dir, "disk.qcow2"), disk); err != nil {
+			return err
+		}
+		if err := fakeWrite(filepath.Join(dir, "vm.toml"), fmt.Appendf(nil, "disk = %q\ndisk_format = \"qcow2\"\n", diskName)); err != nil {
+			return err
+		}
+		if err := fakeWrite(filepath.Join(dir, "fixture-import-mode"), []byte(mode)); err != nil {
+			return err
 		}
 		if legacy := os.Getenv("GOLDENGATE_FAKE_LEGACY_CONTROLLER"); legacy != "" {
 			if err := fakeWrite(filepath.Join(dir, "fixture-legacy-controller"), []byte(legacy)); err != nil {
 				return err
 			}
 			if legacy == "nvme" {
-				if err := fakeWrite(filepath.Join(dir, "vm.toml"), []byte("[q35]\ndisk_controller = \"nvme\"\n")); err != nil {
+				if err := fakeWrite(filepath.Join(dir, "vm.toml"), fmt.Appendf(nil, "disk = %q\ndisk_format = \"qcow2\"\n[q35]\ndisk_controller = \"nvme\"\n", diskName)); err != nil {
 					return err
 				}
 			}
@@ -1025,6 +1097,16 @@ func fakeControl(args []string) error {
 		}
 		return fakeWrite(registry, []byte(fmt.Sprintf("[[vm]]\nname = %q\ndir = %q\n", args[1], dir)))
 	case "set":
+		if len(args) == 4 && args[2] == "--logs" && (args[3] == "true" || args[3] == "false") {
+			if failure := os.Getenv("GOLDENGATE_FAKE_LOGS_ERROR"); failure != "" {
+				return errors.New(failure)
+			}
+			for _, vm := range list {
+				if vm.Name == args[1] {
+					return fakeWrite(filepath.Join(vm.Dir, "fixture-logs"), []byte(args[3]))
+				}
+			}
+		}
 		if len(args) != 4 || args[2] != "--disk-controller" || !goldengate.ValidDiskController(args[3]) {
 			break
 		}
@@ -1046,6 +1128,9 @@ func fakeControl(args []string) error {
 				return err
 			}
 			if args[0] == "show" {
+				if vm.Name == os.Getenv("GOLDENGATE_FAKE_SHOW_ERROR") {
+					return errors.New("could not show VM")
+				}
 				network := "user, mac 52:54:00:00:00:00"
 				if vm.Name == "network-off" {
 					network = "off"
@@ -1061,6 +1146,16 @@ func fakeControl(args []string) error {
 					diskFormat += ", " + string(controller)
 				}
 				fmt.Printf("%s\n  directory  %s\n  state  %s\n  kind  x86-64 macOS guest (q35 and OpenCore)\n  disk  disk.qcow2 (%s)\n  opencore  opencore.qcow2\n  installer  none\n  network  %s\n  cpus  8\n  memory  12G\n  graphics  reims-vgpu, its own GPU device and macOS drivers\n  display  one, in a window opening at 1920x1080, whose size the guest follows\n  gpu  Fixture GPU\n", vm.Name, vm.Dir, vm.State, diskFormat, network)
+				logs, err := os.ReadFile(filepath.Join(vm.Dir, "fixture-logs"))
+				if err == nil {
+					if string(logs) == "true" {
+						fmt.Println("  logs  on (info)")
+					} else {
+						fmt.Println("  logs  off")
+					}
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
 				return nil
 			}
 			if len(legacy) > 0 {
@@ -1088,11 +1183,15 @@ func fakeControl(args []string) error {
 			}
 			address := port.Addr().String()
 			port.Close()
+			graphics := "reims-graphics-pci"
+			if vm.Name == os.Getenv("GOLDENGATE_FAKE_SVGA_VM") {
+				graphics = "vmware-svga"
+			}
 			fmt.Printf(
 				"#!/bin/sh\nexec '%s' -pidfile qemu.pid -qmp 'tcp:%s,server=on,wait=off' -serial file:logs/serial.log "+
 					"-drive 'if=pflash,readonly=on,file=OVMF_CODE.fd' -drive 'if=pflash,file=OVMF_VARS.fd' -drive 'id=disk,file=disk.qcow2,format=qcow2' "+
-					"-drive 'id=opencore,file=opencore.qcow2,format=qcow2' -netdev 'user,id=net0,hostfwd=tcp::9999-:22' -display gtk\n",
-				os.Getenv("REIMS_CTL_QEMU"), address,
+					"-drive 'id=opencore,file=opencore.qcow2,format=qcow2' -netdev 'user,id=net0,hostfwd=tcp::9999-:22' -device '%s,id=gfx' -display gtk\n",
+				os.Getenv("REIMS_CTL_QEMU"), address, graphics,
 			)
 			return nil
 		}
@@ -1110,6 +1209,11 @@ func fakeQEMU(args []string) error {
 	}
 	defer qmpListener.Close()
 	pid := argAfter(args, "-pidfile")
+	if os.Getenv("GOLDENGATE_FAKE_CAPTURE_FIXED_MODE") != "" {
+		if err := fakeWrite("fixture-fixed-mode", []byte(os.Getenv("REIMS_VGPU_WINDOW_FIXED_MODE"))); err != nil {
+			return err
+		}
+	}
 	if err := fakeWrite(pid, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
 		return err
 	}

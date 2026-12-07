@@ -23,18 +23,23 @@ const (
 const customOpenCoreFile = ".reims-go-custom-opencore.json"
 
 type CustomOpenCoreMeta struct {
-	Schema         int    `json:"schema"`
-	Locked         bool   `json:"locked_opencore"`
-	Kind           string `json:"kind"`
-	Build          string `json:"build,omitempty"`
-	CreatedAt      string `json:"created_at,omitempty"`
-	Injected       bool   `json:"reims_kexts_injected"`
-	RuntimeCommit  string `json:"runtime_commit,omitempty"`
-	Donor          string `json:"donor_vm,omitempty"`
-	IPSW           string `json:"source_ipsw,omitempty"`
-	OpenCoreSHA256 string `json:"opencore_sha256,omitempty"`
-	BackupFile     string `json:"backup_file,omitempty"`
-	record         map[string]json.RawMessage
+	Schema           int    `json:"schema"`
+	Locked           bool   `json:"locked_opencore"`
+	Kind             string `json:"kind"`
+	Build            string `json:"build,omitempty"`
+	CreatedAt        string `json:"created_at,omitempty"`
+	Injected         bool   `json:"reims_kexts_injected"`
+	RuntimeCommit    string `json:"runtime_commit,omitempty"`
+	Donor            string `json:"donor_vm,omitempty"`
+	IPSW             string `json:"source_ipsw,omitempty"`
+	OpenCoreSHA256   string `json:"opencore_sha256,omitempty"`
+	BackupFile       string `json:"backup_file,omitempty"`
+	FixedDisplayMode bool   `json:"fixedDisplayMode,omitempty"`
+	record           map[string]json.RawMessage
+}
+
+func (meta CustomOpenCoreMeta) IsGoldenGate() bool {
+	return meta.Locked && strings.HasPrefix(meta.Kind, "goldengate-")
 }
 
 func (vm VM) LockMeta() (CustomOpenCoreMeta, error) {
@@ -177,10 +182,10 @@ func lockVMOperation(dir string) (func(), error) {
 	return func() { _ = file.Close() }, nil
 }
 
-func (r Runtime) lockOpenCoreVM(ctx context.Context, name string) (_ VMDetail, _ CustomOpenCoreMeta, _ func(), err error) {
+func (r Runtime) lockRegisteredVM(ctx context.Context, name string) (_ VM, _ func(), err error) {
 	releaseRegistration, err := r.lockRegistration(name)
 	if err != nil {
-		return VMDetail{}, CustomOpenCoreMeta{}, nil, err
+		return VM{}, nil, err
 	}
 	var releaseVM func()
 	release := func() {
@@ -196,15 +201,35 @@ func (r Runtime) lockOpenCoreVM(ctx context.Context, name string) (_ VMDetail, _
 	}()
 	vm, err := r.findVMRecord(ctx, name)
 	if err != nil {
-		return VMDetail{}, CustomOpenCoreMeta{}, nil, err
+		return VM{}, nil, err
 	}
 	if vm.Dir == "" {
-		return VMDetail{}, CustomOpenCoreMeta{}, nil, fmt.Errorf("missing VM directory for %s", vm.Name)
+		return VM{}, nil, fmt.Errorf("missing VM directory for %s", vm.Name)
 	}
 	releaseVM, err = lockVMOperation(vm.Dir)
 	if err != nil {
+		return VM{}, nil, err
+	}
+	current, err := r.findVMRecord(ctx, vm.Name)
+	if err != nil {
+		return VM{}, nil, err
+	}
+	if !sameFilePath(current.Dir, vm.Dir) {
+		return VM{}, nil, errors.New("the VM registration changed while acquiring its lock")
+	}
+	return current, release, nil
+}
+
+func (r Runtime) lockOpenCoreVM(ctx context.Context, name string) (_ VMDetail, _ CustomOpenCoreMeta, _ func(), err error) {
+	vm, release, err := r.lockRegisteredVM(ctx, name)
+	if err != nil {
 		return VMDetail{}, CustomOpenCoreMeta{}, nil, err
 	}
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	meta, err := vm.LockMeta()
 	if errors.Is(err, os.ErrNotExist) || err == nil && !meta.Locked {
 		return VMDetail{}, CustomOpenCoreMeta{}, nil, fmt.Errorf("%s does not use locked OpenCore", name)
@@ -215,7 +240,7 @@ func (r Runtime) lockOpenCoreVM(ctx context.Context, name string) (_ VMDetail, _
 	if vm.State != "stopped" || vm.PID != nil {
 		return VMDetail{}, CustomOpenCoreMeta{}, nil, fmt.Errorf("%s is not stopped", vm.Name)
 	}
-	detail, err := r.Show(ctx, vm)
+	detail, err := r.showVM(ctx, vm)
 	return detail, meta, release, err
 }
 

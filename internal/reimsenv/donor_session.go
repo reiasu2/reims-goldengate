@@ -15,15 +15,16 @@ import (
 )
 
 type DonorSessionOpts struct {
-	SessionDir       string
-	QMPSocketPath    string
-	TempOVMFVarsPath string
-	TempOpenCorePath string
-	ScratchDiskPath  string
-	TargetDiskPath   string
-	TargetDiskFormat string
-	SSHHostPort      int
-	Headless         bool
+	SessionDir        string
+	QMPSocketPath     string
+	TempOVMFVarsPath  string
+	TempOpenCorePath  string
+	ScratchDiskPath   string
+	TargetDiskPath    string
+	TargetDiskFormat  string
+	TargetDiskSizeGiB int64
+	SSHHostPort       int
+	Headless          bool
 }
 
 const (
@@ -268,8 +269,12 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 		"-qmp", "unix:"+escapeDonorOption(socket)+",server=on,wait=off",
 		"-serial", "file:"+filepath.Join(opts.SessionDir, "serial.log"),
 	)
-	result = appendDonorDisk(result, donorTargetID, "REIMS-TARGET", opts.TargetDiskPath, format, ports[0])
-	result = appendDonorDisk(result, donorScratchID, "REIMS-SCRATCH", opts.ScratchDiskPath, "qcow2", ports[1])
+	targetCache := "cache=writeback"
+	if format == "qcow2" {
+		targetCache += fmt.Sprintf(",l2-cache-size=%dM", min(max((opts.TargetDiskSizeGiB+7)/8, 12), 32))
+	}
+	result = appendDonorDisk(result, donorTargetID, "REIMS-TARGET", opts.TargetDiskPath, format, targetCache, ports[0])
+	result = appendDonorDisk(result, donorScratchID, "REIMS-SCRATCH", opts.ScratchDiskPath, "qcow2", "cache=unsafe,l2-cache-size=32M", ports[1])
 	result = append(result, "-S")
 	if opts.Headless {
 		result = append(result, "-display", "none")
@@ -281,9 +286,9 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 	return command[0], result, env, unsetEnv, nil
 }
 
-func appendDonorDisk(args []string, id, serial, path, format string, port int) []string {
+func appendDonorDisk(args []string, id, serial, path, format, cache string, port int) []string {
 	return append(args,
-		"-drive", fmt.Sprintf("id=%s,if=none,format=%s,file=%s,snapshot=off,discard=unmap", id, escapeDonorOption(format), escapeDonorOption(path)),
+		"-drive", fmt.Sprintf("id=%s,if=none,format=%s,file=%s,snapshot=off,discard=unmap,%s", id, escapeDonorOption(format), escapeDonorOption(path), cache),
 		"-device", fmt.Sprintf("ide-hd,bus=sata.%d,drive=%s,id=%s-dev,serial=%s", port, id, id, serial),
 	)
 }
@@ -322,7 +327,7 @@ func ConfigureRuntimeCommand(cmd *exec.Cmd) {
 }
 
 func sameDonorPath(a, b string) bool {
-	a, b = filepath.Clean(a), filepath.Clean(b)
+	a, b = comparablePath(a), comparablePath(b)
 	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
 }
 
