@@ -90,6 +90,7 @@ type BuildResult struct {
 	ReimsGPUInjected       bool   `json:"reimsGPUInjected"`
 	FixedDisplayMode       bool   `json:"fixedDisplayMode"`
 	LogsEnabled            bool   `json:"logsEnabled"`
+	ShowBootMenu           *bool  `json:"showBootMenu,omitempty"`
 	ZeroCopyTakeover       bool   `json:"zeroCopyTakeover"`
 	StartError             string `json:"startError"`
 	Name                   string `json:"name"`

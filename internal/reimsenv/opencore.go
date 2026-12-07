@@ -148,12 +148,13 @@ func readKextSet(dir, runtimeDir string) ([]goldengate.RuntimeKext, error) {
 }
 
 func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage string, validateEFI func(string) error) (boot, efi string, err error) {
-	if req.EFIDir != "" {
+	useImage := req.OpenCorePath != "" && !req.InjectReimsGPU && req.ShowBootMenu == nil
+	if !useImage && req.EFIDir != "" {
 		efi = filepath.Join(stage, "boot")
 		if err := copyTree(ctx, req.EFIDir, "EFI", filepath.Join(efi, "EFI")); err != nil {
 			return "", "", err
 		}
-	} else if req.OpenCorePath != "" && req.InjectReimsGPU {
+	} else if !useImage && req.OpenCorePath != "" {
 		efi, err = r.extractOpenCoreEFI(ctx, req.OpenCorePath, stage)
 		if err != nil {
 			return "", "", err
@@ -162,6 +163,11 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 	if efi != "" {
 		if err := validateEFI(efi); err != nil {
 			return "", "", err
+		}
+		if req.ShowBootMenu != nil {
+			if _, _, err := configureOpenCoreBootMenu(efi, *req.ShowBootMenu); err != nil {
+				return "", "", err
+			}
 		}
 		if err := goldengate.EnsureAPFSConfigInEFI(efi); err != nil {
 			return "", "", err
@@ -195,7 +201,6 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 			return "", "", err
 		}
 	}
-
 	firmware := req.OVMFDir
 	if firmware == "" && req.OpenCorePath != "" {
 		imageDir := filepath.Dir(req.OpenCorePath)
@@ -228,7 +233,7 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		}
 	}
 	boot = filepath.Join(stage, openCoreImage)
-	if req.OpenCorePath != "" && !req.InjectReimsGPU {
+	if useImage {
 		subdir := filepath.Join(stage, "opencore-source")
 		if err := os.Mkdir(subdir, 0o700); err != nil {
 			return "", "", err
@@ -237,7 +242,7 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		if err := copyFile(ctx, req.OpenCorePath, source); err != nil {
 			return "", "", err
 		}
-		return boot, efi, r.convertDisk(ctx, source, boot, true)
+		return boot, "", r.convertDisk(ctx, source, boot, true)
 	}
 	return boot, efi, r.packOpenCoreEFI(ctx, stage, efi, boot, false)
 }

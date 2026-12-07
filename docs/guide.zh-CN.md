@@ -35,13 +35,13 @@ ssh -V; git --version
 
 请对照下表确认 **Windows 宿主机** 对应硬盘分区的剩余可用空间：
 
-| 目标磁盘大小 (`diskSizeGiB`) | 临时工作目录与目标目录**分盘放**（工作盘 / 目标盘） | 临时工作目录与目标目录**放同一块盘**（`alpha.7` 同卷零复制接管） |
+| 目标磁盘大小 (`diskSizeGiB`) | 临时工作目录与目标目录**分盘放**（工作盘 / 目标盘） | 临时工作目录与目标目录**放同一块盘**（同卷零复制接管） |
 | :--- | :--- | :--- |
 | `80 GiB`（最小 / CLI 默认） | `152 GiB` / `120 GiB` | `152 GiB` |
 | `100 GiB` | `172 GiB` / `120 GiB` | `172 GiB` |
 | **`128 GiB`（面板默认 · 推荐）** | **`200 GiB` / `136 GiB`** | **`200 GiB`** |
 
-- **缓存叠加与回退说明**：上述同盘门槛基于 `0.1.0-alpha.7` 对插件自产 `qcow2` 系统盘的同卷零复制原子接管（`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`）。若插件缓存目录（`<pluginDataDir>/cache/`）也在同一分区且首次尚未下载，还需另加未下载缓存体积（默认全量自动下载约 `41.8 GiB`；独立缓存分区单独计算）；若走「导入已有磁盘」（始终复制以保留源文件）或因同卷接管条件不符回退为复制，目标盘仍需额外预留实际磁盘文件复制空间。
+- **缓存叠加与回退说明**：上述同盘门槛基于对插件自产 `qcow2` 系统盘的同卷零复制原子接管（`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`）。若插件缓存目录（`<pluginDataDir>/cache/`）也在同一分区且首次尚未下载，还需另加未下载缓存体积（默认全量自动下载约 `41.8 GiB`；独立缓存分区单独计算）；若走「导入已有磁盘」（始终复制以保留源文件）或因同卷接管条件不符回退为复制，目标盘仍需额外预留实际磁盘文件复制空间。
 - **首次下载、耗时与空间回收（三组数字别混）**：
   - **首次联网下载约 `44 GB`（外部 IPSW 仅约 `18 GiB`）**：开启 **自动下载 macOS 27 IPSW** 且缓存为空时，4 个固定自动下载大文件合计 `41.78 GiB`（约 `41.8 GiB` / `44.9 GB`，含 `26B131` IPSW `23.84 GiB`、Tahoe `InstallAssistant.pkg` `17.13 GiB`、Dortania `PatcherSupportPkg 2.0.5` `0.80 GiB`、独立版 `CPython 3.14.10` `26 MiB`）外加少量小型开源归档，首次全网下载约 **`44 GB`**。注意：**IPSW 默认不会自动下载**——若你直接选用本地已有的外部 IPSW（保持开关关闭），仅需下载其余素材约 **`18 GiB`（`19.3 GB`）**，且不会把外部 IPSW 拷进默认缓存；另需手动准备 1 个本地 Tahoe KDK（约 **`1.10 GiB`**）。
   - **首次冷构建约 `1.5–2 小时`**：下载就绪后，首次在供体现场生成内核修补材料并装配新盘约需 `1.5–2 小时`（实测约 2 小时 11 分，不含首次下载时间）。之后在同一供体上再次构建会自动复用本机缓存，大幅提速。
@@ -57,9 +57,12 @@ ssh -V; git --version
 按你当前 Reims-Go 客户端的显示情况选择安装方式：新版公版「插件 → 市场」可能已直接显示带 `alpha` 徽标的 **Golden Gate**（搜得到就直接点击 **安装** 并勾选批准启用）；如果当前客户端市场里搜不到（部分旧版或分支默认隐藏 `alpha`，无需去市场找频道切换开关），请直接用下方 `.zip` 本地导入或终端命令行安装：
 
 - **方式 A（通用推荐 · 从 GitHub Releases 本地导入 `.zip`）**：
-  1. 前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases) 下载最新版的 `reims.goldengate-0.1.0-alpha.7.zip`（**保持 `.zip` 原样，不要解压**）。
+  1. 前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases) 下载构建好的最新版插件包 **`reims.goldengate-0.1.0-alpha.8.zip`**（形如 `reims.goldengate-<version>.zip`，**文件名带点号，保持 `.zip` 原样不要解压**）。
   2. 打开 Reims-Go 左侧「插件 → 已安装」，点击右上角 **导入插件**，选中刚下载的 `.zip` 包并点击 **确认导入安装**。
   3. 点击 **启用**，在权限确认弹窗中勾选批准 **L3 原生可执行程序**执行并点击 **确认启用**。
+
+> [!IMPORTANT]
+> **务必从 Releases 下载带点号的构建包，切勿从 Tags 下载源码包**：请认准 GitHub **Releases** 页面 Assets 下的 **`reims.goldengate-<version>.zip`**（带点号）；**不要**从 **Tags** 页面下载 `Source code (zip)`（文件名形如 `reims-goldengate-<version>.zip` 带连字符，不含编译好的 sidecar 且多套一层目录，会被 Reims-Go 预安装安全检查以 `Cannot read plugin.json manifest` 拦截）。
 - **方式 B（可选 · 终端命令行从 `alpha` 频道安装并启用）**：
   在 **Windows PowerShell** 中切到 Reims-Go 安装目录后依次执行两条命令（若 `reims-go` 已配置进系统 `PATH` 可直接用 `reims-go ...`，也可在任意目录用 `& "完整路径\reims-go.exe" ...`）：
   ```powershell
@@ -188,7 +191,7 @@ xcode-select --install
 ```powershell
 $root = 'D:\Data\reims-go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.7\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.8\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir build name=macos-goldengate donorName=Tahoe sshUser=admin `
   downloadIPSW=true 'kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' `
@@ -201,9 +204,13 @@ $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.7\bin\reims-gol
 
 ## 第五步：正确启动 macOS 27，并做首启防卡顿设置
 
-### 5.1 务必从面板点 `锁定启动` 开机
+### 5.1 务必从面板点 `锁定启动` 开机（自动引导与启动菜单切换）
 
 构建完成后，找到面板中的 **已安装的锁定自定义 OpenCore 虚拟机** 卡片，点击对应虚拟机右侧的 **锁定启动**（点击 **锁定启动** 时，若检测到驱动需更新会**先自动同步 Reims GPU 驱动**，随后再做常规引导备份校验/恢复）。
+
+- **默认自动跳过菜单直进 macOS（`0.1.0-alpha.8` 起）**：自 `0.1.0-alpha.8` 起，新构建的 GoldenGate macOS 27 虚拟机默认自动跳过 OpenCore 启动菜单（`ShowPicker=false`, `Timeout=3`）直接进入 macOS，无需每次开机手动输入 `1`。
+- **已有旧虚拟机一键切换（无需重装）**：若你使用早期版本（如 `alpha.6`）构建的旧虚拟机仍会停在启动菜单，正常关机后即可在 **已安装的锁定自定义 OpenCore 虚拟机** 卡片一键切换「**OpenCore 启动菜单**」，或通过 CLI `set-vm-boot-menu name=<VM> showBootMenu=false|true` 切换。
+- **如何进入 `Recovery 26.7.3`**：可在开机早期按 `Esc` / `0` 呼出菜单（或在停机后开启「**显示 OpenCore 启动菜单**」，`showBootMenu=true`，15 秒倒计时），在菜单中选择 `Recovery 26.7.3`；若菜单中未显示 Recovery（部分导入或旧 EFI 启用了 `HideAuxiliary=true`），在菜单内按 `Space`（空格）显示辅助项。**切勿**对 GoldenGate 虚拟机使用普通虚拟机的 `update-opencore`，以免覆盖 macOS 27 专用的引导绑定。
 
 > [!WARNING]
 > **千万不要在 Reims-Go 主虚拟机列表直接点普通「启动」！**<br>
@@ -212,7 +219,7 @@ $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.7\bin\reims-gol
 ### 5.2 首次进桌面的 3 个防卡顿设置
 
 1. **先静置 3～5 分钟**：第一次走完设置助理进桌面时，macOS 会在后台跑 Spotlight 索引与「照片（Photos）」分析，先等几分钟（也可移除桌面照片小组件），等 CPU 和硬盘读写安静下来再体验。
-2. **减轻毛玻璃实时模糊负载**：如果拖窗口或点菜单觉得掉帧，进入 macOS「系统设置 → 辅助功能 → 显示」，打开 **降低透明度** 与 **减少动态效果**，能大幅减轻 macOS 27 Liquid Glass 对虚拟显卡的压力。
+2. **减轻毛玻璃实时模糊负载与半透明闪烁**：如果拖窗口、点菜单掉帧，或 Dock / 系统设置侧边栏等半透明区域偶发闪烁、出现色块，进入 macOS「系统设置 → 辅助功能 → 显示」，打开 **降低透明度**（可叠加开启 **减少动态效果**），能明显减轻 macOS 27 Liquid Glass 对虚拟显卡的合成压力；若在 `2560 × 1600` 下明显卡顿，建议降到 `1920 × 1080` 或 `1440 × 900`，开启 **锁定客体渲染分辨率** 并保持串口日志关闭。
 3. **确认显卡加速与旧盘切 NVMe**：确认虚拟机已启用 Reims GPU 硬件加速；如果你手头有以前旧版插件建好的虚拟机，停机后在 **已安装的锁定自定义 OpenCore 虚拟机** 卡片把控制器选为 **NVMe**（或实验性 **VirtIO**）并点 **切换控制器**，不用重装就能提速。
 
 ---

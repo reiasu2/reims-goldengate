@@ -96,7 +96,7 @@ func uploadEFI(ctx context.Context, client *http.Client, url, auth string) error
 	return nil
 }
 
-const efiConfig = `<plist><dict><key>Kernel</key><dict><key>Add</key><array/></dict><key>UEFI</key><dict><key>APFS</key><dict/></dict></dict></plist>`
+const efiConfig = `<plist><dict><key>Kernel</key><dict><key>Add</key><array/></dict><key>UEFI</key><dict><key>APFS</key><dict/></dict><key>Misc</key><dict><key>Boot</key><dict><key>ShowPicker</key><true/><key>Timeout</key><integer>7</integer><key>PickerMode</key><string>Builtin</string></dict><key>Security</key><dict><key>Vault</key><string>Optional</string></dict></dict></dict></plist>`
 
 func TestMain(m *testing.M) {
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
@@ -397,9 +397,6 @@ func TestRepairOpenCore(t *testing.T) {
 	custom[100] = 1
 	put(t, qcow, string(custom))
 	efi := filepath.Join(dir, ".reims-go-efi")
-	for name, data := range map[string]string{"EFI/BOOT/BOOTx64.efi": "boot", "EFI/OC/OpenCore.efi": "opencore", "EFI/OC/config.plist": efiConfig} {
-		put(t, filepath.Join(efi, filepath.FromSlash(name)), data)
-	}
 	for _, scenario := range []struct {
 		name     string
 		args     map[string]interface{}
@@ -414,6 +411,9 @@ func TestRepairOpenCore(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			if scenario.name == "saved EFI" {
+				for name, data := range map[string]string{"EFI/BOOT/BOOTx64.efi": "boot", "EFI/OC/OpenCore.efi": "opencore", "EFI/OC/config.plist": efiConfig} {
+					put(t, filepath.Join(efi, filepath.FromSlash(name)), data)
+				}
 				if err := os.Remove(backup); err != nil {
 					t.Fatal(err)
 				}
@@ -630,7 +630,7 @@ func TestOpenCoreImageGPUSync(t *testing.T) {
 }
 
 func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
-	for _, scenario := range []string{"done", "cancel", "shutdown", "ssh-error", "failed-media-check"} {
+	for _, scenario := range []string{"done", "show-menu", "cancel", "shutdown", "ssh-error", "failed-media-check"} {
 		t.Run(scenario, func(t *testing.T) {
 			w, root, data := fixture(t)
 			donor := filepath.Join(root, "existing", "tahoe")
@@ -719,10 +719,14 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 				}
 				return uploadEFI(ctx, client, url, auth)
 			}
-			op := startOperation(t, w, "build", map[string]interface{}{
+			args := map[string]interface{}{
 				"name": "golden", "donorName": "tahoe", "downloadIPSW": true, "kdkPath": kdk,
 				"releaseManifestPath": release, "allowUnsignedRelease": true, "sshKeyPath": identity,
-			})
+			}
+			if scenario == "show-menu" {
+				args["showBootMenu"] = "true"
+			}
+			op := startOperation(t, w, "build", args)
 			var port int
 			if scenario != "failed-media-check" {
 				select {
@@ -751,6 +755,13 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			}
 			if finished.Result != nil && !finished.Result.ZeroCopyTakeover {
 				t.Fatalf("the completed donor disk was not taken over: %+v", finished.Result)
+			}
+			if finished.Result != nil {
+				show, timeout := false, 3
+				if scenario == "show-menu" {
+					show, timeout = true, 15
+				}
+				assertAlpha8BootMenu(t, finished.Result, show, timeout)
 			}
 			if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); port != 0 && err == nil {
 				conn.Close()
@@ -817,9 +828,13 @@ func qcowFixture() []byte {
 	return data
 }
 
-const donorFixturePlist = `<plist><dict><key>Misc</key><dict><key>Security</key><dict><key>Vault</key><string>Optional</string></dict></dict><key>NVRAM</key><dict><key>Add</key><dict/><key>Delete</key><dict/></dict></dict></plist>`
+const donorFixturePlist = `<plist><dict><key>Misc</key><dict><key>Boot</key><dict><key>ShowPicker</key><true/><key>Timeout</key><integer>7</integer></dict><key>Security</key><dict><key>Vault</key><string>Optional</string></dict></dict><key>NVRAM</key><dict><key>Add</key><dict/><key>Delete</key><dict/></dict></dict></plist>`
 
 func openCoreFATFixture(config string) []byte {
+	return openCoreFATFixtureWithDriver(config, "apfs", "")
+}
+
+func openCoreFATFixtureWithDriver(config, driver, shortLabel string) []byte {
 	const sector = 512
 	image := make([]byte, 128*sector)
 	binary.LittleEndian.PutUint16(image[11:], sector)
@@ -854,7 +869,14 @@ func openCoreFATFixture(config string) []byte {
 		if content != "" {
 			dir[11] = 0x20
 			binary.LittleEndian.PutUint32(dir[28:], uint32(len(content)))
-			copy(image[int(cluster)*sector:], content)
+			start := int(cluster) * sector
+			written := copy(image[start:start+sector], content)
+			if written < len(content) {
+				const continuation = 15
+				binary.LittleEndian.PutUint32(image[sector+int(cluster)*4:], continuation)
+				binary.LittleEndian.PutUint32(image[sector+continuation*4:], 0x0fffffff)
+				copy(image[continuation*sector:], content[written:])
+			}
 		}
 		return dir[32:]
 	}
@@ -865,8 +887,16 @@ func openCoreFATFixture(config string) []byte {
 	dir = entry(image[5*sector:], "OpenCore.efi", "OPENCOREEFI", 10, "opencore")
 	dir = entry(dir, "config.plist", "CONFIG~1PLI", 11, config)
 	dir = entry(dir, "Drivers", "DRIVERS    ", 6, "")
-	entry(dir, "Kexts", "KEXTS      ", 7, "")
-	entry(image[6*sector:], "apfs.efi", "APFS    EFI", 12, "apfs")
+	dir = entry(dir, "Kexts", "KEXTS      ", 7, "")
+	if shortLabel != "" {
+		entry(dir, "Resources", "RESOUR~1   ", 16, "")
+		dir = entry(image[16*sector:], "LABEL_~1TXT", "LABEL_~1TXT", 17, shortLabel)
+		entry(dir, "EmptyFolder", "EMPTYF~1   ", 18, "")
+		for cluster := 16; cluster <= 18; cluster++ {
+			binary.LittleEndian.PutUint32(image[sector+cluster*4:], 0x0fffffff)
+		}
+	}
+	entry(image[6*sector:], "apfs.efi", "APFS    EFI", 12, driver)
 	entry(image[7*sector:], "HaoExec.kext", "HAOEXE~1KEX", 8, "")
 	entry(image[8*sector:], "Contents", "CONTENTS   ", 13, "")
 	entry(image[13*sector:], "Info.plist", "INFO~1  PLI", 14, "hao")

@@ -43,15 +43,11 @@ func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *Cust
 	if err := CheckDonorStopped(detail.Dir); err != nil {
 		return fmt.Errorf("stop %s before repairing OpenCore: %w", detail.Name, err)
 	}
-	stage, err := os.MkdirTemp(detail.Dir, ".goldengate-opencore-")
+	stage, err := os.MkdirTemp(detail.Dir, openCoreStagePrefix)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err == nil || !exists(filepath.Join(stage, "previous-"+openCoreEFI)) {
-			_ = os.RemoveAll(stage)
-		}
-	}()
+	defer func() { _ = cleanOpenCoreStage(detail.Dir, stage, nil) }()
 	boot := filepath.Join(stage, openCoreImage)
 	backup := meta.backupPath(detail.Dir)
 	savedEFI := filepath.Join(detail.Dir, openCoreEFI)
@@ -81,6 +77,7 @@ func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *Cust
 		}
 	}
 	var stagedEFI, expected string
+	efiAction := openCoreKeepEFI
 	switch {
 	case efi != "" || inject:
 		req := ImportRequest{EFIDir: efi, InjectReimsGPU: inject}
@@ -93,6 +90,11 @@ func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *Cust
 		_, stagedEFI, err = r.prepareOpenCore(ctx, req, stage, goldengate.ValidateOpenCoreEFITree)
 		if err != nil {
 			return err
+		}
+		efiAction = openCoreReplaceEFI
+		meta.ShowBootMenu = nil
+		if show, err := readOpenCoreBootMenu(stagedEFI); err == nil {
+			meta.ShowBootMenu = &show
 		}
 		if inject {
 			meta.Injected, meta.RuntimeCommit = true, r.Commit
@@ -116,6 +118,9 @@ func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *Cust
 			return err
 		}
 		meta.Injected, meta.RuntimeCommit = false, ""
+		meta.ShowBootMenu = nil
+		meta.EFITreeSHA256 = ""
+		efiAction = openCoreRemoveEFI
 	case exists(backup):
 		if err := copyFile(ctx, backup, boot); err != nil {
 			return err
@@ -127,61 +132,11 @@ func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *Cust
 	default:
 		return errors.New("provide an OpenCore image or EFI directory to repair this VM")
 	}
-	if err := meta.stageOpenCoreBackup(ctx, boot, stage); err != nil {
+	if err := meta.stageOpenCoreBackup(ctx, boot, stage, stagedEFI); err != nil {
 		return err
 	}
 	if expected != "" && !strings.EqualFold(meta.OpenCoreSHA256, expected) {
 		return errors.New("OpenCore backup does not match the recorded SHA-256")
 	}
-	return publishOpenCoreRepair(ctx, detail.Dir, stage, stagedEFI)
-}
-
-func publishOpenCoreRepair(ctx context.Context, dir, stage, efi string) (err error) {
-	names := [...]string{openCoreBackup, customOpenCoreFile}
-	previous := make(map[string]string, 2)
-	for _, name := range names {
-		old := filepath.Join(stage, "previous-"+name)
-		if err := copyFile(ctx, filepath.Join(dir, name), old); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return err
-		}
-		previous[name] = old
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	var rollback goldengate.CleanupStack
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, rollback.Rollback())
-		}
-	}()
-	if efi != "" {
-		target := filepath.Join(dir, openCoreEFI)
-		old := filepath.Join(stage, "previous-"+openCoreEFI)
-		if err := os.Rename(target, old); err == nil {
-			rollback.Push(func() error { return os.Rename(old, target) })
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := os.Rename(efi, target); err != nil {
-			return err
-		}
-		rollback.Push(func() error { return os.Rename(target, efi) })
-	}
-	for _, name := range names {
-		target := filepath.Join(dir, name)
-		if err := os.Rename(filepath.Join(stage, name), target); err != nil {
-			return err
-		}
-		rollback.Push(func() error {
-			if old := previous[name]; old != "" {
-				return os.Rename(old, target)
-			}
-			return os.Remove(target)
-		})
-	}
-	return os.Rename(filepath.Join(stage, openCoreImage), filepath.Join(dir, openCoreImage))
+	return publishOpenCoreRepair(ctx, detail.Dir, stage, efiAction)
 }

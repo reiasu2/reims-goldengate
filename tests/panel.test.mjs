@@ -120,9 +120,11 @@ test('static assets obey Reims-Go CSP, CSS safety, and bridgeApi 1.0.0 rules', (
     panel.GUIDE_DOC_URLS['zh-CN'].guide,
     panel.GUIDE_DOC_URLS['zh-CN'].troubleshooting,
     panel.GUIDE_DOC_URLS['zh-CN'].kdk,
+    panel.GUIDE_DOC_URLS['zh-CN'].releases,
     panel.GUIDE_DOC_URLS['en-US'].guide,
     panel.GUIDE_DOC_URLS['en-US'].troubleshooting,
     panel.GUIDE_DOC_URLS['en-US'].kdk,
+    panel.GUIDE_DOC_URLS['en-US'].releases,
   ]);
   const allowedPlainUrls = new Set([panel.PSP_DOWNLOAD_URL, ...allowedDocUrls]);
   assert.equal(/<a\b/i.test(html), false, 'index.html must not contain any <a> tags');
@@ -4401,7 +4403,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   assert.equal(uiCopyCalls.length, 1);
   assert.equal(uiCopyCalls[0].text, diagRes.text);
   assert.equal(fallbackCopiedText, '', 'must prefer ui.copy over fallback clipboard');
-  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.7'), 'diagnostics must include plugin version');
+  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.8'), 'diagnostics must include plugin version');
   assert.ok(uiCopyCalls[0].text.includes('Sealing Cryptex & linking Preboot KC'));
   assert.ok(uiCopyCalls[0].text.includes('14m 22s'));
   assert.ok(uiCopyCalls[0].text.includes('diskController=nvme'));
@@ -4427,7 +4429,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   const fallbackRes = await ctrl.copyDiagnosticSummary();
   assert.equal(fallbackRes.ok, true);
   assert.equal(fallbackCopiedText, fallbackRes.text, 'must fall back to clipboard when ui.copy rejects');
-  assert.ok(fallbackRes.text.includes('0.1.0-alpha.7'));
+  assert.ok(fallbackRes.text.includes('0.1.0-alpha.8'));
   assert.ok(fallbackRes.text.includes('graphics=reims-vgpu'));
   assert.ok(fallbackRes.text.includes('gpu=NVIDIA GeForce RTX 4080'));
   assert.equal(fallbackRes.text.includes('Sealing Cryptex'), false, 'cleared substep must not appear in summary');
@@ -5671,7 +5673,7 @@ test('alpha.7: zero-copy same-volume spaceBudget formula (80->152, 128->200, 256
   ctrl.setLogsEnabled(true);
   const diag = await ctrl.copyDiagnosticSummary();
   assert.equal(diag.ok, true);
-  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.7'));
+  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.8'));
   assert.ok(diag.text.includes('fixedDisplayMode=true'));
   assert.ok(diag.text.includes('logsEnabled=false'));
   assert.ok(diag.text.includes('zeroCopyTakeover=true'));
@@ -6083,5 +6085,496 @@ test('alpha.7 R1 #16: bridge message listener rejects forged events from non-par
   const helloRes = await helloPromise;
   assert.deepEqual(helloRes, { bridgeApi: '1.0.0', locale: 'zh-CN' });
 
+  host.bridge.destroy();
+});
+
+test('alpha.8: locked VM boot menu badge, toggle true->false and false->true, disabled states, and bilingual labels', async () => {
+  assert.equal(panel.canChangeVMBootMenu(null), false);
+  assert.equal(panel.canChangeVMBootMenu({ state: 'stopped' }), false);
+  assert.equal(panel.canChangeVMBootMenu({ state: 'stopped', canChangeBootMenu: false }), false);
+  assert.equal(panel.canChangeVMBootMenu({ state: 'running', canChangeBootMenu: true }), false);
+  assert.equal(panel.canChangeVMBootMenu({ state: 'stopped', suspended: true, canChangeBootMenu: true }), false);
+  assert.equal(panel.canChangeVMBootMenu({ state: 'stopped', suspended: false, canChangeBootMenu: true }), true);
+
+  let vmShowBootMenu = true;
+  let vmCanChangeBootMenu = true;
+  let vmSuspended = false;
+  const bootMenuCalls = [];
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          lockedVMs: [{
+            name: 'macos27-a8',
+            dir: 'D:\\VMs\\macos27-a8',
+            state: vmSuspended ? 'suspended' : 'stopped',
+            suspended: vmSuspended,
+            canChangeDiskController: !vmSuspended,
+            canChangeDisplayMode: !vmSuspended,
+            canChangeLogging: !vmSuspended,
+            canChangeBootMenu: vmCanChangeBootMenu,
+            fixedDisplayMode: false,
+            logsEnabled: false,
+            showBootMenu: vmShowBootMenu,
+            diskController: 'nvme',
+            graphics: 'reims-vgpu',
+          }],
+        });
+      }
+      if (command === 'set-vm-boot-menu') {
+        bootMenuCalls.push(args);
+        const prev = vmShowBootMenu;
+        vmShowBootMenu = Boolean(args.showBootMenu);
+        return {
+          ok: true,
+          name: args.name,
+          showBootMenu: vmShowBootMenu,
+          previousShowBootMenu: prev,
+          timeout: vmShowBootMenu ? 15 : 3,
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc([
+    'locked-vms-card',
+    'locked-vms-list',
+    'locked-vm-feedback-wrap',
+    'locked-vm-feedback',
+    'locked-vm-feedback-text',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const list = doc.getElementById('locked-vms-list');
+  // Initially showBootMenu=true, canChangeBootMenu=true
+  let badge = list.querySelector('[data-vm-boot-menu-badge="macos27-a8"]');
+  let btn = list.querySelector('[data-vm-boot-menu-toggle="macos27-a8"]');
+  assert.ok(badge, 'boot menu badge must render when showBootMenu is boolean');
+  assert.equal(badge.textContent, '显示 OpenCore 启动菜单');
+  assert.equal(badge.classList.contains('gg-badge-warn'), true);
+  assert.ok(btn, 'boot menu toggle button must render');
+  assert.equal(btn.type, 'button');
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.textContent, '跳过启动菜单');
+  assert.equal(list.querySelector('[data-vm-boot-menu-hint="macos27-a8"]'), null);
+
+  // Toggle true -> false via set-vm-boot-menu
+  const resToAuto = await ctrl.setVMBootMenu('macos27-a8');
+  assert.equal(resToAuto.ok, true);
+  assert.equal(bootMenuCalls.length, 1);
+  assert.deepEqual(bootMenuCalls[0], { name: 'macos27-a8', showBootMenu: false, dataRoot: '' });
+  badge = list.querySelector('[data-vm-boot-menu-badge="macos27-a8"]');
+  btn = list.querySelector('[data-vm-boot-menu-toggle="macos27-a8"]');
+  assert.equal(badge.textContent, '自动引导（跳过启动菜单）');
+  assert.equal(badge.classList.contains('gg-badge-muted'), true);
+  assert.equal(btn.textContent, '显示启动菜单');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('自动引导'));
+
+  // Toggle false -> true
+  const resToShow = await ctrl.setVMBootMenu('macos27-a8');
+  assert.equal(resToShow.ok, true);
+  assert.equal(bootMenuCalls.length, 2);
+  assert.deepEqual(bootMenuCalls[1], { name: 'macos27-a8', showBootMenu: true, dataRoot: '' });
+  assert.equal(list.querySelector('[data-vm-boot-menu-badge="macos27-a8"]').textContent, '显示 OpenCore 启动菜单');
+  assert.ok(doc.getElementById('locked-vm-feedback-text').textContent.includes('开启 OpenCore 启动菜单'));
+
+  // Switch to en-US and verify badge + button labels
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.equal(list.querySelector('[data-vm-boot-menu-badge="macos27-a8"]').textContent, 'Show OpenCore boot menu');
+  assert.equal(list.querySelector('[data-vm-boot-menu-toggle="macos27-a8"]').textContent, 'Auto-boot (Skip Menu)');
+
+  // canChangeBootMenu=false (stopped, missing saved EFI) disables toggle, shows hint, blocks RPC
+  vmCanChangeBootMenu = false;
+  vmShowBootMenu = false;
+  await ctrl.refreshStatus();
+  btn = list.querySelector('[data-vm-boot-menu-toggle="macos27-a8"]');
+  const hint = list.querySelector('[data-vm-boot-menu-hint="macos27-a8"]');
+  assert.equal(list.querySelector('[data-vm-boot-menu-badge="macos27-a8"]').textContent, 'Auto-boot (skip menu)');
+  assert.equal(btn.disabled, true);
+  assert.ok(hint && hint.textContent.includes('Repair Boot'));
+  assert.equal(await ctrl.setVMBootMenu('macos27-a8', true), null);
+  assert.equal(bootMenuCalls.length, 2, 'canChangeBootMenu=false must block set-vm-boot-menu RPC');
+
+  // Suspended VM shows suspended hint
+  vmSuspended = true;
+  await ctrl.refreshStatus();
+  assert.equal(list.querySelector('[data-vm-boot-menu-toggle="macos27-a8"]').disabled, true);
+  assert.ok(list.querySelector('[data-vm-boot-menu-hint="macos27-a8"]').textContent.includes('suspended'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.8: legacy sidecar without showBootMenu/canChangeBootMenu conservatively hides boot menu controls', async () => {
+  const invoked = [];
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          lockedVMs: [{
+            name: 'legacy-a7-vm',
+            dir: 'D:\\VMs\\legacy-a7-vm',
+            state: 'stopped',
+            suspended: false,
+            canChangeDiskController: true,
+            canChangeDisplayMode: true,
+            canChangeLogging: true,
+            fixedDisplayMode: false,
+            logsEnabled: false,
+            diskController: 'nvme',
+            graphics: 'reims-vgpu',
+          }],
+        });
+      }
+      invoked.push({ command, args });
+      return { ok: true };
+    },
+  });
+
+  const doc = createMinimalDoc(['locked-vms-card', 'locked-vms-list']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  const list = doc.getElementById('locked-vms-list');
+  assert.equal(list.querySelector('[data-vm-boot-menu-badge="legacy-a7-vm"]'), null, 'must hide boot menu badge on legacy sidecar');
+  assert.equal(list.querySelector('[data-vm-boot-menu-toggle="legacy-a7-vm"]'), null, 'must hide boot menu toggle on legacy sidecar');
+  assert.equal(list.querySelector('[data-vm-boot-menu-hint="legacy-a7-vm"]'), null);
+  assert.equal(await ctrl.setVMBootMenu('legacy-a7-vm', true), null);
+  assert.equal(invoked.length, 0, 'must not invoke set-vm-boot-menu on legacy sidecar');
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.8: delayed stale refreshStatus response cannot revert toggled showBootMenu state', async () => {
+  let vmShowBootMenu = true;
+  let statusCallIdx = 0;
+  let resolveStaleStatus = null;
+
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        statusCallIdx += 1;
+        if (statusCallIdx === 1) {
+          return sampleStatus({
+            displayFixedModeSupported: true,
+            lockedVMs: [{
+              name: 'macos27-race',
+              dir: 'D:\\VMs\\macos27-race',
+              state: 'stopped',
+              suspended: false,
+              canChangeBootMenu: true,
+              showBootMenu: true,
+            }],
+          });
+        }
+        if (statusCallIdx === 2) {
+          // In-flight stale refreshStatus that still holds showBootMenu=true
+          return new Promise((resolve) => {
+            resolveStaleStatus = () => resolve(sampleStatus({
+              displayFixedModeSupported: true,
+              lockedVMs: [{
+                name: 'macos27-race',
+                dir: 'D:\\VMs\\macos27-race',
+                state: 'stopped',
+                suspended: false,
+                canChangeBootMenu: true,
+                showBootMenu: true,
+              }],
+            }));
+          });
+        }
+        // Newer refreshStatus after toggle completes with showBootMenu=false
+        return sampleStatus({
+          displayFixedModeSupported: true,
+          lockedVMs: [{
+            name: 'macos27-race',
+            dir: 'D:\\VMs\\macos27-race',
+            state: 'stopped',
+            suspended: false,
+            canChangeBootMenu: true,
+            showBootMenu: vmShowBootMenu,
+          }],
+        });
+      }
+      if (command === 'set-vm-boot-menu') {
+        vmShowBootMenu = Boolean(args.showBootMenu);
+        return { ok: true, name: args.name, showBootMenu: vmShowBootMenu, previousShowBootMenu: true, timeout: 3 };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['locked-vms-card', 'locked-vms-list']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(ctrl.getState().status.lockedVMs[0].showBootMenu, true);
+
+  // Start stale refreshStatus
+  const stalePending = ctrl.refreshStatus();
+
+  // Toggle showBootMenu -> false (internally fires newer refreshStatus)
+  await ctrl.setVMBootMenu('macos27-race', false);
+  assert.equal(ctrl.getState().status.lockedVMs[0].showBootMenu, false);
+  assert.equal(
+    doc.getElementById('locked-vms-list').querySelector('[data-vm-boot-menu-badge="macos27-race"]').textContent,
+    '自动引导（跳过启动菜单）',
+  );
+
+  // Deliver stale refreshStatus -> must be ignored
+  resolveStaleStatus();
+  const staleRes = await stalePending;
+  assert.equal(staleRes, null);
+  assert.equal(ctrl.getState().status.lockedVMs[0].showBootMenu, false, 'stale refreshStatus must not revert showBootMenu');
+  assert.equal(
+    doc.getElementById('locked-vms-list').querySelector('[data-vm-boot-menu-badge="macos27-race"]').textContent,
+    '自动引导（跳过启动菜单）',
+  );
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.8: result card renders showBootMenu badge and bilingual Recovery/flicker tips', async () => {
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return sampleStatus({ displayFixedModeSupported: true });
+      }
+      if (command === 'import') {
+        return {
+          operationId: args.operationId,
+          status: 'done',
+          operation: {
+            operationId: args.operationId,
+            mode: 'import',
+            vmName: args.name,
+            status: 'done',
+            step: 'complete',
+            progress: 100,
+            cancelable: false,
+            result: {
+              name: args.name,
+              dir: 'D:\\VMs\\a8-import',
+              diskController: 'nvme',
+              graphics: 'reims-vgpu',
+              fixedDisplayMode: true,
+              logsEnabled: false,
+              showBootMenu: false,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+
+  const doc = createMinimalDoc(['panel-result', 'result-config', 'result-dir']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  ctrl.setMode('import');
+  ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+  await ctrl.submit();
+
+  const resBadge = doc.getElementById('result-config').querySelector('[data-result-boot-menu="auto"]');
+  assert.ok(resBadge, 'result card must show boot menu badge when result.showBootMenu is boolean');
+  assert.equal(resBadge.textContent, '自动引导（跳过启动菜单）');
+
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.equal(doc.getElementById('result-config').querySelector('[data-result-boot-menu="auto"]').textContent, 'Auto-boot (skip menu)');
+
+  assert.ok(panel.translate('zh-CN', 'resultTipBootMenu').includes('Esc / 0'));
+  assert.ok(panel.translate('en-US', 'resultTipBootMenu').includes('Esc / 0'));
+  assert.ok(panel.translate('zh-CN', 'resultTipBootMenu').includes('Space'));
+  assert.ok(panel.translate('zh-CN', 'resultTipBootMenu').includes('空格'));
+  assert.ok(panel.translate('en-US', 'resultTipBootMenu').includes('Space'));
+  assert.ok(panel.translate('zh-CN', 'resultTipLiquidGlass').includes('修复引导'));
+  assert.ok(panel.translate('zh-CN', 'resultTipLiquidGlass').includes('注入当前运行时 Reims GPU 驱动'));
+  assert.ok(panel.translate('en-US', 'resultTipLiquidGlass').includes('Repair Boot'));
+  assert.ok(panel.translate('en-US', 'resultTipLiquidGlass').includes('Inject current runtime Reims GPU kexts'));
+
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('alpha.8 R1 #5/#6/#7: result boot menu tip matches build vs import and showBootMenu true/false/undefined without contradicting badge', async () => {
+  async function runResultCase({ mode, showBootMenu }) {
+    const host = createMockHost({
+      hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+      'events.subscribe': () => ({ ok: true }),
+      'command.invoke': ({ command, args }) => {
+        if (command === 'status') {
+          return sampleStatus({ displayFixedModeSupported: true });
+        }
+        if (command === 'build' || command === 'import') {
+          const result = {
+            name: args.name,
+            dir: `D:\\VMs\\${args.name}`,
+            diskController: 'nvme',
+            graphics: 'reims-vgpu',
+            fixedDisplayMode: true,
+            logsEnabled: false,
+          };
+          if (typeof showBootMenu === 'boolean') {
+            result.showBootMenu = showBootMenu;
+          }
+          return {
+            operationId: args.operationId,
+            status: 'done',
+            operation: {
+              operationId: args.operationId,
+              mode,
+              vmName: args.name,
+              status: 'done',
+              step: 'complete',
+              progress: 100,
+              cancelable: false,
+              result,
+            },
+          };
+        }
+        throw new Error(`Unexpected command ${command}`);
+      },
+    });
+
+    const doc = createMinimalDoc(['panel-result', 'result-config', 'result-dir', 'result-tip-boot-menu']);
+    const tipEl = doc.getElementById('result-tip-boot-menu');
+    tipEl.setAttribute('data-i18n', 'resultTipBootMenu');
+    const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+    await ctrl.init();
+    ctrl.setMode(mode);
+    if (mode === 'import') {
+      ctrl.setPath('diskPath', 'D:\\Disks\\macos27.qcow2');
+      ctrl.setPath('efiDir', 'D:\\Boot\\EFI');
+    }
+    await ctrl.submit();
+
+    const zhTip = tipEl.textContent;
+    const zhBadge = doc.getElementById('result-config').querySelector('[data-result-boot-menu]');
+    const zhBadgeText = zhBadge ? zhBadge.textContent : null;
+
+    host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+    const enTip = tipEl.textContent;
+    const enBadge = doc.getElementById('result-config').querySelector('[data-result-boot-menu]');
+    const enBadgeText = enBadge ? enBadge.textContent : null;
+
+    ctrl.destroy();
+    host.bridge.destroy();
+    return { zhTip, enTip, zhBadgeText, enBadgeText };
+  }
+
+  // 1. import + showBootMenu: true -> keeps menu visible, must NOT claim default auto-skip
+  const impShown = await runResultCase({ mode: 'import', showBootMenu: true });
+  assert.equal(impShown.zhBadgeText, '显示 OpenCore 启动菜单');
+  assert.equal(impShown.enBadgeText, 'Show OpenCore boot menu');
+  assert.ok(impShown.zhTip.includes('保留显示 OpenCore 启动菜单'));
+  assert.equal(impShown.zhTip.includes('默认自动跳过'), false);
+  assert.ok(impShown.zhTip.includes('Space') && impShown.zhTip.includes('空格') && impShown.zhTip.includes('Recovery 26.7.3'));
+  assert.ok(impShown.enTip.includes('keeps the OpenCore boot menu visible'));
+  assert.equal(impShown.enTip.includes('skip the OpenCore boot menu by default'), false);
+  assert.ok(impShown.enTip.includes('Space') && impShown.enTip.includes('Recovery 26.7.3'));
+
+  // 2. import + showBootMenu: false -> currently set to auto-skip
+  const impAuto = await runResultCase({ mode: 'import', showBootMenu: false });
+  assert.equal(impAuto.zhBadgeText, '自动引导（跳过启动菜单）');
+  assert.equal(impAuto.enBadgeText, 'Auto-boot (skip menu)');
+  assert.ok(impAuto.zhTip.includes('该导入虚拟机当前已设为自动跳过'));
+  assert.ok(impAuto.zhTip.includes('Esc / 0') && impAuto.zhTip.includes('Space') && impAuto.zhTip.includes('空格'));
+  assert.ok(impAuto.enTip.includes('This imported VM is currently set to skip the OpenCore boot menu'));
+  assert.ok(impAuto.enTip.includes('Esc / 0') && impAuto.enTip.includes('Space'));
+
+  // 3. import + showBootMenu: undefined -> preserves original EFI, guides Esc / 0 / Space and requires Repair Boot with EFI dir before card toggle
+  const impUndef = await runResultCase({ mode: 'import', showBootMenu: undefined });
+  assert.equal(impUndef.zhBadgeText, null);
+  assert.equal(impUndef.enBadgeText, null);
+  assert.ok(impUndef.zhTip.includes('导入时若未指定，沿用原 EFI 的启动菜单设置'));
+  assert.equal(impUndef.zhTip.includes('默认自动跳过'), false);
+  assert.equal(impUndef.zhTip.includes('于上方卡片开启「显示 OpenCore 启动菜单」'), false);
+  assert.ok(impUndef.zhTip.includes('Recovery 26.7.3') && impUndef.zhTip.includes('Esc / 0') && impUndef.zhTip.includes('Space') && impUndef.zhTip.includes('空格'));
+  assert.ok(impUndef.zhTip.includes('修复引导') && impUndef.zhTip.includes('EFI 目录'));
+  assert.ok(impUndef.enTip.includes('original EFI boot menu setting is preserved'));
+  assert.equal(impUndef.enTip.includes('by default'), false);
+  assert.equal(impUndef.enTip.includes('enable “Show OpenCore boot menu” on the stopped VM card'), false);
+  assert.ok(impUndef.enTip.includes('Recovery 26.7.3') && impUndef.enTip.includes('Esc / 0') && impUndef.enTip.includes('Space'));
+  assert.ok(impUndef.enTip.includes('Repair Boot') && impUndef.enTip.includes('EFI directory'));
+
+  // 4. build + showBootMenu: false -> new build skips menu by default
+  const buildAuto = await runResultCase({ mode: 'build', showBootMenu: false });
+  assert.equal(buildAuto.zhBadgeText, '自动引导（跳过启动菜单）');
+  assert.ok(buildAuto.zhTip.includes('新构建虚拟机默认自动跳过'));
+  assert.ok(buildAuto.zhTip.includes('Esc / 0') && buildAuto.zhTip.includes('Space') && buildAuto.zhTip.includes('空格'));
+  assert.ok(buildAuto.enTip.includes('New builds skip the OpenCore boot menu by default'));
+  assert.ok(buildAuto.enTip.includes('Esc / 0') && buildAuto.enTip.includes('Space'));
+
+  // 5. build + showBootMenu: undefined (legacy sidecar) -> conservative, no default-skip claim
+  const buildUndef = await runResultCase({ mode: 'build', showBootMenu: undefined });
+  assert.equal(buildUndef.zhBadgeText, null);
+  assert.equal(buildUndef.zhTip.includes('默认自动跳过'), false);
+  assert.ok(buildUndef.zhTip.includes('Space') && buildUndef.zhTip.includes('空格'));
+  assert.equal(buildUndef.enTip.includes('by default'), false);
+  assert.ok(buildUndef.enTip.includes('Space'));
+});
+
+test('alpha.8 R1 #8: embedded quick start guide explains Releases package name vs Source code (zip) and opens Releases via ui.openExternal', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'panel', 'index.html'), 'utf8');
+  const guideSlice = html.slice(html.indexOf('id="guide-details"'), html.indexOf('id="status-loading"'));
+  assert.ok(guideSlice.includes('id="guide-package-note"'), '#guide-details must include #guide-package-note');
+  assert.ok(guideSlice.includes('reims.goldengate-&lt;version&gt;.zip'), '#guide-package-note must mention reims.goldengate-<version>.zip');
+  assert.ok(guideSlice.includes('Source code (zip)'), '#guide-package-note must warn against Source code (zip)');
+  assert.ok(guideSlice.includes('Cannot read plugin.json manifest'), '#guide-package-note must mention Cannot read plugin.json manifest');
+  assert.ok(
+    guideSlice.includes('<button type="button" class="gg-guide-inline-btn" id="guide-open-releases" data-guide-doc="releases">'),
+    '#guide-package-note must include #guide-open-releases ui.openExternal button',
+  );
+
+  // Verify bilingual copy & ui.openExternal action
+  const openedUrls = [];
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command }) => {
+      if (command === 'status') return sampleStatus();
+      throw new Error(`Unexpected command ${command}`);
+    },
+    'ui.openExternal': ({ url }) => {
+      openedUrls.push(url);
+      return { ok: true };
+    },
+  });
+
+  const doc = createMinimalDoc(['guide-open-releases']);
+  const relBtn = doc.getElementById('guide-open-releases');
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+
+  assert.equal(relBtn.getAttribute('data-url'), panel.GUIDE_DOC_URLS['zh-CN'].releases);
+  assert.equal(relBtn.textContent, '打开 GitHub Releases ↗');
+  assert.ok(panel.translate('zh-CN', 'guidePackageNoteP3').includes('Tags'));
+  assert.ok(panel.translate('en-US', 'guidePackageNoteP4').includes('Tags'));
+
+  const res = await ctrl.openGuideDoc('releases');
+  assert.equal(res.ok, true);
+  assert.equal(res.opened, true);
+  assert.deepEqual(openedUrls, [panel.GUIDE_DOC_URLS['zh-CN'].releases]);
+
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
+  assert.equal(relBtn.getAttribute('data-url'), panel.GUIDE_DOC_URLS['en-US'].releases);
+  assert.equal(relBtn.textContent, 'Open GitHub Releases ↗');
+
+  ctrl.destroy();
   host.bridge.destroy();
 });

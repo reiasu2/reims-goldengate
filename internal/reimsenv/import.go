@@ -24,6 +24,7 @@ type ImportRequest struct {
 	CPUs                                                               int
 	InjectReimsGPU, Start                                              bool
 	FixedDisplayMode, LogsEnabled                                      bool
+	ShowBootMenu                                                       *bool
 	OwnedBuiltDisk                                                     bool  `json:"-"`
 	BuiltDiskSizeGiB                                                   int64 `json:"-"`
 }
@@ -201,13 +202,20 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Injected: req.InjectReimsGPU, IPSW: sourceIPSW,
 		FixedDisplayMode: req.FixedDisplayMode,
 	}
+	if req.ShowBootMenu != nil {
+		meta.ShowBootMenu = req.ShowBootMenu
+	} else if efi != "" {
+		if show, err := readOpenCoreBootMenu(efi); err == nil {
+			meta.ShowBootMenu = &show
+		}
+	}
 	if req.InjectReimsGPU {
 		meta.RuntimeCommit = r.Commit
 	}
 	if req.DonorName != "" {
 		meta.Donor = macOSDriver + ":" + req.DonorName
 	}
-	if err := meta.stageOpenCoreBackup(ctx, detail.OpenCore, vmDir); err != nil {
+	if err := meta.stageOpenCoreBackup(ctx, detail.OpenCore, vmDir, efi); err != nil {
 		return result, err
 	}
 	for name, body := range map[string][]byte{
@@ -240,7 +248,8 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	result = goldengate.BuildResult{
 		VMHardware: detail.VMHardware, DiskControllerFallback: fallback, ReimsGPUInjected: req.InjectReimsGPU,
 		FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: detail.LogsEnabled, ZeroCopyTakeover: zeroCopy,
-		Name: req.Name, Dir: comparablePath(target), DiskPath: comparablePath(filepath.Join(target, staged.diskName)),
+		ShowBootMenu: meta.ShowBootMenu,
+		Name:         req.Name, Dir: comparablePath(target), DiskPath: comparablePath(filepath.Join(target, staged.diskName)),
 		OpenCorePath: comparablePath(filepath.Join(target, staged.bootName)), EFIPath: savedEFI,
 	}
 	if req.Start {

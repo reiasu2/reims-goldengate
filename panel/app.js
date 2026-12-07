@@ -17,18 +17,20 @@
   const HIGH_RESOLUTIONS = ['2560x1440', '2560x1600', '3840x2160'];
   const RESOLUTION_OPTIONS = ['1280x800', '1440x900', '1920x1080', '2560x1440', '2560x1600', '3840x2160'];
   const CACHE_SCOPES = ['downloads', 'partial', 'generated', 'staleWorkspaces'];
-  const PLUGIN_VERSION = '0.1.0-alpha.7';
+  const PLUGIN_VERSION = '0.1.0-alpha.8';
   const PSP_DOWNLOAD_URL = 'https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg';
   const GUIDE_DOC_URLS = {
     'zh-CN': {
       guide: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.zh-CN.md',
       troubleshooting: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.zh-CN.md',
       kdk: 'https://developer.apple.com/download/all/?q=25G342',
+      releases: 'https://github.com/reiasu2/reims-goldengate/releases',
     },
     'en-US': {
       guide: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/guide.md',
       troubleshooting: 'https://github.com/reiasu2/reims-goldengate/blob/main/docs/troubleshooting.md',
       kdk: 'https://developer.apple.com/download/all/?q=25G342',
+      releases: 'https://github.com/reiasu2/reims-goldengate/releases',
     },
   };
   const OP_NOT_FOUND_MARKER = 'GG_OPERATION_NOT_FOUND';
@@ -133,6 +135,13 @@
       guideImportNoteLead: '导入已有磁盘',
       guideImportNoteP2: '（选系统盘 + 包含 ',
       guideImportNoteP3: ' 子目录的上一级目录），无需供体和 KDK。',
+      guidePackageNoteP1: '升级或下载插件包时，请从 GitHub ',
+      guidePackageNoteReleases: 'Releases',
+      guidePackageNoteP2: ' 页面下载 ',
+      guidePackageNoteP3: '（带点号），不要从 Tags 页面下载 ',
+      guidePackageNoteP4: '（否则导入时会被 ',
+      guidePackageNoteP5: ' 拦截）。',
+      guideOpenReleases: '打开 GitHub Releases ↗',
       guideKdkTitle: 'KDK 获取教程（Kernel_Debug_Kit_26.7.3_build_25G342.dmg）',
       guideOpenKdk: '打开 Apple 下载页 ↗',
       guideKdkStep1Pre: '打开 ',
@@ -345,6 +354,16 @@
       vmLoggingSucceededOn: '已为虚拟机 {name} 开启诊断串口日志。',
       vmLoggingSucceededOff: '已为虚拟机 {name} 关闭串口日志（日用安静模式）。',
       vmLoggingFailed: '切换虚拟机 {name} 串口日志失败：{err}',
+      vmBootMenuAuto: '自动引导（跳过启动菜单）',
+      vmBootMenuShown: '显示 OpenCore 启动菜单',
+      vmBootMenuShowBtn: '显示启动菜单',
+      vmBootMenuAutoBtn: '跳过启动菜单',
+      vmBootMenuApplying: '切换中…',
+      vmBootMenuSuspendedHint: '虚拟机已挂起，恢复并停机后可切换启动菜单',
+      vmBootMenuUnavailableHint: '当前不可切换启动菜单（需停机且存在已保存的 OpenCore EFI；缺少 EFI 时请先执行「修复引导」）',
+      vmBootMenuSucceededAuto: '已将虚拟机 {name} 设为自动引导（跳过 OpenCore 启动菜单）。',
+      vmBootMenuSucceededShow: '已为虚拟机 {name} 开启 OpenCore 启动菜单（方便选择 Recovery 26.7.3；若菜单里未显示，按 Space 空格显示辅助项）。',
+      vmBootMenuFailed: '切换虚拟机 {name} 启动菜单失败：{err}',
       vmCtrlLabel: '磁盘控制器',
       vmCtrlApply: '切换控制器',
       vmCtrlApplying: '切换中…',
@@ -363,7 +382,13 @@
       resultControllerFallbackTitle: '磁盘控制器已回退到 AHCI',
       resultTipsTitle: '首启防卡顿建议',
       resultTipIndexing: '首次启动后 macOS 会在后台执行 Spotlight 索引与 Photos 分析，建议静置数分钟待 CPU 占用回落后再操作。',
-      resultTipLiquidGlass: '如界面或动画卡顿，可在 macOS「系统设置 → 辅助功能 → 显示」中开启「降低透明度」与「减少动态效果」以减轻 Liquid Glass 实时模糊压力。',
+      resultTipBootMenu: '新构建虚拟机默认自动跳过 OpenCore 启动菜单直进 macOS；如需进入 Recovery 26.7.3，可在开机时按 Esc / 0，或在停机后于上方卡片切换「显示 OpenCore 启动菜单」；若菜单里未显示 Recovery（例如 HideAuxiliary=true），按 Space（空格）显示辅助项。',
+      resultTipBootMenuBuildShown: '当前已为该虚拟机开启 OpenCore 启动菜单（停机后可在上方卡片一键切换为自动跳过）；如需进入 Recovery 26.7.3 但菜单里未显示（例如 HideAuxiliary=true），按 Space（空格）显示辅助项。',
+      resultTipBootMenuImportShown: '该导入虚拟机当前保留显示 OpenCore 启动菜单（停机后可在上方卡片一键切换为自动跳过）；如需进入 Recovery 26.7.3 但菜单里未显示（例如 HideAuxiliary=true），按 Space（空格）显示辅助项。',
+      resultTipBootMenuImportAuto: '该导入虚拟机当前已设为自动跳过 OpenCore 启动菜单直进 macOS；如需进入 Recovery 26.7.3，可在开机时按 Esc / 0，或在停机后于上方卡片切换「显示 OpenCore 启动菜单」；若菜单里未显示 Recovery（例如 HideAuxiliary=true），按 Space（空格）显示辅助项。',
+      resultTipBootMenuImportUnknown: '导入时若未指定，沿用原 EFI 的启动菜单设置；如需进入 Recovery 26.7.3，可在开机时按 Esc / 0（若菜单里未显示 Recovery 26.7.3，例如 HideAuxiliary=true，按 Space（空格）显示辅助项）；如需在卡片上直接切换 OpenCore 启动菜单，请先在停机后通过「修复引导」提供对应的 EFI 目录。',
+      resultTipBootMenuUnknown: '如需进入 Recovery 26.7.3，可在开机时按 Esc / 0，或在停机后于上方卡片开启「显示 OpenCore 启动菜单」；若菜单里未显示 Recovery（例如 HideAuxiliary=true），按 Space（空格）显示辅助项。',
+      resultTipLiquidGlass: '如遇 UI 闪烁（macOS 27 Liquid Glass）或高分辨率卡顿，可在客体「系统设置 → 辅助功能 → 显示」开启「降低透明度」与「减少动态效果」、切换 1920×1080 + 固定客体分辨率，或在更新引擎后，在「修复引导」中勾选「注入当前运行时 Reims GPU 驱动」再应用修复。',
       cacheTitle: '缓存与临时文件',
       cacheSafetyNote: '安全清理仅删除插件缓存与残留临时目录，绝不会删除虚拟机磁盘、OpenCore 引导或你手动选择的外部 KDK/IPSW 文件。',
       cacheDirLabel: '缓存目录：',
@@ -544,6 +569,13 @@
       guideImportNoteLead: 'Import Existing Disk',
       guideImportNoteP2: ' (pick the system disk + parent folder containing ',
       guideImportNoteP3: '); no donor or KDK needed.',
+      guidePackageNoteP1: 'When downloading or upgrading the plugin, open GitHub ',
+      guidePackageNoteReleases: 'Releases',
+      guidePackageNoteP2: ' and download ',
+      guidePackageNoteP3: ' (with a dot); do not download ',
+      guidePackageNoteP4: ' from the Tags page (otherwise import fails with ',
+      guidePackageNoteP5: ').',
+      guideOpenReleases: 'Open GitHub Releases ↗',
       guideKdkTitle: 'How to get the KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg)',
       guideOpenKdk: 'Open Apple Downloads ↗',
       guideKdkStep1Pre: 'Open ',
@@ -756,6 +788,16 @@
       vmLoggingSucceededOn: 'Enabled diagnostic serial log for VM {name}.',
       vmLoggingSucceededOff: 'Disabled serial log for VM {name} (quiet mode).',
       vmLoggingFailed: 'Failed to switch serial logging for VM {name}: {err}',
+      vmBootMenuAuto: 'Auto-boot (skip menu)',
+      vmBootMenuShown: 'Show OpenCore boot menu',
+      vmBootMenuShowBtn: 'Show Boot Menu',
+      vmBootMenuAutoBtn: 'Auto-boot (Skip Menu)',
+      vmBootMenuApplying: 'Switching…',
+      vmBootMenuSuspendedHint: 'VM is suspended; resume and shut down before changing boot menu',
+      vmBootMenuUnavailableHint: 'Cannot change boot menu right now (requires a stopped VM with saved OpenCore EFI; run Repair Boot if EFI is missing)',
+      vmBootMenuSucceededAuto: 'Set VM {name} to auto-boot (skip OpenCore boot menu).',
+      vmBootMenuSucceededShow: 'Enabled OpenCore boot menu for VM {name} (for Recovery 26.7.3 selection; press Space if auxiliary entries are hidden).',
+      vmBootMenuFailed: 'Failed to switch OpenCore boot menu for VM {name}: {err}',
       vmCtrlLabel: 'Disk controller',
       vmCtrlApply: 'Switch',
       vmCtrlApplying: 'Switching…',
@@ -774,7 +816,13 @@
       resultControllerFallbackTitle: 'Disk controller fell back to AHCI',
       resultTipsTitle: 'First-Boot Smoothness Tips',
       resultTipIndexing: 'After first boot, macOS runs Spotlight indexing and Photos analysis in the background — give it a few minutes for CPU usage to settle.',
-      resultTipLiquidGlass: 'If animations feel sluggish, enable “Reduce transparency” and “Reduce motion” under System Settings → Accessibility → Display to ease Liquid Glass blur load.',
+      resultTipBootMenu: 'New builds skip the OpenCore boot menu by default to boot straight into macOS; to enter Recovery 26.7.3, press Esc / 0 at boot or toggle “Show OpenCore boot menu” on the stopped VM card above. If Recovery is not listed in the menu (e.g. HideAuxiliary=true), press Space to show auxiliary entries.',
+      resultTipBootMenuBuildShown: 'The OpenCore boot menu is enabled for this VM (once stopped, you can switch it to auto-boot on the VM card above); if Recovery 26.7.3 is not listed in the menu (e.g. HideAuxiliary=true), press Space to show auxiliary entries.',
+      resultTipBootMenuImportShown: 'This imported VM currently keeps the OpenCore boot menu visible (once stopped, you can switch it to auto-boot on the VM card above); if Recovery 26.7.3 is not listed in the menu (e.g. HideAuxiliary=true), press Space to show auxiliary entries.',
+      resultTipBootMenuImportAuto: 'This imported VM is currently set to skip the OpenCore boot menu and boot straight into macOS; to enter Recovery 26.7.3, press Esc / 0 at boot or toggle “Show OpenCore boot menu” on the stopped VM card above. If Recovery is not listed in the menu (e.g. HideAuxiliary=true), press Space to show auxiliary entries.',
+      resultTipBootMenuImportUnknown: 'When omitted during import, the original EFI boot menu setting is preserved; to enter Recovery 26.7.3, press Esc / 0 at boot (if Recovery 26.7.3 is not listed in the menu, e.g. HideAuxiliary=true, press Space to show auxiliary entries). To toggle the OpenCore boot menu directly on the VM card, stop the VM and provide the corresponding EFI directory via “Repair Boot” first.',
+      resultTipBootMenuUnknown: 'To enter Recovery 26.7.3, press Esc / 0 at boot or enable “Show OpenCore boot menu” on the stopped VM card above. If Recovery is not listed in the menu (e.g. HideAuxiliary=true), press Space to show auxiliary entries.',
+      resultTipLiquidGlass: 'If you see UI flicker (macOS 27 Liquid Glass) or high-res lag, enable “Reduce transparency” and “Reduce motion” in guest System Settings → Accessibility → Display, switch to 1920×1080 with fixed guest display mode, or after updating the engine, run “Repair Boot” with “Inject current runtime Reims GPU kexts” checked and apply repair.',
       cacheTitle: 'Cache & Temp Storage',
       cacheSafetyNote: 'Safe cleanup only removes plugin caches and stale temp folders; it never touches VM disks, OpenCore images, or external files you picked manually.',
       cacheDirLabel: 'Cache dir:',
@@ -952,6 +1000,25 @@
   function canChangeVMLogging(vm) {
     if (!vm || typeof vm !== 'object') return false;
     return vm.canChangeLogging === true;
+  }
+
+  function canChangeVMBootMenu(vm) {
+    if (!vm || typeof vm !== 'object') return false;
+    if (vm.canChangeBootMenu !== true) return false;
+    const st = String(vm.state || '').toLowerCase();
+    if (st === 'running' || vm.suspended) return false;
+    return true;
+  }
+
+  function resolveResultBootMenuTipKey(mode, showBootMenu) {
+    const isImport = String(mode || '').trim().toLowerCase() === 'import';
+    if (showBootMenu === false) {
+      return isImport ? 'resultTipBootMenuImportAuto' : 'resultTipBootMenu';
+    }
+    if (showBootMenu === true) {
+      return isImport ? 'resultTipBootMenuImportShown' : 'resultTipBootMenuBuildShown';
+    }
+    return isImport ? 'resultTipBootMenuImportUnknown' : 'resultTipBootMenuUnknown';
   }
 
   function isDisplayFixedModeSupported(status) {
@@ -1569,6 +1636,11 @@
       changedLoggingTo: false,
       changeLoggingError: '',
       changeLoggingErrorVMName: '',
+      changingBootMenuVMName: '',
+      changedBootMenuVMName: '',
+      changedBootMenuTo: false,
+      changeBootMenuError: '',
+      changeBootMenuErrorVMName: '',
 
       // Diagnostic & guide command copy feedback
       diagCopied: false,
@@ -2312,6 +2384,10 @@
       state.changedLoggingTo = false;
       state.changeLoggingError = '';
       state.changeLoggingErrorVMName = '';
+      state.changedBootMenuVMName = '';
+      state.changedBootMenuTo = false;
+      state.changeBootMenuError = '';
+      state.changeBootMenuErrorVMName = '';
     }
 
     function isLockedVMActionBusy() {
@@ -2321,7 +2397,8 @@
         || state.syncingGPUVMName
         || state.changingControllerVMName
         || state.changingDisplayModeVMName
-        || state.changingLoggingVMName,
+        || state.changingLoggingVMName
+        || state.changingBootMenuVMName,
       );
     }
 
@@ -2782,6 +2859,59 @@
       }
     }
 
+    async function setVMBootMenu(vmName, showBootMenu) {
+      const name = String(vmName || '').trim();
+      if (!name) return null;
+      if (isLockedVMActionBusy() || isOperationActive(state.operation)) return null;
+      const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+      const target = lockedVMs.find((vm) => vm && vm.name === name);
+      if (!target || !canChangeVMBootMenu(target)) return null;
+      const nextVal = typeof showBootMenu === 'boolean'
+        ? showBootMenu
+        : !Boolean(target.showBootMenu);
+
+      state.changingBootMenuVMName = name;
+      clearLockedVMFeedback();
+      notify();
+
+      try {
+        const out = await bridge.call('command.invoke', {
+          command: 'set-vm-boot-menu',
+          args: { name, showBootMenu: nextVal, dataRoot: '' },
+        });
+        if (destroyed) return null;
+        if (out && out.ok === false) {
+          state.changeBootMenuError = out.error || 'Failed to switch OpenCore boot menu';
+          state.changeBootMenuErrorVMName = name;
+          state.changingBootMenuVMName = '';
+          notify();
+          return out;
+        }
+        const applied = (out && typeof out.showBootMenu === 'boolean') ? out.showBootMenu : nextVal;
+        state.changedBootMenuVMName = name;
+        state.changedBootMenuTo = applied;
+        state.changeBootMenuError = '';
+        state.changeBootMenuErrorVMName = '';
+        const latestLocked = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
+        const latestTarget = latestLocked.find((vm) => vm && vm.name === name) || target;
+        if (latestTarget) {
+          latestTarget.showBootMenu = applied;
+        }
+        state.changingBootMenuVMName = '';
+        await refreshStatus();
+        return out;
+      } catch (err) {
+        if (destroyed) return null;
+        state.changedBootMenuVMName = '';
+        state.changedBootMenuTo = false;
+        state.changeBootMenuError = err && err.message ? err.message : String(err);
+        state.changeBootMenuErrorVMName = name;
+        state.changingBootMenuVMName = '';
+        notify();
+        return null;
+      }
+    }
+
     async function writeClipboardText(text, shouldContinue) {
       let ok = false;
       const bridgeInvoke = bridge && (typeof bridge.invoke === 'function'
@@ -3096,6 +3226,7 @@
         });
       }
       on('guide-open-kdk', 'click', () => { void openGuideDoc('kdk'); });
+      on('guide-open-releases', 'click', () => { void openGuideDoc('releases'); });
       on('guide-link-docs', 'click', () => { void openGuideDoc('guide'); });
       on('guide-link-troubleshoot', 'click', () => { void openGuideDoc('troubleshooting'); });
       on('btn-canceled-back', 'click', () => clearOperation());
@@ -3205,6 +3336,12 @@
           if (loggingToggleBtn && !loggingToggleBtn.disabled) {
             const vmName = loggingToggleBtn.getAttribute('data-vm-logging-toggle');
             void setVMLogging(vmName);
+            return;
+          }
+          const bootMenuToggleBtn = target.closest('[data-vm-boot-menu-toggle]');
+          if (bootMenuToggleBtn && !bootMenuToggleBtn.disabled) {
+            const vmName = bootMenuToggleBtn.getAttribute('data-vm-boot-menu-toggle');
+            void setVMBootMenu(vmName);
           }
         });
 
@@ -3487,6 +3624,7 @@
       const guideUrls = GUIDE_DOC_URLS[normalizeLocale(state.locale)] || GUIDE_DOC_URLS['en-US'];
       const guideDocButtons = [
         { el: el('guide-open-kdk'), key: 'kdk', labelKey: 'guideOpenKdk', url: guideUrls.kdk },
+        { el: el('guide-open-releases'), key: 'releases', labelKey: 'guideOpenReleases', url: guideUrls.releases },
         { el: el('guide-link-docs'), key: 'guide', labelKey: 'guideLinkDocs', url: guideUrls.guide },
         { el: el('guide-link-troubleshoot'), key: 'troubleshooting', labelKey: 'guideLinkTroubleshoot', url: guideUrls.troubleshooting },
       ];
@@ -3802,6 +3940,15 @@
                 attr: ['data-vm-logging-badge', vm.name || ''],
               });
             }
+            const hasBootMenuField = typeof vm.showBootMenu === 'boolean';
+            const vmShowBootMenu = vm.showBootMenu === true;
+            if (hasBootMenuField) {
+              vmSpecs.push({
+                text: t(vmShowBootMenu ? 'vmBootMenuShown' : 'vmBootMenuAuto'),
+                cls: vmShowBootMenu ? 'gg-badge gg-badge-warn' : 'gg-badge gg-badge-muted',
+                attr: ['data-vm-boot-menu-badge', vm.name || ''],
+              });
+            }
             if (vmSpecs.length > 0) {
               const specsRow = doc.createElement('div');
               specsRow.className = 'gg-locked-vm-specs';
@@ -3902,7 +4049,8 @@
 
               const hasDisplayCapability = Boolean(st && typeof st.displayFixedModeSupported === 'boolean');
               const hasLoggingCapability = typeof vm.canChangeLogging === 'boolean';
-              if (hasDisplayCapability || hasLoggingCapability) {
+              const hasBootMenuCapability = typeof vm.canChangeBootMenu === 'boolean' || typeof vm.showBootMenu === 'boolean';
+              if (hasDisplayCapability || hasLoggingCapability || hasBootMenuCapability) {
                 const togglesBar = doc.createElement('div');
                 togglesBar.className = 'gg-vm-toggles-bar';
                 togglesBar.setAttribute('data-vm-toggles-bar', vm.name || '');
@@ -3946,6 +4094,23 @@
                   togglesActions.appendChild(loggingToggleBtn);
                 }
 
+                const canChangeBoot = hasBootMenuCapability ? canChangeVMBootMenu(vm) : false;
+                if (hasBootMenuCapability) {
+                  const isChangingBoot = state.changingBootMenuVMName === vm.name;
+                  const bootMenuToggleBtn = doc.createElement('button');
+                  bootMenuToggleBtn.type = 'button';
+                  bootMenuToggleBtn.className = 'gg-btn gg-btn-sm';
+                  bootMenuToggleBtn.setAttribute('data-vm-boot-menu-toggle', vm.name || '');
+                  bootMenuToggleBtn.disabled = busyLockedAction || !canChangeBoot;
+                  bootMenuToggleBtn.textContent = isChangingBoot
+                    ? t('vmBootMenuApplying')
+                    : (vmShowBootMenu ? t('vmBootMenuAutoBtn') : t('vmBootMenuShowBtn'));
+                  if (!canChangeBoot) {
+                    bootMenuToggleBtn.title = isVMSuspended ? t('vmBootMenuSuspendedHint') : t('vmBootMenuUnavailableHint');
+                  }
+                  togglesActions.appendChild(bootMenuToggleBtn);
+                }
+
                 togglesBar.appendChild(togglesActions);
                 if (hasDisplayCapability && !displayFixedSupported) {
                   const displayHint = doc.createElement('div');
@@ -3953,6 +4118,13 @@
                   displayHint.setAttribute('data-vm-display-hint', vm.name || '');
                   displayHint.textContent = t('vmDisplayModeUnsupportedHint');
                   togglesBar.appendChild(displayHint);
+                }
+                if (hasBootMenuCapability && !canChangeBoot) {
+                  const bootMenuHint = doc.createElement('div');
+                  bootMenuHint.className = 'gg-vm-ctrl-hint gg-warn-text';
+                  bootMenuHint.setAttribute('data-vm-boot-menu-hint', vm.name || '');
+                  bootMenuHint.textContent = isVMSuspended ? t('vmBootMenuSuspendedHint') : t('vmBootMenuUnavailableHint');
+                  togglesBar.appendChild(bootMenuHint);
                 }
                 item.appendChild(togglesBar);
               }
@@ -4120,7 +4292,9 @@
           || state.changedDisplayModeVMName
           || state.changeDisplayModeError
           || state.changedLoggingVMName
-          || state.changeLoggingError,
+          || state.changeLoggingError
+          || state.changedBootMenuVMName
+          || state.changeBootMenuError,
         );
         setHidden(fbWrap, !hasFeedback);
         if (hasFeedback && fbBox) {
@@ -4160,6 +4334,12 @@
             setText(el('locked-vm-feedback-text'), t('vmLoggingFailed', {
               name: state.changeLoggingErrorVMName || '',
               err: state.changeLoggingError,
+            }));
+          } else if (state.changeBootMenuError) {
+            fbBox.classList.add('gg-notice-error');
+            setText(el('locked-vm-feedback-text'), t('vmBootMenuFailed', {
+              name: state.changeBootMenuErrorVMName || '',
+              err: state.changeBootMenuError,
             }));
           } else if (state.launchedVMName) {
             fbBox.classList.add('gg-notice-ok');
@@ -4214,6 +4394,14 @@
               el('locked-vm-feedback-text'),
               t(state.changedLoggingTo ? 'vmLoggingSucceededOn' : 'vmLoggingSucceededOff', {
                 name: state.changedLoggingVMName,
+              }),
+            );
+          } else if (state.changedBootMenuVMName) {
+            fbBox.classList.add('gg-notice-ok');
+            setText(
+              el('locked-vm-feedback-text'),
+              t(state.changedBootMenuTo ? 'vmBootMenuSucceededShow' : 'vmBootMenuSucceededAuto', {
+                name: state.changedBootMenuVMName,
               }),
             );
           }
@@ -4605,6 +4793,13 @@
               attr: ['data-result-logging', res.logsEnabled ? 'on' : 'quiet'],
             });
           }
+          if (typeof res.showBootMenu === 'boolean') {
+            badges.push({
+              text: t(res.showBootMenu ? 'vmBootMenuShown' : 'vmBootMenuAuto'),
+              cls: res.showBootMenu ? 'gg-badge gg-badge-warn' : 'gg-badge gg-badge-muted',
+              attr: ['data-result-boot-menu', res.showBootMenu ? 'shown' : 'auto'],
+            });
+          }
           setHidden(resConfigEl, badges.length === 0);
           for (const b of badges) {
             const span = doc.createElement('span');
@@ -4618,6 +4813,8 @@
         const fallbackMsg = (res.diskControllerFallback && String(res.diskControllerFallback).trim()) || '';
         setHidden(el('result-controller-fallback'), !fallbackMsg);
         setText(el('result-controller-fallback-text'), fallbackMsg);
+
+        setText(el('result-tip-boot-menu'), t(resolveResultBootMenuTipKey(op.mode || state.mode, res.showBootMenu)));
 
         renderTimingChips('result-timings', op.timings, op.elapsedSeconds);
 
@@ -5267,6 +5464,7 @@
       setVMDiskController,
       setVMDisplayMode,
       setVMLogging,
+      setVMBootMenu,
       copyDiagnosticSummary,
       copyGuideCommand,
       openGuideDoc,
@@ -5342,6 +5540,8 @@
     canChangeVMDiskController,
     canChangeVMDisplayMode,
     canChangeVMLogging,
+    canChangeVMBootMenu,
+    resolveResultBootMenuTipKey,
     isDisplayFixedModeSupported,
     isSVGAOnlyGraphics,
     isSameVolumeZeroCopy,

@@ -21,6 +21,7 @@ const (
 )
 
 const customOpenCoreFile = ".reims-go-custom-opencore.json"
+const vmOperationLock = ".reims-go-vm-operation.lock"
 
 type CustomOpenCoreMeta struct {
 	Schema           int    `json:"schema"`
@@ -33,8 +34,10 @@ type CustomOpenCoreMeta struct {
 	Donor            string `json:"donor_vm,omitempty"`
 	IPSW             string `json:"source_ipsw,omitempty"`
 	OpenCoreSHA256   string `json:"opencore_sha256,omitempty"`
+	EFITreeSHA256    string `json:"efiTreeSHA256,omitempty"`
 	BackupFile       string `json:"backup_file,omitempty"`
 	FixedDisplayMode bool   `json:"fixedDisplayMode,omitempty"`
+	ShowBootMenu     *bool  `json:"showBootMenu,omitempty"`
 	record           map[string]json.RawMessage
 }
 
@@ -120,7 +123,7 @@ func (meta CustomOpenCoreMeta) OpenCoreStatus(ctx context.Context, dir string) (
 }
 
 func openCoreHash(ctx context.Context, path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := openSharedRead(path)
 	if err != nil {
 		return "", err
 	}
@@ -132,7 +135,7 @@ func openCoreHash(ctx context.Context, path string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
-func (meta *CustomOpenCoreMeta) stageOpenCoreBackup(ctx context.Context, source, stage string) error {
+func (meta *CustomOpenCoreMeta) stageOpenCoreBackup(ctx context.Context, source, stage, efi string) error {
 	backup := filepath.Join(stage, openCoreBackup)
 	if err := copyFile(ctx, source, backup); err != nil {
 		return err
@@ -142,6 +145,12 @@ func (meta *CustomOpenCoreMeta) stageOpenCoreBackup(ctx context.Context, source,
 		return err
 	}
 	meta.BackupFile, meta.OpenCoreSHA256 = openCoreBackup, hash
+	if efi != "" {
+		meta.EFITreeSHA256, err = efiTreeHash(ctx, efi)
+		if err != nil {
+			return err
+		}
+	}
 	var raw []byte
 	if meta.record == nil {
 		raw, err = json.MarshalIndent(meta, "", "  ")
@@ -152,8 +161,15 @@ func (meta *CustomOpenCoreMeta) stageOpenCoreBackup(ctx context.Context, source,
 			"reims_kexts_injected": json.RawMessage(strconv.FormatBool(meta.Injected)),
 			"runtime_commit":       json.RawMessage(strconv.Quote(meta.RuntimeCommit)),
 		}
+		if meta.ShowBootMenu != nil {
+			updates["showBootMenu"] = json.RawMessage(strconv.FormatBool(*meta.ShowBootMenu))
+		}
+		if meta.EFITreeSHA256 != "" {
+			updates["efiTreeSHA256"] = json.RawMessage(strconv.Quote(meta.EFITreeSHA256))
+		}
 		for key := range meta.record {
-			if _, replaced := updates[strings.ToLower(key)]; replaced {
+			if _, replaced := updates[strings.ToLower(key)]; replaced || strings.EqualFold(key, "showBootMenu") ||
+				strings.EqualFold(key, "efiConfigSHA256") || strings.EqualFold(key, "efiTreeSHA256") {
 				delete(meta.record, key)
 			}
 		}
@@ -172,7 +188,7 @@ func (meta *CustomOpenCoreMeta) stageOpenCoreBackup(ctx context.Context, source,
 }
 
 func lockVMOperation(dir string) (func(), error) {
-	file, err := os.OpenFile(filepath.Join(dir, ".reims-go-vm-operation.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(filepath.Join(dir, vmOperationLock), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +246,10 @@ func (r Runtime) lockOpenCoreVM(ctx context.Context, name string) (_ VMDetail, _
 			release()
 		}
 	}()
+	if err := vm.recoverOpenCoreUpdate(); err != nil {
+		return VMDetail{}, CustomOpenCoreMeta{}, nil, err
+	}
+	cleanOrphanedOpenCoreStages(vm.Dir)
 	meta, err := vm.LockMeta()
 	if errors.Is(err, os.ErrNotExist) || err == nil && !meta.Locked {
 		return VMDetail{}, CustomOpenCoreMeta{}, nil, fmt.Errorf("%s does not use locked OpenCore", name)
@@ -242,6 +262,48 @@ func (r Runtime) lockOpenCoreVM(ctx context.Context, name string) (_ VMDetail, _
 	}
 	detail, err := r.showVM(ctx, vm)
 	return detail, meta, release, err
+}
+
+type LockedOpenCoreStatus struct {
+	Meta          CustomOpenCoreMeta
+	BackupReady   bool
+	Tampered      bool
+	ShowBootMenu  *bool
+	HasBootConfig bool
+}
+
+func (vm VM) LockedOpenCoreStatus(ctx context.Context) (LockedOpenCoreStatus, error) {
+	return vm.lockedOpenCoreStatus(ctx, vm.LockMeta)
+}
+
+func (vm VM) lockedOpenCoreStatus(ctx context.Context, readMeta func() (CustomOpenCoreMeta, error)) (LockedOpenCoreStatus, error) {
+	if vm.Dir == "" {
+		return LockedOpenCoreStatus{}, os.ErrNotExist
+	}
+	journal := filepath.Join(vm.Dir, openCoreJournal)
+	_, journalErr := os.Stat(journal)
+	meta, err := readMeta()
+	if journalErr != nil && err != nil {
+		_, journalErr = os.Stat(journal)
+		if errors.Is(err, os.ErrNotExist) && errors.Is(journalErr, os.ErrNotExist) {
+			meta, err = readMeta()
+		}
+	}
+	if journalErr == nil {
+		// The metadata can be between renames while the journal exists.
+		if err != nil {
+			meta = CustomOpenCoreMeta{}
+		}
+		meta.Locked = true
+		backupReady := exists(meta.backupPath(vm.Dir)) || exists(filepath.Join(vm.Dir, openCoreEFI))
+		return LockedOpenCoreStatus{Meta: meta, BackupReady: backupReady, Tampered: true}, nil
+	}
+	if err != nil || !meta.Locked {
+		return LockedOpenCoreStatus{}, err
+	}
+	backupReady, tampered, _ := meta.OpenCoreStatus(ctx, vm.Dir)
+	show, configExists := vm.BootMenuStatus(meta)
+	return LockedOpenCoreStatus{meta, backupReady, tampered, show, configExists}, nil
 }
 
 func restoreOpenCore(ctx context.Context, dir string, meta CustomOpenCoreMeta) (bool, error) {

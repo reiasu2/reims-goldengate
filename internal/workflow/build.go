@@ -141,6 +141,9 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	}
 	req.DiskPath, req.EFIDir, req.DonorName, req.IPSWPath = session.Disk, efi, args.DonorName, inputs.Files["restore-ipsw"]
 	req.OwnedBuiltDisk, req.BuiltDiskSizeGiB = true, size
+	if req.ShowBootMenu == nil {
+		req.ShowBootMenu = new(bool)
+	}
 	w.progress(op, goldengate.StepUpload, 95, "Importing Golden Gate disk and OpenCore")
 	return rt.Import(ctx, req)
 }

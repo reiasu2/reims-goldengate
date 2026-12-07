@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) 完整技术参考与命令行手册
 
-本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate`（`0.1.0-alpha.7`）的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 13 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
+本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate`（`0.1.0-alpha.8`）的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
 
 ---
 
@@ -12,7 +12,7 @@
 
 ### 1. 插件身份与宿主接口契约
 
-- **清单标识**：`schema: 1`，插件 ID `reims.goldengate`，版本 `0.1.0-alpha.7`，目标平台 `windows-x64`。
+- **清单标识**：`schema: 1`，插件 ID `reims.goldengate`，版本 `0.1.0-alpha.8`，目标平台 `windows-x64`。
 - **宿主兼容性（零主仓 PR 依赖）**：直接兼容公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`），无需等待上游主仓库合入额外 PR。
 - **双组件结构**：
   - 原生 L3 可执行文件 `bin/reims-goldengate.exe`：同时承担 Reims-Go 标准 JSON-RPC Sidecar 与终端前台直连 CLI。
@@ -157,7 +157,7 @@
 - **按卷精确预检公式**（设 `S = diskSizeGiB`，按 Windows 实际卷标识归并计算）：
   - **独立工作卷**（`workDir`，留空默认落入 `<pluginDataDir>`）：**`max(120, S + 72) GiB`**
   - **独立目标卷**（`targetDir`，留空默认落入 `<dataRoot>/data/reims-ctl/vms/<name>`；若设置 `REIMS_CTL_DATA_DIR` 则为 `<REIMS_CTL_DATA_DIR>/vms/<name>`）：**`max(120, S + 8) GiB`**
-  - **工作卷与目标卷同盘**：**`max(120, S + 72, S + 8) GiB`**（`0.1.0-alpha.7` 对插件自产且容量精确匹配 `diskSizeGiB` 的同卷独立 `qcow2` 系统盘采用零复制原子接管 `zeroCopyTakeover: true`，省去约 `42 GiB` NTFS 导入复制）
+  - **工作卷与目标卷同盘**：**`max(120, S + 72, S + 8) GiB`**（同卷构建对插件自产且容量精确匹配 `diskSizeGiB` 的独立 `qcow2` 系统盘采用零复制原子接管 `zeroCopyTakeover: true`，省去约 `42 GiB` NTFS 导入复制）
   - **缓存目录叠加规则**：若 `<pluginDataDir>/cache/` 与上述某卷位于同一分区，在该卷门槛上叠加**尚未下载的缺失缓存字节**（关闭自动下载 IPSW 时不计自动 IPSW 预算；自定义 Release Manifest 模式不计默认 PSP 与 Tahoe 安装包；只读 `status` 默认按开启自动下载 IPSW 估算 `cacheMissingBytes`）。若 `<pluginDataDir>/cache/` 位于独立分区，则对该缓存分区单独核算。
 - **运行期、回退复制与客体附加检查**：供体运行期间每 5 秒轮询要求工作卷至少保留 **`2 GiB`** 可用空间；外部磁盘 `import`（始终复制源文件，绝不移动用户原盘，`zeroCopyTakeover: false`）、跨卷构建或同卷零复制接管失败回退复制时，在实际复制前按磁盘镜像文件的真实字节大小校验目标卷可用空间；供体客体脚本另按十进制 GB 检查临时卷 `16 GB` 下限与 `90 + 125 + 16 GB` 入场预算。
 
@@ -187,7 +187,7 @@
 
 ---
 
-## 五、命令行与 JSON-RPC 参考（全部 13 条命令）
+## 五、命令行与 JSON-RPC 参考（全部 14 条命令）
 
 ### 1. 双入口机制与宿主 `reims-go plugin run` 30 秒限制
 
@@ -219,27 +219,28 @@
   - `stdout`：至多输出单行 JSON（参数/用法错误或查询未命中时为空，`--help` 例外输出帮助文本）；`stderr`：输出实时阶段进度、`operationId` 与诊断信息。
   - 退出码：`0` 成功（含已提交注册但带 `operation.result.startError` 的 `done`，或 `--help`）；`1` 执行失败、查询未命中（`GG_OPERATION_NOT_FOUND`）或任务以 `error`/`interrupted` 结束；`2` 任务创建前的 CLI 语法/参数校验错误；`130` 注册提交前被 `Ctrl+C` 取消。
 
-### 3. 全部 13 条命令完整规范
+### 3. 全部 14 条命令完整规范
 
 `build` 与 `import` 共用参数规则：
 - `name`（必填）：以字母或数字开头，长度 `1–64`，允许字母、数字、`.`、`_`、`-`，不能以句点结尾，禁止 Windows 保留设备名（`CON`、`PRN`、`AUX`、`NUL`、`COM1–9`、`LPT1–9`）。
 - `operationId`（可选）：语法规则同上，大小写不敏感判重且绝不覆盖已有记录；省略时自动生成 `op-…`。
-- 硬件与运行参数：`dataRoot`、`targetDir`（默认 `<dataRoot>/data/reims-ctl/vms/<name>`，支持 `REIMS_CTL_DATA_DIR` 覆盖，显式指定 `targetDir` 时可保存在其他路径）、`ipswPath`、`cpus`（整数 `0–65535`，`0` 或省略交由运行时决定）、`memory`（如 `8G`、`8192M`，省略交由运行时决定）、`resolution`（如 `1920x1080`，省略交由运行时决定）、`gpu`（如 `auto` 或物理显卡名，空串不传给运行时）、`diskController`（`nvme` / `virtio` / `ahci`，空串默认 `nvme`；旧版不支持 `--disk-controller` 的运行时保留其创建的实际控制器，与请求不同时写入 `operation.result.diskControllerFallback`）、`injectReimsGPU`（布尔，CLI 与 `import` 省略默认 `false` 即 `vmware-svga`，面板「从供体构建」在预编译驱动就绪时默认 `true` 即 `reims-vgpu`）、`fixedDisplayMode`（布尔，默认 `false`；将固定客体像素开关持久化到 `.reims-go-custom-opencore.json`，仅对 `reims-vgpu` 虚拟机在支持 `display-fixed-mode` 的运行时经 `launch-vm` 启动时生效）、`logsEnabled`（布尔，默认 `false`；默认关闭客体诊断串口日志以启用日用安静模式，旧版不支持 `--logs` 的运行时在构建/导入时忽略该开关并回报实际值）、`start`（布尔，默认 `false`）、`wait`（布尔，RPC 默认 `false`，直连 CLI 默认 `true`）。
-- `operation.result`（`BuildResult`）结果字段：`name`、`dir`、`diskPath`、`openCorePath`、`efiPath`、`reimsGPUInjected`、`fixedDisplayMode`、`logsEnabled`、`zeroCopyTakeover`（同卷 `build` 成功零复制接管自产 `qcow2` 时为 `true`，外部 `import` 或回退复制时为 `false`）、`startError`、`diskControllerFallback`（`omitempty`），以及硬件概况 `diskController`、`cpus`、`memory`、`resolution`、`gpu`、`graphics`。
+- 硬件与运行参数：`dataRoot`、`targetDir`（默认 `<dataRoot>/data/reims-ctl/vms/<name>`，支持 `REIMS_CTL_DATA_DIR` 覆盖，显式指定 `targetDir` 时可保存在其他路径）、`ipswPath`、`cpus`（整数 `0–65535`，`0` 或省略交由运行时决定）、`memory`（如 `8G`、`8192M`，省略交由运行时决定）、`resolution`（如 `1920x1080`，省略交由运行时决定）、`gpu`（如 `auto` 或物理显卡名，空串不传给运行时）、`diskController`（`nvme` / `virtio` / `ahci`，空串默认 `nvme`；旧版不支持 `--disk-controller` 的运行时保留其创建的实际控制器，与请求不同时写入 `operation.result.diskControllerFallback`）、`injectReimsGPU`（布尔，CLI 与 `import` 省略默认 `false` 即 `vmware-svga`，面板「从供体构建」在预编译驱动就绪时默认 `true` 即 `reims-vgpu`）、`fixedDisplayMode`（布尔，默认 `false`；将固定客体像素开关持久化到 `.reims-go-custom-opencore.json`，仅对 `reims-vgpu` 虚拟机在支持 `display-fixed-mode` 的运行时经 `launch-vm` 启动时生效）、`logsEnabled`（布尔，默认 `false`；默认关闭客体诊断串口日志以启用日用安静模式，旧版不支持 `--logs` 的运行时在构建/导入时忽略该开关并回报实际值）、`showBootMenu`（可选布尔或 `"true"`/`"false"`；`build` 省略时默认 `false`，在最终目标成品 OpenCore 打包阶段写入 `Misc.Boot.ShowPicker = false` 与 `Misc.Boot.Timeout = 3` 自动跳过菜单，且绝不修改 Tahoe 供体快照 EFI；`import` 省略时保持导入 EFI 原有的 `ShowPicker` / `Timeout` 不变，显式传入 `false` 或 `true` 时分别写入 `ShowPicker=false, Timeout=3` 或 `ShowPicker=true, Timeout=15`）、`start`（布尔，默认 `false`）、`wait`（布尔，RPC 默认 `false`，直连 CLI 默认 `true`）。
+- `operation.result`（`BuildResult` / `ImportResult`）结果字段：`name`、`dir`、`diskPath`、`openCorePath`、`efiPath`、`reimsGPUInjected`、`fixedDisplayMode`、`logsEnabled`、`showBootMenu`（`*bool`，`omitempty`，反映实际打包后的启动菜单状态）、`zeroCopyTakeover`（同卷 `build` 成功零复制接管自产 `qcow2` 时为 `true`，外部 `import` 或回退复制时为 `false`）、`startError`、`diskControllerFallback`（`omitempty`），以及硬件概况 `diskController`、`cpus`、`memory`、`resolution`、`gpu`、`graphics`。
 
 | 命令 ID | 清单标题（中文 / 英文） | 模式 | 参数、默认值与返回字段 |
 | :--- | :--- | :--- | :--- |
-| `status` | Golden Gate 状态 / Golden Gate status | 同步 | 可选 `dataRoot`。返回运行时兼容性、`displayFixedModeSupported`、`prebuiltKextsReady`、输入预检 7 字段、`spaceBudget`（含 `sameVolumeUsesZeroCopy: true`）、`cacheSummary`、`host`、`donors`、`lockedVMs`（含显示/日志状态与可改标志）及当前进程 `activeOperation`。 |
+| `status` | Golden Gate 状态 / Golden Gate status | 同步 | 可选 `dataRoot`。返回运行时兼容性、`displayFixedModeSupported`、`prebuiltKextsReady`、输入预检 7 字段、`spaceBudget`（含 `sameVolumeUsesZeroCopy: true`）、`cacheSummary`、`host`、`donors`、`lockedVMs`（含显示、日志与启动菜单状态及停机可改标志）及当前进程 `activeOperation`。 |
 | `pick-path` | 选择文件或目录 / Choose a file or directory | 同步 | 必填 `kind`（`file` 或 `dir`）；可选 `title`、`filter`、`initialPath`（默认 `""`）。打开原生 Windows 对话框，返回 `path`、`name`、`canceled`。 |
 | `inspect-ipsw` | 检查 IPSW / Inspect IPSW | 同步 | 必填 `ipswPath`。读取本地 Restore IPSW 的 `BuildManifest` 元数据，返回 `name`、`sizeBytes`、`version`、`build`、`supported`、`reason`（完整 SHA-256 在实际构建阶段核验）。 |
-| `build` | 构建 Golden Gate 虚拟机 / Build Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、`diskController`）。必填 `name`、`donorName`（大小写不敏感且不可与 `name` 相同）；可选 `sshUser`、`sshKeyPath`、`downloadIPSW`（默认 `false`）、`ipswPath`（与 `downloadIPSW=true` 互斥，均省略时读规范缓存）、`kdkPath`（省略读规范缓存）、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`（默认 `false`）、`diskSizeGiB`（整数 `>= 80`，**CLI 省略默认 `80`，GUI 面板默认 `128`**）、`workDir`（省略默认 `<pluginDataDir>`）。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`zeroCopyTakeover`）。 |
-| `import` | 导入 Golden Gate 虚拟机 / Import Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、`diskController`）。必填 `name`、`diskPath`（`qcow2`/`img`/`vmdk`/`raw`）；`openCorePath`（`qcow2`/`img`/`raw`）与 `efiDir` **至少提供一项**（`efiDir` 须为包含 `EFI/` 子目录的**上一级目录**，其下含 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist` 与 `EFI/OC/Kexts/HaoExec.kext`）；可选 `ovmfDir`、`ipswPath`。`injectReimsGPU`（默认 `false`）在运行时预编译 kext 就绪时，**既支持 `efiDir` 也支持可提取 EFI 的 `openCorePath`**。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`，且外部磁盘固定复制 `zeroCopyTakeover: false`）。 |
+| `build` | 构建 Golden Gate 虚拟机 / Build Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、默认 `false` 的 `showBootMenu`、`diskController`）。必填 `name`、`donorName`（大小写不敏感且不可与 `name` 相同）；可选 `sshUser`、`sshKeyPath`、`downloadIPSW`（默认 `false`）、`ipswPath`（与 `downloadIPSW=true` 互斥，均省略时读规范缓存）、`kdkPath`（省略读规范缓存）、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`（默认 `false`）、`diskSizeGiB`（整数 `>= 80`，**CLI 省略默认 `80`，GUI 面板默认 `128`**）、`workDir`（省略默认 `<pluginDataDir>`）。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`、`zeroCopyTakeover`）。 |
+| `import` | 导入 Golden Gate 虚拟机 / Import Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、省略时保留导入 EFI 原菜单设置的 `showBootMenu`、`diskController`）。必填 `name`、`diskPath`（`qcow2`/`img`/`vmdk`/`raw`）；`openCorePath`（`qcow2`/`img`/`raw`）与 `efiDir` **至少提供一项**（`efiDir` 须为包含 `EFI/` 子目录的**上一级目录**，其下含 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist` 与 `EFI/OC/Kexts/HaoExec.kext`）；可选 `ovmfDir`、`ipswPath`。`injectReimsGPU`（默认 `false`）在运行时预编译 kext 就绪时，**既支持 `efiDir` 也支持可提取 EFI 的 `openCorePath`**。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`，且外部磁盘固定复制 `zeroCopyTakeover: false`）。 |
 | `operation-status` | 操作进度 / Operation status | 同步 | 可选 `operationId`。省略或传空仅返回当前进程自身的 `running`/`canceling` 任务（封装为 `{"operation": <state\|null>}`，并刷新宿主 5 分钟空闲计时器）；显式传 `operationId` 可跨进程读取 `<pluginDataDir>/operations/<id>.json` 并返回 `{"operation": <state>}`（他进程活跃持有时 `cancelable: false`；不存在报 `-32004 GG_OPERATION_NOT_FOUND`，非法 ID 报 `-32602`）。 |
 | `cancel` | 取消操作 / Cancel operation | 同步（仅持有者） | **命令名固定为 `cancel`**（不存在 `cancel-operation`）。必填 `operationId`。仅发起该任务的进程可执行协作取消；其他进程调用会收到前往原面板或原终端按 `Ctrl+C` 的提示。 |
 | `launch-vm` | 启动锁定虚拟机 / Start a locked VM | 同步 | 必填 `name`；可选 `dataRoot`、`fixedDisplayMode`（布尔，非 `null`；显式传入时要求该锁定 Golden Gate 虚拟机完全停机、无 PID、无挂起状态，先原子更新 `.reims-go-custom-opencore.json` 再启动；省略时沿用已保存设置）。按需先同步 Reims GPU kext、校验/恢复锁定 OpenCore 备份，并在开启固定分辨率且虚拟机为 `reims-vgpu`、运行时支持 `display-fixed-mode` 时注入 `REIMS_VGPU_WINDOW_FIXED_MODE=1`，返回 `ok`、`started`、`name`、`restored`、`gpuSynced`、`fixedDisplayModeApplied` 与 `error`。 |
 | `set-vm-disk-controller` | 切换虚拟机磁盘控制器 / Change VM disk controller | 同步 | 必填 `name` 与 `diskController`（`nvme` \| `virtio` \| `ahci`，无切换默认值），可选 `dataRoot`。要求虚拟机完全停机、无 PID、无保存挂起状态，且运行时支持 `reims-ctl set <name> --disk-controller <ctrl>`（无自动回退分支）。返回 `ok`、`name`、`diskController`、`previousDiskController`。 |
 | `set-vm-display-mode` | 切换固定客体分辨率 / Toggle fixed guest display resolution | 同步 | 必填 `name` 与 `fixedDisplayMode`（布尔，缺失或传 `null` 均报 `-32602`），可选 `dataRoot`。要求目标为已锁定的 Golden Gate 虚拟机（`kind` 为 `goldengate-*`，非 Golden Gate 自定义引导会被拒绝）且完全停机、无 PID、无保存挂起状态；原子更新 `.reims-go-custom-opencore.json` 供下次 `launch-vm` 冷启动生效（实际生效需 `reims-vgpu` 虚拟机且当前运行时支持 `display-fixed-mode`，面板开关要求 `status.displayFixedModeSupported == true`）。返回 `ok`、`name`、`fixedDisplayMode`、`supportedByRuntime`。 |
 | `set-vm-logging` | 切换虚拟机串口日志 / Toggle VM serial logging | 同步 | 必填 `name` 与 `logsEnabled`（布尔，缺失或传 `null` 均报 `-32602`），可选 `dataRoot`。要求已注册虚拟机完全停机、无 PID、无保存挂起状态，且当前运行时支持 `reims-ctl set <name> --logs <true\|false>`（无旧版回退分支）。返回 `ok`、`name`、`logsEnabled`、`previousLogsEnabled`。 |
+| `set-vm-boot-menu` | 切换 OpenCore 启动菜单 / Toggle OpenCore boot menu | 同步 | 必填 `name` 与 `showBootMenu`（布尔或 `"true"`/`"false"`：`false` 写入 `Misc.Boot.ShowPicker = false` 与 `Misc.Boot.Timeout = 3` 自动跳过启动菜单；`true` 写入 `Misc.Boot.ShowPicker = true` 与 `Misc.Boot.Timeout = 15` 显示 15 秒启动菜单便于选 Recovery）。要求已锁定 Golden Gate 虚拟机完全停机、无 PID、无保存挂起状态、无活跃 `build`/`import`/`clear-cache` 写锁，且具备 `.reims-go-efi/EFI/OC/config.plist`（缺失时返回报错并提示通过 `repair-opencore` 提供 EFI 目录修复）。仅修改 `Misc.Boot.ShowPicker` 与 `Misc.Boot.Timeout`（完整保留其余 OpenCore 键、当前 Reims GPU 驱动注入状态与 APFS 修复），原子重打包并更新 `.reims-go-efi`、`opencore.qcow2`、`.reims-go-custom-opencore.backup.qcow2`、SHA-256 及 `.reims-go-custom-opencore.json`（`showBootMenu`），**绝不修改系统盘或 `OVMF_VARS.fd`**。返回 `ok`、`name`、`showBootMenu`、`previousShowBootMenu`、`timeout`。 |
 | `clear-cache` | 清理 Golden Gate 缓存 / Clear Golden Gate cache | 同步 | **必填非空 `scopes`**（有效值：`downloads`、`partial`、`generated`、`staleWorkspaces`、`all`），**不包含 `dataRoot` 参数**（固定作用于 `--data-dir` 对应的 `<pluginDataDir>`）。直连 CLI 按逗号切分且**不去空格**，须写为 `scopes=downloads,partial` 或 `scopes=all`; JSON-RPC 同时接受字符串数组 `{"scopes":["downloads","partial"]}` 与 CSV 字符串 `{"scopes":"downloads, partial"}`（RPC 字符串分支做 `TrimSpace`）。返回 `ok`、`freedBytes`、`removedCount`、`removed`、`cacheSummary`。 |
 | `repair-opencore` | 修复锁定的 OpenCore / Repair locked OpenCore | 同步 | 必填 `name`，可选 `openCorePath`、`efiDir`（同 `import` 父目录约定：须为包含 `EFI/` 子目录的上一级目录，核验 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist`）、`injectReimsGPU`（默认 `false`）、`dataRoot`。面向已停机的锁定虚拟机：GUI 面板在 `backupReady`（存在备份文件或 `.reims-go-efi`）或「勾选驱动注入且运行时预编译 kext 就绪」时允许留空提交；后端在 `injectReimsGPU=false` 且路径留空时，若备份文件存在会优先校验恢复备份（备份损坏会直接报错，此时须显式传 `openCorePath`/`efiDir` 或走已就绪驱动同步重建），**仅当备份文件不存在且 `.reims-go-efi` 存在时**才回退从 `.reims-go-efi` 重建；`injectReimsGPU=true` 留空时按 `.reims-go-efi` → 有效备份 → 当前 `opencore.qcow2` 重建并更新锁定备份。 |
 
@@ -252,13 +253,14 @@
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.7\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.8\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status
-& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=admin 'sshKeyPath=C:\Users\<user>\.ssh\id_ed25519' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' diskSizeGiB=128 diskController=nvme resolution=1920x1080 fixedDisplayMode=true logsEnabled=false injectReimsGPU=true
+& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=admin 'sshKeyPath=C:\Users\<user>\.ssh\id_ed25519' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' diskSizeGiB=128 diskController=nvme resolution=1920x1080 fixedDisplayMode=true logsEnabled=false showBootMenu=false injectReimsGPU=true
 & $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files' diskController=nvme fixedDisplayMode=true logsEnabled=false injectReimsGPU=true
 & $gg --data-dir $dir operation-status operationId=build-01
 & $gg --data-dir $dir launch-vm name=GoldenGate fixedDisplayMode=true
+& $gg --data-dir $dir set-vm-boot-menu name=GoldenGate showBootMenu=false
 & $gg --data-dir $dir set-vm-disk-controller name=GoldenGate diskController=nvme
 & $gg --data-dir $dir set-vm-display-mode name=GoldenGate fixedDisplayMode=true
 & $gg --data-dir $dir set-vm-logging name=GoldenGate logsEnabled=true
@@ -275,6 +277,7 @@ reims-go plugin run reims.goldengate status
 reims-go plugin run reims.goldengate inspect-ipsw ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
 reims-go plugin run reims.goldengate operation-status operationId=build-01
 reims-go plugin run reims.goldengate launch-vm name=GoldenGate
+reims-go plugin run reims.goldengate set-vm-boot-menu name=GoldenGate showBootMenu=false
 reims-go plugin run reims.goldengate set-vm-disk-controller name=GoldenGate diskController=nvme
 reims-go plugin run reims.goldengate set-vm-display-mode name=GoldenGate fixedDisplayMode=true
 reims-go plugin run reims.goldengate set-vm-logging name=GoldenGate logsEnabled=false
@@ -308,7 +311,7 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 | `sourceInputsMode` | `string` | `"manual-r44"`（旧目录完整验证通过）、`"generated-candidate"`（`cache/generated-source-inputs/` 存在至少一组完整本机生成缓存，构建时核对供体指纹）、`"on-donor"`（本地无可复用集，构建时将在供体现场生成）或 `"unknown"`。 |
 | `cachedPSPReady` | `bool` | 规范路径 `cache/Universal-Binaries.dmg` 或旧路径 `cache/source-inputs/Universal-Binaries.dmg` 具备有效本地大小与 SHA-256 验证证据时为 `true`。 |
 
-### 2. 运行时、硬件、空间预算、缓存摘要与锁定 VM 字段（含 `alpha.6` / `alpha.7` 新增）
+### 2. 运行时、硬件、空间预算、缓存摘要与锁定 VM 字段（含 `0.1.0-alpha.8` 新增）
 
 | 字段组 / 字段名 | 内容说明 |
 | :--- | :--- |
@@ -317,7 +320,7 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 | `spaceBudget` | 报告 `targetMinFreeGiB: 120`、`targetOverheadGiB: 8`、`sameVolumeDiskMultiplier: 1`、`sameVolumeExtraGiB: 72`、`sameVolumeUsesZeroCopy: true`、`workSeparateOverheadGiB: 72`、`workSameVolumeOverheadGiB: 72`（`80 GiB` 基准差值）、`defaultWorkSeparateGiB: 152`、`defaultWorkSameVolumeGiB: 152` 与 `cacheMissingBytes`。任意容量请按第四章实算公式计算。 |
 | `cacheSummary` | 报告 `cacheDir`、`workDir`、`totalBytes`、`activeOperation`，以及 `downloads`、`partial`、`generated`、`staleWorkspaces` 四桶各自的字节数与 `fileCount`。 |
 | `donors[]` | 当前符合停机非挂起条件且非锁定 VM 的候选供体列表（`name`、`state`、`sshUser`、`macOSVersion`）。 |
-| `lockedVMs[]` | 已登记的锁定自定义 OpenCore 虚拟机列表，含 `name`、`state`、`suspended`、`dir`、`build`、`kind`、停机可改与当前开关字段（`canChangeDiskController`、`canChangeDisplayMode` 仅停机无挂起且属 Golden Gate 时为 `true`、`fixedDisplayMode`、`logsEnabled`、`canChangeLogging`）、引导与驱动字段（`backupReady`、`opencoreTampered`、`reimsKextsInjected`、`runtimeCommit`、`gpuSyncNeeded`）以及硬件概况 `diskController`、`cpus`、`memory`、`resolution`、`gpu`、`graphics`。 |
+| `lockedVMs[]` | 已登记的锁定自定义 OpenCore 虚拟机列表，含 `name`、`state`、`suspended`、`dir`、`build`、`kind`、停机可改与当前开关字段（`canChangeDiskController`、`canChangeDisplayMode` 仅停机无挂起且属 Golden Gate 时为 `true`、`fixedDisplayMode`、`logsEnabled`、`canChangeLogging`、`showBootMenu` 为 `*bool` 且 `omitempty`——优先直读 `.reims-go-efi/EFI/OC/config.plist` 的 `Misc.Boot.ShowPicker`，读不到时回退 `.reims-go-custom-opencore.json`、`canChangeBootMenu` 在停机无挂起且存在 `.reims-go-efi/EFI/OC/config.plist` 时为 `true`）、引导与驱动字段（`backupReady`、`opencoreTampered`、`reimsKextsInjected`、`runtimeCommit`、`gpuSyncNeeded`）以及硬件概况 `diskController`、`cpus`、`memory`、`resolution`、`gpu`、`graphics`。 |
 | `activeOperation` | 仅返回当前 Sidecar/进程自身持有的 `running`/`canceling` 任务对象，无则为 `null`。 |
 
 ---
@@ -336,9 +339,9 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 
 由 `reims.goldengate` 构建或导入的虚拟机在实际 VM 目录 `<vmDir>/`（常规默认为 `<dataRoot>/data/reims-ctl/vms/<name>/`，支持 `REIMS_CTL_DATA_DIR` 覆盖，显式传 `targetDir` 时即为所选路径）下维护以下锁定保护文件：
 
-- `.reims-go-custom-opencore.json`：记录 `locked_opencore: true`、`backup_file`、`opencore_sha256`、可选 `fixedDisplayMode`（开启时写入 `true`，关闭时移除该键）及来源构建信息，使该虚拟机出现在 `lockedVMs[]` 并自动从 `donors[]` 排除（`lockedVMs[].backupReady` 在存在备份文件或存在 `.reims-go-efi/` 时为 `true`）。
+- `.reims-go-custom-opencore.json`：记录 `locked_opencore: true`、`backup_file`、`opencore_sha256`、可选 `fixedDisplayMode`（开启时写入 `true`，关闭时移除该键）、可选 `showBootMenu` 及来源构建信息，使该虚拟机出现在 `lockedVMs[]` 并自动从 `donors[]` 排除（`lockedVMs[].backupReady` 在存在备份文件或存在 `.reims-go-efi/` 时为 `true`）。
 - `.reims-go-custom-opencore.backup.qcow2`：受保护的锁定 OpenCore 备份镜像（`injectReimsGPU=false` 留空执行 `repair-opencore` 时优先校验并从此备份恢复；若该备份文件存在但已损坏会直接报错，不会自动改读 `.reims-go-efi/`）。
-- `.reims-go-efi/`：仅在构建或导入流程**实际准备出 EFI 树**时才会保存的 EFI 目录副本（单传 `openCorePath` 且 `injectReimsGPU=false` 导入的虚拟机没有该目录），供后续 Reims GPU 驱动同步重建，或在备份文件不存在时作为留空 `repair-opencore` 的回退重建源。
+- `.reims-go-efi/`：仅在构建或导入流程**实际准备出 EFI 树**时才会保存的 EFI 目录副本（单传 `openCorePath` 且 `injectReimsGPU=false` 导入的虚拟机没有该目录），供 `set-vm-boot-menu` 切换启动菜单、后续 Reims GPU 驱动同步重建，或在备份文件不存在时作为留空 `repair-opencore` 的回退重建源。切勿对 GoldenGate 虚拟机运行普通 VM 的 `update-opencore`，否则标准模板重建会覆盖 macOS 27 专用的 `IntelCommpage`、`HaoExec` 与 BootKC 绑定补丁。
 - **标准 GPT ESP 分区封装**：生成或重建 `opencore.qcow2` 时统一封装为标准 GPT EFI System Partition（分区类型 GUID `C12A7328-F81F-11D2-BA4B-00A0C93EC93B`），避免传统裸 FAT / MBR `0xEF` 镜像在进入 macOS 桌面时弹出「此电脑不能读取你连接的磁盘」。
 - **`launch-vm`（`startLockedOpenCore`）执行链路**（若请求显式传入 `fixedDisplayMode`，先在停机无挂起状态下校验 Golden Gate 身份并原子更新 `.reims-go-custom-opencore.json`）：
   1. **按需先行同步 Reims GPU 驱动**：若虚拟机尚未注入驱动或记录的 `runtime_commit` 为空/与当前激活运行时不一致，且当前运行时预编译 Reims GPU kext 就绪，先走 `repairOpenCore(..., injectGPU=true)` 修复/重建同步分支（可基于 `.reims-go-efi`、有效备份或当前镜像重建并同步更新锁定备份与 `opencore_sha256`，置 **`gpuSynced: true`**）。若虚拟机曾标记已注入其他运行时的驱动但当前运行时缺失预编译 kext，或驱动同步过程出错，将在常规备份恢复之前直接使启动失败返回。
@@ -378,13 +381,13 @@ Copy-Item -Recurse panel $stage
 Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
 
 reims-go plugin doctor $stage
-reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.7.zip $stage
+reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.8.zip $stage
 ```
 
-将打包产物安装到公版 Reims-Go（本地联调也可使用 `reims-go plugin link .`）并批准 L3 原生执行，**在 Windows PowerShell 中执行**（`PATH` 已配置时可直接用 `reims-go ...`；若 `reims-go` 不在 `PATH` 中，切到 Reims-Go 安装目录后须使用 `.\reims-go.exe ...` 并传入 `.zip` 完整路径，或直接使用 `& "C:\Path\To\Reims-Go\reims-go.exe" ...`）：
+将打包产物安装到公版 Reims-Go（注意：从 GitHub 下载现成包时务必前往 **Releases** 下载带点号的构建包 `reims.goldengate-<version>.zip`，切勿从 **Tags** 下载 `Source code (zip)` 即 `reims-goldengate-<version>.zip`；本地联调也可使用 `reims-go plugin link .`）并批准 L3 原生执行，**在 Windows PowerShell 中执行**（`PATH` 已配置时可直接用 `reims-go ...`；若 `reims-go` 不在 `PATH` 中，切到 Reims-Go 安装目录后须使用 `.\reims-go.exe ...` 并传入 `.zip` 完整路径，或直接使用 `& "C:\Path\To\Reims-Go\reims-go.exe" ...`）：
 
 ```powershell
-reims-go plugin install .\reims.goldengate-0.1.0-alpha.7.zip
+reims-go plugin install .\reims.goldengate-0.1.0-alpha.8.zip
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 

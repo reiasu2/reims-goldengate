@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "reims.goldengate",
-  "version": "0.1.0-alpha.7",
+  "version": "0.1.0-alpha.8",
   "name": {
     "en-US": "Golden Gate (macOS 27)",
     "zh-CN": "Golden Gate (macOS 27)"
@@ -116,6 +116,13 @@
         "title": {
           "en-US": "Toggle VM serial logging",
           "zh-CN": "切换虚拟机串口日志"
+        }
+      },
+      {
+        "id": "set-vm-boot-menu",
+        "title": {
+          "en-US": "Toggle OpenCore boot menu",
+          "zh-CN": "切换 OpenCore 启动菜单"
         }
       },
       {

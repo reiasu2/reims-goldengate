@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestAlpha7CLIAndManifest(t *testing.T) {
+func TestCLIAndManifest(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "plugin.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -35,10 +35,10 @@ func TestAlpha7CLIAndManifest(t *testing.T) {
 		Version     string
 		Contributes struct{ Commands []map[string]json.RawMessage }
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.7" {
+	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.8" {
 		t.Fatalf("plugin version = %q, %v", manifest.Version, err)
 	}
-	for command, flag := range map[string]string{"set-vm-display-mode": "fixedDisplayMode", "set-vm-logging": "logsEnabled"} {
+	for command, flag := range map[string]string{"set-vm-display-mode": "fixedDisplayMode", "set-vm-logging": "logsEnabled", "set-vm-boot-menu": "showBootMenu"} {
 		found := false
 		for _, contribution := range manifest.Contributes.Commands {
 			if string(contribution["id"]) != fmt.Sprintf("%q", command) {

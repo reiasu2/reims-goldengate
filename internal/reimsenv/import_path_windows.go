@@ -1,6 +1,7 @@
 package reimsenv
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,10 +35,7 @@ func resolvedImportPath(path string) (string, error) {
 func comparablePath(path string) string {
 	path = filepath.Clean(path)
 	plain, extended := strings.CutPrefix(path, `\\?\`)
-	if !extended {
-		return path
-	}
-	if strings.HasPrefix(strings.ToUpper(plain), `UNC\`) {
+	if extended && strings.HasPrefix(strings.ToUpper(plain), `UNC\`) {
 		plain = `\\` + plain[4:]
 	}
 	if !filepath.IsAbs(plain) {
@@ -48,5 +46,30 @@ func comparablePath(path string) string {
 			return path
 		}
 	}
-	return plain
+	return expandShortPath(plain)
+}
+
+func expandShortPath(path string) string {
+	if !strings.ContainsRune(path, '~') {
+		return path
+	}
+	wide, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return path
+	}
+	buf := make([]uint16, 512)
+	for {
+		n, err := syscall.GetLongPathName(wide, &buf[0], uint32(len(buf)))
+		if err != nil {
+			// Import targets can be new, but their existing parents can still have short names.
+			if parent := filepath.Dir(path); parent != path && errors.Is(err, os.ErrNotExist) {
+				return filepath.Join(expandShortPath(parent), filepath.Base(path))
+			}
+			return path
+		}
+		if n < uint32(len(buf)) {
+			return syscall.UTF16ToString(buf[:n])
+		}
+		buf = make([]uint16, n)
+	}
 }

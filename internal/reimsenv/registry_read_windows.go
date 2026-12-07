@@ -11,9 +11,17 @@ import (
 	"syscall"
 )
 
-// reims-ctl publishes metadata with an atomic rename. Allow the rename
-// while reading the old handle, as the Rust standard library does.
 func readVMMetadata(path string) ([]byte, error) {
+	file, err := openSharedRead(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
+}
+
+// Allow a writer to rename the file while a reader still has it open.
+func openSharedRead(path string) (*os.File, error) {
 	name, err := windowsDiskPath(path)
 	if err != nil {
 		return nil, err
@@ -24,9 +32,7 @@ func readVMMetadata(path string) ([]byte, error) {
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	file := os.NewFile(uintptr(handle), path)
-	defer file.Close()
-	return io.ReadAll(file)
+	return os.NewFile(uintptr(handle), path), nil
 }
 
 func windowsDiskPath(path string) (*uint16, error) {

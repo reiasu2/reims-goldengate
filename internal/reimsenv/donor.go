@@ -386,8 +386,9 @@ func donorLog(path string) string {
 
 func pathInside(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		rel, err = filepath.Rel(comparablePath(root), comparablePath(path))
+	if err == nil && filepath.IsLocal(rel) {
+		return true
 	}
+	rel, err = filepath.Rel(comparablePath(root), comparablePath(path))
 	return err == nil && filepath.IsLocal(rel)
 }

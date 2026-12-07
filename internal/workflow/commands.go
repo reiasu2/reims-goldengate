@@ -31,6 +31,7 @@ type hardwareArgs struct {
 	InjectReimsGPU   boolArg    `json:"injectReimsGPU"`
 	FixedDisplayMode boolArg    `json:"fixedDisplayMode"`
 	LogsEnabled      boolArg    `json:"logsEnabled"`
+	ShowBootMenu     *boolArg   `json:"showBootMenu"`
 	Start            boolArg    `json:"start"`
 	Wait             boolArg    `json:"wait"`
 }
@@ -41,6 +42,7 @@ func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
 		CPUs: int(args.CPUs), Memory: args.Memory, Resolution: args.Resolution, GPU: args.GPU,
 		InjectReimsGPU: bool(args.InjectReimsGPU), Start: bool(args.Start), DiskController: args.DiskController,
 		FixedDisplayMode: bool(args.FixedDisplayMode), LogsEnabled: bool(args.LogsEnabled),
+		ShowBootMenu: (*bool)(args.ShowBootMenu),
 	}
 }
 
@@ -83,6 +85,8 @@ type lockedVM struct {
 	FixedDisplayMode        bool   `json:"fixedDisplayMode"`
 	LogsEnabled             *bool  `json:"logsEnabled,omitempty"`
 	CanChangeLogging        bool   `json:"canChangeLogging"`
+	ShowBootMenu            *bool  `json:"showBootMenu,omitempty"`
+	CanChangeBootMenu       bool   `json:"canChangeBootMenu"`
 	Dir                     string `json:"dir"`
 	Build                   string `json:"build"`
 	Kind                    string `json:"kind"`
@@ -199,6 +203,38 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			return rt.SetDisplayMode(ctx, args.Name, bool(*args.FixedDisplayMode))
 		}
 		return rt.SetLogging(ctx, args.Name, bool(*args.LogsEnabled))
+	case "set-vm-boot-menu":
+		var args struct {
+			Name         string   `json:"name"`
+			DataRoot     string   `json:"dataRoot"`
+			ShowBootMenu *boolArg `json:"showBootMenu"`
+		}
+		if err := commandArgs(raw, &args); err != nil {
+			return nil, err
+		}
+		if !goldengate.ValidVMName(args.Name) {
+			return nil, invalidArguments(fmt.Errorf("invalid VM name %q", args.Name))
+		}
+		if args.ShowBootMenu == nil {
+			return nil, invalidArguments(errors.New("provide showBootMenu"))
+		}
+		store, err := newOperationStore(w.dataDir())
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(store.dir, 0o755); err != nil {
+			return nil, err
+		}
+		writer, err := store.lock()
+		if err != nil {
+			return nil, err
+		}
+		defer writer.Close()
+		rt, _, err := w.runtime(args.DataRoot)
+		if err != nil {
+			return nil, err
+		}
+		return rt.SetBootMenu(ctx, args.Name, bool(*args.ShowBootMenu))
 	case "pick-path":
 		var args reimsenv.PickRequest
 		if err := commandArgs(raw, &args); err != nil {
@@ -415,9 +451,8 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 		return nil
 	}
 	for _, vm := range list {
-		meta, err := vm.LockMeta()
-		if err == nil && meta.Locked {
-			backupReady, tampered, _ := meta.OpenCoreStatus(inventory, vm.Dir)
+		boot, err := vm.LockedOpenCoreStatus(inventory)
+		if meta := boot.Meta; err == nil && meta.Locked {
 			detail, showErr := rt.Show(inventory, vm)
 			if showErr != nil {
 				detail = vm.ConfiguredDetail()
@@ -433,13 +468,14 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 				Name:       vm.Name, State: vm.State, Dir: vm.Dir, Build: meta.Build, Kind: meta.Kind,
 				Suspended: suspended, CanChangeDiskController: canChange, CanChangeDisplayMode: canChange && meta.IsGoldenGate(),
 				FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: logsEnabled, CanChangeLogging: canChange,
-				BackupReady: backupReady, OpenCoreTampered: tampered,
+				ShowBootMenu: boot.ShowBootMenu, CanChangeBootMenu: canChange && meta.IsGoldenGate() && boot.HasBootConfig,
+				BackupReady: boot.BackupReady, OpenCoreTampered: boot.Tampered,
 				ReimsKextsInjected: meta.Injected, RuntimeCommit: meta.RuntimeCommit,
 				GPUSyncNeeded: result.PrebuiltKextsReady && (!meta.Injected || meta.RuntimeCommit == "" || meta.RuntimeCommit != result.RuntimeCommit),
 			})
 			continue
 		}
-		if vm.State != "stopped" || vm.PID != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) || vm.State != "stopped" || vm.PID != nil {
 			continue
 		}
 		detail, err := rt.Show(inventory, vm)

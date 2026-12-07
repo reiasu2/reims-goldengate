@@ -19,9 +19,10 @@ import (
 )
 
 const cliUsage = "Usage: reims-goldengate.exe [--data-dir <dir>] <command> [key=value ...]\n" +
-	"Commands: status, pick-path, inspect-ipsw, build, import, operation-status, cancel, launch-vm, repair-opencore, set-vm-disk-controller, set-vm-display-mode, set-vm-logging, clear-cache\n" +
+	"Commands: status, pick-path, inspect-ipsw, build, import, operation-status, cancel, launch-vm, repair-opencore, set-vm-disk-controller, set-vm-display-mode, set-vm-logging, set-vm-boot-menu, clear-cache\n" +
 	"Display option: fixedDisplayMode=true|false (build, import, launch-vm, set-vm-display-mode)\n" +
-	"Logging option: logsEnabled=true|false (build, import, set-vm-logging)"
+	"Logging option: logsEnabled=true|false (build, import, set-vm-logging)\n" +
+	"Boot menu option: showBootMenu=true|false (build, import, set-vm-boot-menu)"
 
 type cliArgs struct {
 	dataDir string

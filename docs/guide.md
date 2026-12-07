@@ -35,13 +35,13 @@ Seeing `OpenSSH_for_Windows_...` and `git version ...` means you are good to go 
 
 Check free space on your **Windows host** drive(s) against this table:
 
-| Target Disk Size (`diskSizeGiB`) | **Separate** Work & Target Drives (Work / Target) | **Same** Drive for Work & Target (`alpha.7` Zero-Copy Takeover) |
+| Target Disk Size (`diskSizeGiB`) | **Separate** Work & Target Drives (Work / Target) | **Same** Drive for Work & Target (Zero-Copy Takeover) |
 | :--- | :--- | :--- |
 | `80 GiB` (Minimum / CLI default) | `152 GiB` / `120 GiB` | `152 GiB` |
 | `100 GiB` | `172 GiB` / `120 GiB` | `172 GiB` |
 | **`128 GiB` (Panel default · Recommended)** | **`200 GiB` / `136 GiB`** | **`200 GiB`** |
 
-- **Cache add-on & copy fallback note**: The same-drive figures above use `0.1.0-alpha.7` zero-copy atomic takeover for plugin-built `qcow2` system disks (`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`). If the plugin cache folder (`<pluginDataDir>/cache/`) shares that same drive and is not downloaded yet, add any uncached download size on the first run (`~41.8 GiB` for full default auto-downloads; a separate cache drive is budgeted independently); importing an external disk via **Import Existing Disk** (which always copies to preserve your source image) or falling back to copy when same-volume takeover conditions are not met still requires extra space for the copied disk file.
+- **Cache add-on & copy fallback note**: The same-drive figures above use same-volume zero-copy atomic takeover for plugin-built `qcow2` system disks (`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`). If the plugin cache folder (`<pluginDataDir>/cache/`) shares that same drive and is not downloaded yet, add any uncached download size on the first run (`~41.8 GiB` for full default auto-downloads; a separate cache drive is budgeted independently); importing an external disk via **Import Existing Disk** (which always copies to preserve your source image) or falling back to copy when same-volume takeover conditions are not met still requires extra space for the copied disk file.
 - **Downloads, build time & reclaimable space (keep these three numbers distinct)**:
   - **First online download `~44 GB` (`~18 GiB` with an external IPSW)**: With **Download macOS 27 IPSW Automatically** enabled and an empty cache, the 4 pinned auto-downloaded large files total `41.78 GiB` (`~41.8 GiB` / `44.9 GB`: `26B131` IPSW `23.84 GiB`, Tahoe `InstallAssistant.pkg` `17.13 GiB`, Dortania `PatcherSupportPkg 2.0.5` `0.80 GiB`, and standalone `CPython 3.14.10` `26 MiB`) plus small open-source archives, for **`~44 GB`** total. Note: **the IPSW is not auto-downloaded by default**—if you select an existing local external IPSW instead (keeping the toggle off), only **`~18 GiB` (`19.3 GB`)** is downloaded and the external IPSW is not copied into the default cache; you also manually supply 1 local Tahoe KDK (`~1.10 GiB`).
   - **First cold build `~1.5–2 hours`**: Once downloads are cached, building kernel repairs on the donor and assembling the disk takes `~1.5–2 hours` on the first run (measured at ~2 hours 11 minutes, excluding download transfer time). Later builds on the same donor reuse the local cache and finish much faster.
@@ -57,9 +57,12 @@ Check free space on your **Windows host** drive(s) against this table:
 Install the plugin according to what your Reims-Go client shows: newer stock **Plugins → Market** builds may list **Golden Gate** directly with an `alpha` badge (if you see it, just search, click **Install**, and approve enabling); if it does not show up in your client's market (older releases or some branches hide `alpha` by default—no need to look for a channel switch in the market), use local `.zip` import or the terminal CLI below:
 
 - **Option A (Recommended · Local `.zip` Import from GitHub Releases)**:
-  1. Download the latest `reims.goldengate-0.1.0-alpha.7.zip` from [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases) (**keep it as a `.zip` file—do not unzip it**).
+  1. Download the latest built plugin package **`reims.goldengate-0.1.0-alpha.8.zip`** (`reims.goldengate-<version>.zip`, **with a dot**) from [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases) (**keep it as a `.zip` file—do not unzip it**).
   2. Open **Plugins → Installed** in Reims-Go, click **Import plugin** at the top right, pick the downloaded `.zip`, and click **Proceed with install**.
   3. Click **Enable**, check the approval box to approve **L3 native executable** execution, and click **Confirm enable**.
+
+> [!IMPORTANT]
+> **Download from Releases, not Tags (`Source code (zip)`)**: Always grab **`reims.goldengate-<version>.zip`** (with a dot) under **Assets** on the **GitHub Releases** page. Do **not** download `Source code (zip)` from the **Tags** page (`reims-goldengate-<version>.zip` with a hyphen)—source archives contain no compiled sidecar executable and wrap files in an extra top-level folder, so Reims-Go's pre-install safety check blocks them with `Cannot read plugin.json manifest`.
 - **Option B (Optional · Install & Enable from `alpha` Channel via Terminal CLI)**:
   Switch to your Reims-Go install folder in **Windows PowerShell** and run both commands in order (if `reims-go` is already on system `PATH`, `reims-go ...` works directly, or run `& "C:\path\to\reims-go.exe" ...` from any folder):
   ```powershell
@@ -188,7 +191,7 @@ You can invoke the plugin binary directly in the foreground. **Run in Windows Po
 ```powershell
 $root = 'D:\Data\reims-go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.7\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.8\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir build name=macos-goldengate donorName=Tahoe sshUser=admin `
   downloadIPSW=true 'kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' `
@@ -201,9 +204,13 @@ $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.7\bin\reims-gol
 
 ## Step 5: Boot macOS 27 Safely and Smooth Out First Boot
 
-### 5.1 Always Boot via `Launch Safely`
+### 5.1 Always Boot via `Launch Safely` (Automatic Boot & OpenCore Boot Menu)
 
 Once the build completes, find the **Installed Locked Custom OpenCore VMs** card in the panel and click **Launch Safely** next to your VM (when you click **Launch Safely**, if a driver update is needed it **syncs Reims GPU kexts first**, and then runs regular boot backup verification/restore).
+
+- **Automatic boot into macOS (`0.1.0-alpha.8`+)**: Starting in `0.1.0-alpha.8`, newly built Golden Gate macOS 27 VMs automatically skip the OpenCore boot menu (`ShowPicker=false`, `Timeout=3`) and boot straight into macOS—you no longer need to press `1` manually on every startup.
+- **One-click switch for older VMs (no reinstall needed)**: If you have an existing VM from an earlier release (such as `alpha.6`) that still stops at the OpenCore menu, shut it down cleanly and toggle **OpenCore boot menu** in one click on the **Installed Locked Custom OpenCore VMs** card (or run `set-vm-boot-menu name=<VM> showBootMenu=false|true`).
+- **Entering `Recovery 26.7.3`**: Press `Esc` or `0` early during startup (or shut down the VM cleanly and turn on **Show OpenCore boot menu** with `showBootMenu=true`, 15-second countdown), then select `Recovery 26.7.3` in the OpenCore menu; if Recovery is not shown (`HideAuxiliary=true` on some imported or older EFIs), press `Space` in the menu to show auxiliary entries. **Never** run standard VM `update-opencore` on a Golden Gate VM, or it will overwrite macOS 27's dedicated BootKC-bound boot configuration.
 
 > [!WARNING]
 > **Never start this VM directly from the main Reims-Go VM list!**<br>
@@ -212,7 +219,7 @@ Once the build completes, find the **Installed Locked Custom OpenCore VMs** card
 ### 5.2 Three Quick Tweaks for a Smooth First Desktop
 
 1. **Let it sit for 3–5 minutes first**: Right after Setup Assistant lands on the desktop, Spotlight indexing and Photos analysis hammer CPU and disk I/O in the background. Give it a few minutes to settle (and optionally remove the desktop Photos widget) before judging responsiveness.
-2. **Tame Liquid Glass live blur**: If dragging windows or opening menus stutters, open macOS **System Settings → Accessibility → Display** and turn on **Reduce transparency** and **Reduce motion** to take heavy blur load off the virtual GPU.
+2. **Tame Liquid Glass live blur & semi-transparent flicker**: If dragging windows or opening menus stutters—or if semi-transparent regions like the Dock or System Settings sidebar show intermittent flicker or dark blocks—open macOS **System Settings → Accessibility → Display** and turn on **Reduce transparency** (plus **Reduce motion**). If `2560 × 1600` feels sluggish, test `1920 × 1080` or `1440 × 900` with **Lock guest display resolution** enabled and diagnostic serial logging off.
 3. **Confirm GPU acceleration & upgrade older disks to NVMe**: Verify Reims GPU acceleration is active; if you have an older VM built on an earlier alpha, power it off cleanly, pick **NVMe** (or experimental **VirtIO**) in **Installed Locked Custom OpenCore VMs**, and click **Switch**—no rebuild needed.
 
 ---
