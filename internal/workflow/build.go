@@ -30,9 +30,11 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	}
 	req := args.importRequest()
 	if req.InjectReimsGPU {
-		if _, _, err := rt.PrebuiltKexts(); err != nil {
+		source, err := rt.PrepareKexts(ctx)
+		if err != nil {
 			return result, err
 		}
+		req.RuntimeKexts = &source
 	}
 	data := filepath.Dir(op.store.dir)
 	cache := filepath.Join(data, "cache")

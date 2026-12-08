@@ -27,7 +27,7 @@ func (r Runtime) RepairOpenCore(ctx context.Context, name, image, efi string, in
 		return RepairOpenCoreResult{}, err
 	}
 	defer unlock()
-	if err := r.repairOpenCore(ctx, detail, &meta, image, efi, inject); err != nil {
+	if err := r.repairOpenCore(ctx, detail, &meta, image, efi, inject, nil); err != nil {
 		return RepairOpenCoreResult{}, err
 	}
 	return RepairOpenCoreResult{
@@ -36,7 +36,7 @@ func (r Runtime) RepairOpenCore(ctx context.Context, name, image, efi string, in
 	}, nil
 }
 
-func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *CustomOpenCoreMeta, image, efi string, inject bool) (err error) {
+func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *CustomOpenCoreMeta, image, efi string, inject bool, source *KextSource) (err error) {
 	if detail.State != "stopped" || detail.PID != nil {
 		return fmt.Errorf("%s is not stopped", detail.Name)
 	}
@@ -80,16 +80,20 @@ func (r Runtime) repairOpenCore(ctx context.Context, detail VMDetail, meta *Cust
 	efiAction := openCoreKeepEFI
 	switch {
 	case efi != "" || inject:
-		req := ImportRequest{EFIDir: efi, InjectReimsGPU: inject}
+		if inject && source == nil {
+			kexts, err := r.PrepareKexts(ctx)
+			if err != nil {
+				return err
+			}
+			source = &kexts
+		}
+		req := ImportRequest{EFIDir: efi}
 		if efi == "" {
 			req.OpenCorePath = image
 		}
-		if exists(filepath.Join(detail.Dir, firmwareFiles[0])) && exists(filepath.Join(detail.Dir, firmwareFiles[1])) {
-			req.OVMFDir = detail.Dir
-		}
-		_, stagedEFI, err = r.prepareOpenCore(ctx, req, stage, goldengate.ValidateOpenCoreEFITree)
+		_, stagedEFI, err = r.prepareOpenCore(ctx, req, stage, source, goldengate.ValidateOpenCoreEFITree)
 		if err != nil {
-			return err
+			return fmt.Errorf("rebuild OpenCore from the existing EFI or image: %w", err)
 		}
 		efiAction = openCoreReplaceEFI
 		meta.ShowBootMenu = nil

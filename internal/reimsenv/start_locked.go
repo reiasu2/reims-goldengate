@@ -153,28 +153,30 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 		}
 	}
 	if !meta.Injected || meta.RuntimeCommit == "" || meta.RuntimeCommit != r.Commit {
-		if _, _, prebuiltErr := r.PrebuiltKexts(); prebuiltErr == nil {
+		source, err := r.PrepareKexts(ctx)
+		switch {
+		case err == nil:
 			_, wasTampered, _ := meta.OpenCoreStatus(ctx, detail.Dir)
-			previousCommit := meta.RuntimeCommit
-			if err := r.repairOpenCore(ctx, detail, &meta, "", "", true); err != nil {
-				if previousCommit != "" {
-					return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, previousCommit, r.Commit, err)
+			previous := meta.RuntimeCommit
+			if err := r.repairOpenCore(ctx, detail, &meta, "", "", true, &source); err != nil {
+				if previous != "" {
+					return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, previous, r.Commit, err)
 				}
 				return fmt.Errorf("sync GPU kexts for %s to runtime %s: %w", detail.Name, r.Commit, err)
 			}
-			*gpuSynced = true
-			if wasTampered {
-				*restored = true
-			}
-		} else if meta.Injected && meta.RuntimeCommit != "" && meta.RuntimeCommit != r.Commit {
-			return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, meta.RuntimeCommit, r.Commit, prebuiltErr)
+			*gpuSynced, *restored = true, wasTampered
+		case meta.Injected && meta.RuntimeCommit != "" && meta.RuntimeCommit != r.Commit:
+			return fmt.Errorf("sync GPU kexts for %s from runtime %s to %s: %w", detail.Name, meta.RuntimeCommit, r.Commit, err)
+		case !errors.Is(err, errKextsUnavailable):
+			return fmt.Errorf("prepare GPU kexts for %s with runtime %s: %w", detail.Name, r.Commit, err)
 		}
 	}
 	// reims-ctl reads OpenCore when choosing the QEMU arguments.
-	*restored, err = restoreOpenCore(ctx, detail.Dir, meta)
+	replaced, err := restoreOpenCore(ctx, detail.Dir, meta)
 	if err != nil {
 		return err
 	}
+	*restored = *restored || replaced
 	script, err := r.Control(ctx, "command", detail.Name)
 	if err != nil {
 		return err
@@ -273,7 +275,7 @@ func (r Runtime) startLockedOpenCore(ctx context.Context, detail VMDetail, meta 
 		return err
 	}
 	// Generating the QEMU command can also overwrite the custom image.
-	replaced, err := restoreOpenCore(ctx, detail.Dir, meta)
+	replaced, err = restoreOpenCore(ctx, detail.Dir, meta)
 	if err != nil {
 		return err
 	}

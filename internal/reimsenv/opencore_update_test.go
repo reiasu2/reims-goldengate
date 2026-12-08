@@ -1,7 +1,9 @@
 package reimsenv
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -368,5 +370,50 @@ func writeOpenCoreTestFile(t *testing.T, path, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRepairOpenCoreWithoutFirmware(t *testing.T) {
+	root := t.TempDir()
+	vm := VMDetail{VM: VM{Name: "existing", Dir: root, State: "stopped"}}
+	efi := filepath.Join(root, "custom-efi")
+	for name, raw := range map[string]string{
+		"EFI/BOOT/BOOTx64.efi": "boot", "EFI/OC/OpenCore.efi": "loader",
+		"EFI/OC/config.plist": fmt.Sprintf(menuConfig, ""),
+	} {
+		writeRuntimeTestFile(t, filepath.Join(efi, name), []byte(raw))
+	}
+	qcow := make([]byte, 512)
+	copy(qcow, "QFI\xfb\x00\x00\x00\x03")
+	rt := Runtime{Util: "reims-util", QemuImg: "qemu-img"}
+	rt.RunTool = func(_ context.Context, _ []string, _, tool string, args ...string) ([]byte, error) {
+		if tool != rt.QemuImg {
+			t.Errorf("repair invoked %s %v", tool, args)
+			return nil, errors.New("unexpected tool")
+		}
+		switch args[0] {
+		case "info":
+			return []byte(`{"format":"raw","virtual-size":512}`), nil
+		case "convert":
+			output := make([]byte, 512)
+			if args[len(args)-3] != "raw" {
+				output = qcow
+			}
+			return nil, os.WriteFile(args[len(args)-1], output, 0o600)
+		default:
+			return nil, fmt.Errorf("unexpected qemu-img arguments %v", args)
+		}
+	}
+	meta := CustomOpenCoreMeta{Locked: true}
+	if err := rt.repairOpenCore(t.Context(), vm, &meta, "", efi, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if meta.OpenCoreSHA256 != testDigest(qcow) || meta.ShowBootMenu == nil || !*meta.ShowBootMenu {
+		t.Fatalf("repair metadata = %+v", meta)
+	}
+	for _, file := range firmwareFiles {
+		if _, err := os.Stat(filepath.Join(root, file)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("repair touched %s: %v", file, err)
+		}
 	}
 }

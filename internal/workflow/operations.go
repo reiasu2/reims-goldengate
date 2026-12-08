@@ -19,6 +19,7 @@ import (
 
 type Workflow struct {
 	dataDir       func() string
+	resolve       func(string) (reimsenv.Runtime, error)
 	manifest      goldengate.Manifest
 	validateBuild func(goldengate.BuildOptions) error
 	assemble      func(context.Context, reimsenv.DonorSSH, string, string, func(string)) error
@@ -34,7 +35,7 @@ type Workflow struct {
 
 func New(dataDir func() string) *Workflow {
 	return &Workflow{
-		dataDir: dataDir, manifest: goldengate.DefaultManifest(),
+		dataDir: dataDir, resolve: reimsenv.Resolve, manifest: goldengate.DefaultManifest(),
 		validateBuild: goldengate.ValidateBuildOptions, assemble: assembleOverSSH, pick: reimsenv.PickPath,
 	}
 }

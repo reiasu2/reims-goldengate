@@ -25,8 +25,9 @@ type ImportRequest struct {
 	InjectReimsGPU, Start                                              bool
 	FixedDisplayMode, LogsEnabled                                      bool
 	ShowBootMenu                                                       *bool
-	OwnedBuiltDisk                                                     bool  `json:"-"`
-	BuiltDiskSizeGiB                                                   int64 `json:"-"`
+	OwnedBuiltDisk                                                     bool        `json:"-"`
+	BuiltDiskSizeGiB                                                   int64       `json:"-"`
+	RuntimeKexts                                                       *KextSource `json:"-"`
 }
 
 func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldengate.BuildResult, err error) {
@@ -119,8 +120,22 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		}
 		disk = converted
 	}
-	boot, efi, err := r.prepareOpenCore(ctx, req, stage, goldengate.ValidateEFITree)
+	var source *KextSource
+	if req.InjectReimsGPU {
+		source = req.RuntimeKexts
+		if source == nil {
+			kexts, err := r.PrepareKexts(ctx)
+			if err != nil {
+				return result, err
+			}
+			source = &kexts
+		}
+	}
+	boot, efi, err := r.prepareOpenCore(ctx, req, stage, source, goldengate.ValidateEFITree)
 	if err != nil {
+		return result, err
+	}
+	if err := r.prepareImportFirmware(ctx, req, stage); err != nil {
 		return result, err
 	}
 	vmDir := filepath.Join(stage, "vm")

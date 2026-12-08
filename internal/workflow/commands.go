@@ -383,11 +383,19 @@ func (w *Workflow) runtime(explicit string) (reimsenv.Runtime, reimsenv.Settings
 	if err != nil {
 		return reimsenv.Runtime{}, settings, err
 	}
-	rt, err := reimsenv.Resolve(root)
+	rt, err := w.resolveRuntime(root)
 	if err == nil {
 		err = os.MkdirAll(rt.TempDir, 0o755)
 	}
 	return rt, settings, err
+}
+
+func (w *Workflow) resolveRuntime(root string) (reimsenv.Runtime, error) {
+	rt, err := w.resolve(root)
+	if data := w.dataDir(); data != "" {
+		rt.KextCacheDir = filepath.Join(data, "runtime-kexts")
+	}
+	return rt, err
 }
 
 func (w *Workflow) status(ctx context.Context, explicit string) (statusResult, []string) {
@@ -413,9 +421,9 @@ func (w *Workflow) status(ctx context.Context, explicit string) (statusResult, [
 }
 
 func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reimsenv.Settings, result *statusResult) []string {
-	rt, err := reimsenv.Resolve(root)
+	rt, err := w.resolveRuntime(root)
 	if err != nil {
-		result.Reason, result.PrebuiltKextsReason = err.Error(), "No active macOS runtime"
+		result.Reason, result.PrebuiltKextsReason = err.Error(), err.Error()
 		return nil
 	}
 	if err := os.MkdirAll(rt.TempDir, 0o755); err != nil {
@@ -424,7 +432,7 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 	}
 	result.RuntimeCommit = rt.Commit
 	result.DisplayFixedModeSupported = rt.DisplayFixedModeSupported
-	if _, _, err := rt.PrebuiltKexts(); err != nil {
+	if err := rt.CheckKexts(ctx); err != nil {
 		result.PrebuiltKextsReason = err.Error()
 	} else {
 		result.PrebuiltKextsReady = true

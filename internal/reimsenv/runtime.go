@@ -3,9 +3,11 @@ package reimsenv
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,13 +82,57 @@ func AbsolutePath(path string) (string, error) {
 }
 
 type Runtime struct {
-	Commit, Dir, Ctl, Util, QEMU, QemuImg, Compiler string
-	DataDir, RegistryDir, FirmwareDir, TempDir      string
-	Env                                             []string
-	DisplayFixedModeSupported                       bool
+	Commit, FullCommit, CtlSHA256              string
+	Dir, Ctl, Util, QEMU, QemuImg, Compiler    string
+	KextCacheDir                               string
+	DataDir, RegistryDir, FirmwareDir, TempDir string
+	Env                                        []string
+	RunTool                                    func(context.Context, []string, string, string, ...string) ([]byte, error)
+	DisplayFixedModeSupported                  bool
+}
+
+const (
+	wire2Suffix       = "-wire2"
+	wire2ManifestPath = "compat/wire2/manifest.json"
+	wire2ManifestSHA  = "386d349f3571b22cd98edf473fdb4fd0d0678902bd088607000a5df8b677c18c"
+	wire2Commit       = "d9c9bbb7e87844d1a1981440c10e453c6eda56a9"
+)
+
+type runtimeManifest struct {
+	Commit, Kind, Platform string
+	FullCommit             string `json:"full_commit"`
+	SchemaVersion          int    `json:"schema_version"`
+	Origin                 string
+	UpstreamRepo           string `json:"upstream_repo"`
+	SuspendCompatID        string `json:"suspend_compat_id"`
+	MetalCommit            string `json:"metal2vulkan_commit"`
+	QEMUCommit             string `json:"vendor_qemu_commit"`
+	UtilCommit             string `json:"util_commit"`
+	SHA256                 map[string]string
+	Capabilities           json.RawMessage
+	Patches                []struct{ Name string }
+}
+
+type runtimeToolPaths struct {
+	ctl, util, qemu, image, compiler string
+}
+
+func runtimeTools() runtimeToolPaths {
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	return runtimeToolPaths{
+		"bin/reims-ctl" + suffix, "bin/reims-util" + suffix, "qemu/bin/qemu-system-x86_64" + suffix,
+		"qemu/bin/qemu-img" + suffix, "qemu/bin/reims-vgpu-compile" + suffix,
+	}
 }
 
 func Resolve(root string) (Runtime, error) {
+	return resolveRuntime(root, wire2ManifestSHA)
+}
+
+func resolveRuntime(root, wire2SHA string) (Runtime, error) {
 	var cfg struct {
 		Active string `json:"active_runtime"`
 	}
@@ -99,12 +145,9 @@ func Resolve(root string) (Runtime, error) {
 	}
 	base := filepath.Join(root, "runtimes")
 	type installed struct {
-		Commit       string
-		Kind         string
-		Dir          string                  `json:"-"`
-		Capabilities json.RawMessage         `json:"capabilities"`
-		Patches      []struct{ Name string } `json:"patches"`
-		FixedMode    bool                    `json:"-"`
+		runtimeManifest
+		Dir       string
+		FixedMode bool
 	}
 	var runtimes []installed
 	read := func(parent, kind string) error {
@@ -113,11 +156,11 @@ func Resolve(root string) (Runtime, error) {
 			return err
 		}
 		for _, entry := range dirs {
-			if !entry.IsDir() || strings.HasSuffix(entry.Name(), ".tmp") {
+			if !entry.IsDir() || strings.HasSuffix(entry.Name(), ".tmp") || strings.HasSuffix(entry.Name(), wire2Suffix) {
 				continue
 			}
-			item := installed{Dir: filepath.Join(parent, entry.Name()), Kind: kind}
-			if readJSON(filepath.Join(item.Dir, "manifest.json"), &item) != nil || item.Kind != "reims-vgpu" {
+			item := installed{Dir: filepath.Join(parent, entry.Name()), runtimeManifest: runtimeManifest{Kind: kind}}
+			if readJSON(filepath.Join(item.Dir, "manifest.json"), &item.runtimeManifest) != nil || item.Kind != "reims-vgpu" {
 				continue
 			}
 			if item.Capabilities == nil {
@@ -143,34 +186,47 @@ func Resolve(root string) (Runtime, error) {
 		}
 		return nil
 	}
-	if err := read(base, "reims-vgpu"); err != nil {
-		return Runtime{}, fmt.Errorf("read Reims-Go runtimes: %w", err)
-	}
-	if err := read(filepath.Join(base, "reims-vgpu"), "reims-vgpu"); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Runtime{}, err
-	}
-	current := slices.IndexFunc(runtimes, func(rt installed) bool {
-		return cfg.Active == rt.Commit || cfg.Active == rt.Kind+"/"+rt.Commit
-	})
-	if current < 0 && len(runtimes) == 1 {
-		current = 0
-	}
-	if current < 0 {
-		return Runtime{}, errors.New("no active reims-vgpu runtime")
-	}
-	item := runtimes[current]
-	bin, qemuBin := filepath.Join(item.Dir, "bin"), filepath.Join(item.Dir, "qemu", "bin")
-	exe := func(dir, name string) string {
-		if runtime.GOOS == "windows" {
-			name += ".exe"
+	tool := runtimeTools()
+	selection := strings.TrimPrefix(cfg.Active, "reims-vgpu/")
+	parent, wire2 := strings.CutSuffix(selection, wire2Suffix)
+	var item installed
+	if wire2 {
+		item.Dir = filepath.Join(base, parent, "compat", "wire2")
+		item.runtimeManifest, err = readWire2Manifest(base, parent, wire2SHA, tool)
+		if err != nil {
+			return Runtime{}, fmt.Errorf("selected runtime %s: %w", selection, err)
 		}
-		return filepath.Join(dir, name)
+		item.Commit = selection
+		var capabilities []string
+		if err := json.Unmarshal(item.Capabilities, &capabilities); err != nil {
+			return Runtime{}, fmt.Errorf("selected runtime %s capabilities: %w", selection, err)
+		}
+		item.FixedMode = slices.Contains(capabilities, "display-fixed-mode")
+	} else {
+		if err := read(base, "reims-vgpu"); err != nil {
+			return Runtime{}, fmt.Errorf("read Reims-Go runtimes: %w", err)
+		}
+		if err := read(filepath.Join(base, "reims-vgpu"), "reims-vgpu"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Runtime{}, err
+		}
+		current := slices.IndexFunc(runtimes, func(rt installed) bool {
+			return cfg.Active == rt.Commit || cfg.Active == rt.Kind+"/"+rt.Commit
+		})
+		if current < 0 && len(runtimes) == 1 {
+			current = 0
+		}
+		if current < 0 {
+			return Runtime{}, errors.New("no active reims-vgpu runtime")
+		}
+		item = runtimes[current]
 	}
+	bin, qemuBin := filepath.Join(item.Dir, "bin"), filepath.Join(item.Dir, "qemu", "bin")
 	r := Runtime{
 		DisplayFixedModeSupported: item.FixedMode,
-		Dir:                       item.Dir, Commit: item.Commit, Ctl: exe(bin, "reims-ctl"), Util: exe(bin, "reims-util"),
-		QEMU: exe(qemuBin, "qemu-system-x86_64"), QemuImg: exe(qemuBin, "qemu-img"),
-		Compiler: exe(qemuBin, "reims-vgpu-compile"), DataDir: filepath.Join(root, "data", "reims-ctl"),
+		Dir:                       item.Dir, Commit: item.Commit, FullCommit: item.FullCommit, CtlSHA256: item.SHA256[tool.ctl],
+		Ctl: filepath.Join(item.Dir, tool.ctl), Util: filepath.Join(item.Dir, tool.util),
+		QEMU: filepath.Join(item.Dir, tool.qemu), QemuImg: filepath.Join(item.Dir, tool.image),
+		Compiler: filepath.Join(item.Dir, tool.compiler), DataDir: filepath.Join(root, "data", "reims-ctl"),
 		RegistryDir: filepath.Join(root, "config", "reims-ctl"), TempDir: filepath.Join(root, "tmp"),
 	}
 	if path := os.Getenv("REIMS_CTL_CONFIG_DIR"); path != "" {
@@ -193,11 +249,104 @@ func Resolve(root string) (Runtime, error) {
 	}
 	r.Env = ApplyEnvChanges(os.Environ(), map[string]string{
 		"PATH":           bin + string(os.PathListSeparator) + qemuBin + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"REIMS_CTL_QEMU": r.QEMU, "REIMS_CTL_CONFIG_DIR": r.RegistryDir, "REIMS_CTL_DATA_DIR": r.DataDir,
+		"REIMS_CTL_QEMU": r.QEMU, "REIMS_CTL_UTIL": r.Util, "REIMS_CTL_CONFIG_DIR": r.RegistryDir, "REIMS_CTL_DATA_DIR": r.DataDir,
 		"XDG_CONFIG_HOME": filepath.Join(root, "config"), "XDG_DATA_HOME": filepath.Join(root, "data"),
 		"XDG_CACHE_HOME": filepath.Join(root, "cache"), "TEMP": r.TempDir, "TMP": r.TempDir, "TMPDIR": r.TempDir,
 	}, nil)
 	return r, nil
+}
+
+func readWire2Manifest(base, parent, manifestSHA string, tool runtimeToolPaths) (runtimeManifest, error) {
+	var child runtimeManifest
+	prefix, revision, revised := strings.Cut(parent, "-p")
+	if len(prefix) < 7 || len(prefix) > 40 || strings.Trim(prefix, "0123456789abcdef") != "" ||
+		revised && (revision == "" || revision[0] == '0' || strings.Trim(revision, "0123456789") != "") {
+		return child, errors.New("invalid Wire 2 parent ID")
+	}
+	if err := checkRuntimePath(base, parent, false); err != nil {
+		return child, fmt.Errorf("Wire 2 parent package: %w", err)
+	}
+	dir := filepath.Join(base, parent)
+	if err := checkRuntimePath(dir, "manifest.json", true); err != nil {
+		return child, fmt.Errorf("Wire 2 parent manifest: %w", err)
+	}
+	outer := runtimeManifest{Kind: "reims-vgpu"}
+	if err := readJSON(filepath.Join(dir, "manifest.json"), &outer); err != nil {
+		return child, err
+	}
+	var capabilities []string
+	if err := json.Unmarshal(outer.Capabilities, &capabilities); err != nil {
+		return child, fmt.Errorf("read Wire 2 parent capabilities: %w", err)
+	}
+	if outer.Kind != "reims-vgpu" || outer.Commit != parent || !strings.HasPrefix(outer.FullCommit, prefix) ||
+		len(outer.FullCommit) != 40 || strings.Trim(outer.FullCommit, "0123456789abcdef") != "" ||
+		outer.Platform != "windows-x86_64" || outer.SchemaVersion != 2 || outer.Origin != "" && outer.Origin != "official" ||
+		outer.UpstreamRepo != "https://github.com/reims-go/reims-vgpu" && outer.UpstreamRepo != "https://git.lzgzxs.xyz/reims-go/reims-vgpu" ||
+		!slices.Contains(capabilities, "bundled-wire2-rollback-v1") || !strings.EqualFold(outer.SHA256[wire2ManifestPath], manifestSHA) {
+		return child, errors.New("unrecognized Wire 2 bundle declaration in the parent manifest")
+	}
+	if err := checkRuntimePath(dir, wire2ManifestPath, true); err != nil {
+		return child, fmt.Errorf("Wire 2 child manifest: %w", err)
+	}
+	path := filepath.Join(dir, wire2ManifestPath)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return child, fmt.Errorf("read Wire 2 child manifest: %w", err)
+	}
+	if !strings.EqualFold(fmt.Sprintf("%x", sha256.Sum256(raw)), manifestSHA) {
+		return child, errors.New("Wire 2 child manifest SHA-256 does not match the parent manifest")
+	}
+	child.Kind = "reims-vgpu"
+	if err := json.Unmarshal(raw, &child); err != nil {
+		return child, fmt.Errorf("read Wire 2 child manifest: %w", err)
+	}
+	if child.Kind != "reims-vgpu" || child.Commit != wire2Commit[:7] || child.FullCommit != wire2Commit || child.SuspendCompatID != wire2Commit[:7] ||
+		child.MetalCommit != "ea2656f72ac572f98c8fdb76490fd96e9e81b833" || child.QEMUCommit != "e6d7cb7422cd85b5afcec1cf7206d37a638f7f39" ||
+		child.UtilCommit != "c363a029b1a9bce696184b3247e6465aa11321bc" {
+		return child, errors.New("unexpected Wire 2 child commit or component version")
+	}
+	childDir := filepath.Dir(path)
+	for _, name := range []string{tool.ctl, tool.util, tool.qemu, tool.image, tool.compiler} {
+		if err := checkRuntimePath(childDir, name, true); err != nil {
+			return child, fmt.Errorf("Wire 2 tool %s: %w", name, err)
+		}
+		if err := verifyRuntimeTool(filepath.Join(childDir, name), child.SHA256[name]); err != nil {
+			return child, err
+		}
+	}
+	return child, nil
+}
+
+func checkRuntimePath(dir, path string, file bool) error {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		expectFile := file && i == len(parts)-1
+		if expectFile && !info.Mode().IsRegular() || !expectFile && !info.IsDir() {
+			return fmt.Errorf("invalid runtime package path %s", dir)
+		}
+	}
+	return nil
+}
+
+func verifyRuntimeTool(path, expected string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("read Wire 2 tool %s: %w", path, err)
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return fmt.Errorf("hash Wire 2 tool %s: %w", path, err)
+	}
+	if !strings.EqualFold(fmt.Sprintf("%x", hash.Sum(nil)), expected) {
+		return fmt.Errorf("Wire 2 tool %s SHA-256 does not match the child manifest", path)
+	}
+	return nil
 }
 
 func (r Runtime) Check(ctx context.Context) error {
@@ -229,6 +378,9 @@ func (r Runtime) Control(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (r Runtime) Tool(ctx context.Context, dir, exe string, args ...string) ([]byte, error) {
+	if r.RunTool != nil {
+		return r.RunTool(ctx, r.Env, dir, exe, args...)
+	}
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir, cmd.Env = dir, r.Env
 	configureCmd(cmd)

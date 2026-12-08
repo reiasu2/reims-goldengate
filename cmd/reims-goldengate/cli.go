@@ -145,12 +145,12 @@ func runCLI(ctx context.Context, argv []string, exe string, stdout, stderr io.Wr
 		fmt.Fprintln(stdout, cliUsage)
 		return 0
 	}
-	dir, err := cliDataDir(args.dataDir, exe)
+	pluginDataDir, err := cliDataDir(args.dataDir, exe)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	w := workflow.New(func() string { return dir })
+	w := workflow.New(func() string { return pluginDataDir })
 	defer w.Close()
 
 	long := args.command == "build" || args.command == "import"
