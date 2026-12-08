@@ -69,6 +69,15 @@ func setFileDisposition(handle syscall.Handle, deleteFile *byte) error {
 	return nil
 }
 
+func runtimeRedirect(info os.FileInfo) bool {
+	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return !ok || data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+func kextCacheLockBusy(err error) bool {
+	return errors.Is(err, syscall.Errno(33)) // ERROR_LOCK_VIOLATION
+}
+
 func lockFile(file *os.File) error {
 	var offset syscall.Overlapped
 	const exclusiveAndImmediate = 3

@@ -108,6 +108,37 @@ func TestCLIDataDirPrecedence(t *testing.T) {
 	assert("", copied, asPluginDir(fallback))
 }
 
+func TestCLIGPUImportLeavesProtectedDataDirectoryUntouched(t *testing.T) {
+	root := t.TempDir()
+	runtimeDir := filepath.Join(root, "runtimes", "c3f4008")
+	shared := filepath.Join(root, "data", "reims-ctl")
+	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimeDir, "manifest.json"), []byte(`{"commit":"c3f4008"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REIMS_CTL_DATA_DIR", shared)
+	for _, dir := range []string{runtimeDir, shared} {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runCLI(t.Context(), []string{"--data-dir", dir, "import", "dataRoot=" + root, "name=golden",
+				"diskPath=disk.qcow2", "openCorePath=boot.qcow2", "injectReimsGPU=true"}, "", &stdout, &stderr)
+			if code != 1 || !strings.Contains(stderr.String(), "inside protected runtime directory") {
+				t.Fatalf("CLI exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || dir == runtimeDir && (len(entries) != 1 || entries[0].Name() != "manifest.json") ||
+				dir == shared && len(entries) != 0 {
+				t.Fatalf("CLI changed %s: %v, %v", dir, entries, err)
+			}
+		})
+	}
+}
+
 func TestCLIParsing(t *testing.T) {
 	args, err := parseCLI([]string{"import", `diskPath=E:\VM Files\file=original.qcow2`, "operationId=with-id", "--data-dir", "local plugin dir"})
 	if err != nil || args.command != "import" || args.dataDir != "local plugin dir" ||

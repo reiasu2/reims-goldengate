@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,30 +36,41 @@ func TestOfflineRuntimeKextWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := filepath.Join(root, "runtimes", "c3f4008")
-	for _, prefix := range []string{"", "compat/wire2"} {
-		for _, name := range []string{
-			"manifest.json", "bin/reims-ctl.exe", "bin/reims-util.exe", "qemu/bin/qemu-system-x86_64.exe",
-			"qemu/bin/qemu-img.exe", "qemu/bin/reims-vgpu-compile.exe",
-		} {
-			origin := filepath.Join(installed, prefix, name)
-			path := filepath.Join(parent, prefix, name)
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			in, err := os.Open(origin)
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := os.Create(path)
-			if err != nil {
-				in.Close()
-				t.Fatal(err)
-			}
-			_, err = io.Copy(out, in)
-			if err := errors.Join(err, out.Close(), in.Close()); err != nil {
-				t.Fatal(err)
-			}
+	copyRuntimeFile := func(origin, path string) error {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
 		}
+		in, err := os.Open(origin)
+		if err != nil {
+			return err
+		}
+		out, err := os.Create(path)
+		if err != nil {
+			return errors.Join(err, in.Close())
+		}
+		_, err = io.Copy(out, in)
+		return errors.Join(err, out.Close(), in.Close())
+	}
+	for _, name := range []string{
+		"manifest.json", "bin/reims-ctl.exe", "bin/reims-util.exe", "qemu/bin/qemu-system-x86_64.exe",
+		"qemu/bin/qemu-img.exe", "qemu/bin/reims-vgpu-compile.exe",
+	} {
+		if err := copyRuntimeFile(filepath.Join(installed, name), filepath.Join(parent, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	child := filepath.Join(installed, "compat", "wire2")
+	if err := filepath.WalkDir(child, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(installed, path)
+		if err != nil {
+			return err
+		}
+		return copyRuntimeFile(path, filepath.Join(parent, rel))
+	}); err != nil {
+		t.Fatal(err)
 	}
 	w.resolve = func(root string) (reimsenv.Runtime, error) {
 		rt, err := reimsenv.Resolve(root)

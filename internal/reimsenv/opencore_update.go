@@ -90,7 +90,7 @@ func (update openCoreUpdate) writeJournal(dir, stage string) error {
 	if err := errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	return renameOpenCoreUpdate(file.Name(), filepath.Join(dir, openCoreJournal))
+	return renameWithWindowsRetry(file.Name(), filepath.Join(dir, openCoreJournal))
 }
 
 func (vm VM) recoverOpenCoreUpdate() error {
@@ -241,12 +241,12 @@ func (update openCoreUpdate) apply(moves []openCoreMove) error {
 	}
 	for _, move := range moves {
 		if move.hadTarget && !exists(move.previous) {
-			if err := renameOpenCoreUpdate(move.target, move.previous); err != nil {
+			if err := renameWithWindowsRetry(move.target, move.previous); err != nil {
 				return err
 			}
 		}
 		if move.staged != "" && exists(move.staged) {
-			if err := renameOpenCoreUpdate(move.staged, move.target); err != nil {
+			if err := renameWithWindowsRetry(move.staged, move.target); err != nil {
 				return err
 			}
 		}
@@ -259,7 +259,7 @@ func (update openCoreUpdate) rollback(moves []openCoreMove) error {
 		oldSaved := exists(move.previous)
 		if oldSaved || !move.hadTarget {
 			if move.staged != "" && exists(move.target) {
-				if err := renameOpenCoreUpdate(move.target, move.staged); err != nil {
+				if err := renameWithWindowsRetry(move.target, move.staged); err != nil {
 					return err
 				}
 			}
@@ -267,7 +267,7 @@ func (update openCoreUpdate) rollback(moves []openCoreMove) error {
 			return fmt.Errorf("missing previous OpenCore update for %s", move.name)
 		}
 		if oldSaved {
-			if err := renameOpenCoreUpdate(move.previous, move.target); err != nil {
+			if err := renameWithWindowsRetry(move.previous, move.target); err != nil {
 				return err
 			}
 		}
@@ -275,7 +275,7 @@ func (update openCoreUpdate) rollback(moves []openCoreMove) error {
 	return nil
 }
 
-func renameOpenCoreUpdate(oldPath, newPath string) error {
+func renameWithWindowsRetry(oldPath, newPath string) error {
 	const (
 		windowsAccessDenied     = syscall.Errno(5)
 		windowsSharingViolation = syscall.Errno(32)

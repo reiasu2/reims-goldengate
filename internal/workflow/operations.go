@@ -252,6 +252,18 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 		w.mu.Unlock()
 	}()
 
+	if args.InjectReimsGPU {
+		root, _, err := reimsenv.Locate(w.dataDir(), args.DataRoot)
+		if err == nil {
+			rt, err := w.resolveRuntime(root)
+			if err == nil {
+				if err := rt.CheckKextCachePath(); err != nil {
+					return OperationResult{}, err
+				}
+			}
+		}
+	}
+
 	store, err := newOperationStore(w.dataDir())
 	if err != nil {
 		return OperationResult{}, err

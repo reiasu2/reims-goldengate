@@ -2,8 +2,10 @@ package reimsenv
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,7 +44,7 @@ func TestResolveWire2(t *testing.T) {
 	parentManifest := runtimeManifest{
 		Commit: "c3f4008", FullCommit: standardCommit, Platform: "windows-x86_64", SchemaVersion: 2,
 		UpstreamRepo: "https://github.com/reims-go/reims-vgpu", Kind: "reims-vgpu",
-		Capabilities: json.RawMessage(`["bundled-wire2-rollback-v1"]`), SHA256: map[string]string{},
+		Capabilities: json.RawMessage(`["  BuNDLED-WIRE2-ROLLBACK-V1  "]`), SHA256: map[string]string{},
 	}
 	writeManifests := func(t *testing.T, outer, inner runtimeManifest) string {
 		t.Helper()
@@ -60,12 +62,32 @@ func TestResolveWire2(t *testing.T) {
 		writeRuntimeTestFile(t, filepath.Join(parent, "manifest.json"), raw)
 		return digest
 	}
+	const dependency = "qemu/bin/libgnutls-30.dll"
+	const firmware = "qemu/share/firmware.bin"
+	dll := []byte("test QEMU DLL")
+	fw := []byte("test QEMU firmware")
+	writeRuntimeTestFile(t, filepath.Join(child, dependency), dll)
+	writeRuntimeTestFile(t, filepath.Join(child, firmware), fw)
 	digest := writeManifests(t, parentManifest, childManifest)
+	// Construct the release proof from the original files independently of the verifier.
+	files := []string{dependency, firmware, "manifest.json", tools.ctl, tools.util, tools.qemu, tools.image, tools.compiler}
+	slices.Sort(files)
+	tree := sha256.New()
+	for _, name := range files {
+		raw, err := os.ReadFile(filepath.Join(child, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		tree.Write([]byte(name + "\x00"))
+		tree.Write(sum[:])
+	}
+	treeDigest := fmt.Sprintf("%x", tree.Sum(nil))
 	// Public Resolve requires the released manifest; fixtures use the same verifier with their own digest.
 	config := filepath.Join(root, "config.json")
 	writeRuntimeTestFile(t, config, []byte(`{"active_runtime":"reims-vgpu/c3f4008-wire2"}`))
 	t.Setenv("REIMS_CTL_UTIL", "other-util")
-	resolved, err := resolveRuntime(root, digest)
+	resolved, err := resolveRuntime(root, digest, treeDigest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,42 +107,71 @@ func TestResolveWire2(t *testing.T) {
 		t.Fatalf("child borrowed parent prebuilt: %v", err)
 	}
 	writeRuntimeTestFile(t, filepath.Join(root, "reims-go.json"), []byte(`{"active_runtime":"c3f4008-wire2"}`))
+	t.Run("full subtree", func(t *testing.T) {
+		path := filepath.Join(child, dependency)
+		assertInvalidTree := func(t *testing.T, want string) {
+			t.Helper()
+			if rt, err := resolveRuntime(root, digest, treeDigest); err == nil || !strings.Contains(err.Error(), want) || rt.Dir != "" {
+				t.Fatalf("invalid subtree fell back to %q: %v", rt.Dir, err)
+			}
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		assertInvalidTree(t, "do not match the verified Wire 2 release")
+		writeRuntimeTestFile(t, path, []byte("altered QEMU DLL"))
+		assertInvalidTree(t, "do not match the verified Wire 2 release")
+		writeRuntimeTestFile(t, path, dll)
+		t.Run("link", func(t *testing.T) {
+			link := filepath.Join(child, "qemu", "bin", "linked.dll")
+			if err := os.Symlink(filepath.Base(path), link); err != nil {
+				t.Skipf("file symlinks unavailable: %v", err)
+			}
+			defer os.Remove(link)
+			assertInvalidTree(t, "link or reparse point")
+		})
+		t.Run("directory alias", func(t *testing.T) {
+			link := filepath.Join(child, "qemu", "linked-share")
+			linkRuntimeTestDir(t, filepath.Join(child, "qemu", "share"), link)
+			assertInvalidTree(t, "link or reparse point")
+		})
+	})
 	t.Run("missing child", func(t *testing.T) {
 		if err := os.Remove(filepath.Join(child, "manifest.json")); err != nil {
 			t.Fatal(err)
 		}
-		if rt, err := resolveRuntime(root, digest); !errors.Is(err, os.ErrNotExist) || rt.Dir != "" {
+		if rt, err := resolveRuntime(root, digest, treeDigest); !errors.Is(err, os.ErrNotExist) || rt.Dir != "" {
 			t.Fatalf("missing selected child fell back to %q: %v", rt.Dir, err)
 		}
 	})
 	t.Run("manifest digest", func(t *testing.T) {
 		writeRuntimeTestFile(t, filepath.Join(child, "manifest.json"), []byte(`{}`))
-		if rt, err := resolveRuntime(root, digest); err == nil || !strings.Contains(err.Error(), "child manifest SHA-256") || rt.Dir != "" {
+		if rt, err := resolveRuntime(root, digest, treeDigest); err == nil || !strings.Contains(err.Error(), "child manifest SHA-256") || rt.Dir != "" {
 			t.Fatalf("invalid selected manifest resolved to %q: %v", rt.Dir, err)
 		}
 	})
 	t.Run("child version", func(t *testing.T) {
 		wrong := childManifest
 		wrong.FullCommit = standardCommit
-		if rt, err := resolveRuntime(root, writeManifests(t, parentManifest, wrong)); err == nil || !strings.Contains(err.Error(), "child commit") || rt.Dir != "" {
+		if rt, err := resolveRuntime(root, writeManifests(t, parentManifest, wrong), treeDigest); err == nil || !strings.Contains(err.Error(), "child commit") || rt.Dir != "" {
 			t.Fatalf("invalid selected version resolved to %q: %v", rt.Dir, err)
 		}
 	})
 	t.Run("tool digest", func(t *testing.T) {
 		writeRuntimeTestFile(t, filepath.Join(child, tools.image), []byte("changed"))
-		if rt, err := resolveRuntime(root, writeManifests(t, parentManifest, childManifest)); err == nil || !strings.Contains(err.Error(), "tool") || rt.Dir != "" {
+		if rt, err := resolveRuntime(root, writeManifests(t, parentManifest, childManifest), treeDigest); err == nil || !strings.Contains(err.Error(), "tool") || rt.Dir != "" {
 			t.Fatalf("invalid selected tool resolved to %q: %v", rt.Dir, err)
 		}
 	})
 	t.Run("parent capability", func(t *testing.T) {
 		wrong := parentManifest
 		wrong.Capabilities = json.RawMessage(`[]`)
-		if rt, err := resolveRuntime(root, writeManifests(t, wrong, childManifest)); err == nil || !strings.Contains(err.Error(), "bundle declaration") || rt.Dir != "" {
+		if rt, err := resolveRuntime(root, writeManifests(t, wrong, childManifest), treeDigest); err == nil || !strings.Contains(err.Error(), "bundle declaration") || rt.Dir != "" {
 			t.Fatalf("invalid selected provider resolved to %q: %v", rt.Dir, err)
 		}
 	})
 	writeRuntimeTestFile(t, filepath.Join(root, "reims-go.json"), []byte(`{"active_runtime":"c3f4009-wire2"}`))
-	if rt, err := resolveRuntime(root, digest); !errors.Is(err, os.ErrNotExist) || rt.Dir != "" {
+	if rt, err := resolveRuntime(root, digest, treeDigest); !errors.Is(err, os.ErrNotExist) || rt.Dir != "" {
 		t.Fatalf("absent parent resolved to %q: %v", rt.Dir, err)
 	}
 	writeRuntimeTestFile(t, filepath.Join(root, "reims-go.json"), []byte(`{"active_runtime":"reims-vgpu/c3f4008"}`))

@@ -2,10 +2,12 @@ package reimsenv
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -109,41 +111,48 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			if _, err := os.Stat(rt.KextCacheDir); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("read-only check touched cache: %v", err)
 			}
-			const count = 12
-			results := make(chan KextSource, count)
-			failures := make(chan error, count)
-			var group sync.WaitGroup
-			start := make(chan struct{})
-			for range count {
-				group.Go(func() {
-					<-start
-					source, err := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
-					if err != nil {
-						failures <- err
-						return
-					}
-					results <- source
-				})
-			}
-			close(start)
-			group.Wait()
-			close(results)
-			close(failures)
-			for err := range failures {
-				t.Error(err)
-			}
 			dir := filepath.Join(rt.KextCacheDir, "v1", testDigest(raw))
-			for source := range results {
-				if source.Dir != dir {
-					t.Fatalf("source %q, want %q", source.Dir, dir)
+			prepareConcurrently := func() {
+				t.Helper()
+				const count = 12
+				results := make(chan KextSource, count)
+				failures := make(chan error, count)
+				var group sync.WaitGroup
+				start := make(chan struct{})
+				for range count {
+					group.Go(func() {
+						<-start
+						source, err := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
+						if err != nil {
+							failures <- err
+							return
+						}
+						results <- source
+					})
 				}
-				assertRuntimeKextFiles(t, source, release.files)
+				close(start)
+				group.Wait()
+				close(results)
+				close(failures)
+				for err := range failures {
+					t.Error(err)
+				}
+				for source := range results {
+					if source.Dir != dir {
+						t.Fatalf("source %q, want %q", source.Dir, dir)
+					}
+					assertRuntimeKextFiles(t, source, release.files)
+				}
+				if t.Failed() {
+					t.FailNow()
+				}
 			}
+			prepareConcurrently()
 			entries, err := os.ReadDir(filepath.Dir(dir))
 			if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(dir) {
 				t.Fatalf("published cache entries = %v, %v", entries, err)
 			}
-			cache, _, err := readKextSource(dir, "", false, true, &release, nil)
+			cache, err := readKextSource(t.Context(), dir, "", false, true, &release)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,14 +179,20 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			if err != nil || got.Dir != dir {
 				t.Fatalf("invalid declared digest did not fall through: %q, %v", got.Dir, err)
 			}
-			writeRuntimeTestFile(t, filepath.Join(dir, "RgfxGate.kext", "Contents", "MacOS", "RgfxGate"), []byte("damaged"))
-			if _, err := rt.resolveKexts(t.Context(), []kextRelease{release}, true); err == nil || !strings.Contains(err.Error(), "write GoldenGate GPU kext cache") {
-				t.Fatalf("damaged private cache accepted: %v", err)
+			damaged := filepath.Join(dir, "RgfxGate.kext", "Contents", "MacOS", "RgfxGate")
+			writeRuntimeTestFile(t, damaged, []byte("damaged"))
+			if _, err := rt.resolveKexts(t.Context(), []kextRelease{release}, false); err != nil {
+				t.Fatalf("read-only check did not recognize the recoverable cache: %v", err)
 			}
+			if raw, err := os.ReadFile(damaged); err != nil || string(raw) != "damaged" {
+				t.Fatalf("read-only check wrote to the cache: %q, %v", raw, err)
+			}
+			prepareConcurrently()
 			entries, err = os.ReadDir(filepath.Dir(dir))
 			if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(dir) {
-				t.Fatalf("failed publication left a temporary directory: %v, %v", entries, err)
+				t.Fatalf("cache repair left temporary directories: %v, %v", entries, err)
 			}
+			writeRuntimeTestFile(t, damaged, []byte("damaged again"))
 			writeRuntimeTestBundles(t, shared, output, false)
 			got, err = rt.resolveKexts(t.Context(), []kextRelease{release}, true)
 			if err != nil || got.Dir != shared {
@@ -205,6 +220,9 @@ func TestRuntimeKextExtractionFailures(t *testing.T) {
 			bad.files[5].sha256 = testDigest(parts[3])
 			return bad
 		}(), raw},
+		{"legacy bytes without runtime identity", "", "", "unrecognized", legacy, legacyRaw},
+		{"legacy bytes in ddb1e2b", "ddb1e2b94933f8794b42103330ca3c75ad4b606b", "", "unrecognized", legacy, legacyRaw},
+		{"legacy wrong Ctl manifest", legacy.commit, strings.Repeat("0", 64), "does not match its manifest", legacy, legacyRaw},
 		{"legacy duplicate", legacy.commit, "", "multiple exact matches", legacy, append(bytes.Clone(legacyRaw), legacyParts[2]...)},
 		{"legacy truncated", legacy.commit, "", "no exact match", legacy, legacyRaw[:len(legacyRaw)-len(legacyParts[5])]},
 	} {
@@ -220,9 +238,23 @@ func TestRuntimeKextExtractionFailures(t *testing.T) {
 			}
 		})
 	}
-	t.Run("legacy identified from all bytes", func(t *testing.T) {
+	t.Run("legacy directory name without manifest identity", func(t *testing.T) {
 		root := t.TempDir()
-		rt := Runtime{Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "private")}
+		dir := filepath.Join(root, "runtimes", "6a1f03f")
+		writeRuntimeTestFile(t, filepath.Join(dir, "manifest.json"), []byte(`{}`))
+		writeRuntimeTestFile(t, filepath.Join(dir, runtimeTools().ctl), legacyRaw)
+		rt, err := Resolve(root)
+		if err != nil || rt.Commit != "6a1f03f" {
+			t.Fatalf("directory-name selection = %q, %v", rt.Commit, err)
+		}
+		rt.KextCacheDir = filepath.Join(root, "private")
+		if _, err := rt.resolveKexts(t.Context(), []kextRelease{legacy}, true); !errors.Is(err, errKextsUnavailable) {
+			t.Fatalf("directory name alone verified the legacy release: %v", err)
+		}
+	})
+	t.Run("legacy confirmed by its short commit and Ctl digest", func(t *testing.T) {
+		root := t.TempDir()
+		rt := Runtime{Commit: legacy.commit[:7], CtlSHA256: testDigest(legacyRaw), Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "private")}
 		writeRuntimeTestFile(t, rt.Ctl, legacyRaw)
 		source, err := rt.resolveKexts(t.Context(), []kextRelease{legacy}, true)
 		if err != nil {
@@ -249,32 +281,304 @@ func TestRuntimeKextThirdPartyAndSharedSources(t *testing.T) {
 	if err := os.Rename(bundled, filepath.Join(root, "corrupt-test-set")); err != nil {
 		t.Fatal(err)
 	}
-	// Unknown Ctl can reuse an explicit shared manifest only when every file matches
-	// its executable and all matching candidates describe an equivalent set.
-	shared := filepath.Join(rt.DataDir, "prebuilt", "kexts-a")
-	ctl := writeRuntimeKextTestSet(t, shared, "shared", false)
-	writeRuntimeTestFile(t, rt.Ctl, ctl)
-	source, err = rt.PrepareKexts(t.Context())
-	if err != nil || source.Dir != shared {
-		t.Fatalf("shared custom set = %+v: %v", source, err)
+	for _, test := range []struct {
+		name, plist, binary, ctl string
+	}{
+		{"truncated files", `<?xml version="1.0"?><plist>`, "\xcf\xfa\xed\xfePART", `<?xml version="1.0"?><plist></plist>` + "\x00\xcf\xfa\xed\xfePARTcomplete"},
+		{"mixed sets", "plist-from-set-a", "binary-from-set-b", "plist-from-set-a\x00binary-from-set-a\x00plist-from-set-b\x00binary-from-set-b"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			shared := filepath.Join(rt.DataDir, "prebuilt", "kexts-shared")
+			writeRuntimeKextTestSet(t, shared, "shared", true)
+			manifest := filepath.Join(shared, "set.toml")
+			raw, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeRuntimeTestFile(t, manifest, bytes.Replace(raw, []byte(testDigest([]byte("binary-shared"))), []byte(testDigest([]byte(test.binary))), 1))
+			writeRuntimeTestFile(t, filepath.Join(shared, "Example.kext", "Contents", "Info.plist"), []byte(test.plist))
+			writeRuntimeTestFile(t, filepath.Join(shared, "Example.kext", "Contents", "MacOS", "Example"), []byte(test.binary))
+			writeRuntimeTestFile(t, rt.Ctl, []byte(test.ctl))
+			if err := rt.CheckKexts(t.Context()); !errors.Is(err, errKextsUnavailable) {
+				t.Fatalf("unknown shared set was accepted: %v", err)
+			}
+			if _, err := rt.PrepareKexts(t.Context()); !errors.Is(err, errKextsUnavailable) {
+				t.Fatalf("unknown shared set was prepared: %v", err)
+			}
+		})
 	}
-	other := filepath.Join(rt.DataDir, "prebuilt", "kexts-b")
-	writeRuntimeKextTestSet(t, other, "shared", true)
-	manifest, err := os.ReadFile(filepath.Join(other, "set.toml"))
+	t.Run("no installed manifest", func(t *testing.T) {
+		_, _, files := syntheticKextRelease(legacyCommit, true)
+		writeRuntimeTestBundles(t, filepath.Join(rt.Dir, "prebuilt"), files, false)
+		if err := rt.CheckKexts(t.Context()); !errors.Is(err, errKextsUnavailable) || !strings.Contains(err.Error(), "no local manifest") {
+			t.Fatalf("unknown installed set without its own manifest: %v", err)
+		}
+	})
+	t.Run("cannot borrow parent manifest", func(t *testing.T) {
+		prebuilt := filepath.Join(rt.Dir, "prebuilt")
+		writeRuntimeKextTestSet(t, bundled, "child", false)
+		if err := os.Rename(filepath.Join(bundled, "set.toml"), filepath.Join(prebuilt, "set.toml")); err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.CheckKexts(t.Context()); !errors.Is(err, errKextsUnavailable) {
+			t.Fatalf("unknown installed set borrowed its parent's manifest: %v", err)
+		}
+	})
+}
+
+func TestLegacyExpandedKextsPrecedeScan(t *testing.T) {
+	release, raw, files := syntheticKextRelease(legacyCommit, true)
+	raw = append(raw, files[2]...)
+	for _, kind := range []string{"installed", "private", "shared", "missing"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			rt := Runtime{Commit: "6a1f03f", Dir: filepath.Join(root, "runtime"), DataDir: filepath.Join(root, "shared"),
+				Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "plugin")}
+			writeRuntimeTestFile(t, rt.Ctl, raw)
+			var want string
+			switch kind {
+			case "installed":
+				want = filepath.Join(rt.Dir, "prebuilt")
+				writeRuntimeTestBundles(t, want, files, false)
+			case "private":
+				want = filepath.Join(rt.KextCacheDir, "v1", testDigest(raw))
+				if _, err := publishKextSource(t.Context(), want, &release, files); err != nil {
+					t.Fatal(err)
+				}
+			case "shared":
+				want = filepath.Join(rt.DataDir, "prebuilt", "kexts-test")
+				writeRuntimeTestBundles(t, want, files, false)
+			}
+			_, checkErr := rt.resolveKexts(t.Context(), []kextRelease{release}, false)
+			source, prepareErr := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
+			if kind == "missing" {
+				for _, err := range []error{checkErr, prepareErr} {
+					if err == nil || !strings.Contains(err.Error(), "multiple exact matches") {
+						t.Fatalf("duplicate Ctl slice without an expanded set: %v", err)
+					}
+				}
+				return
+			}
+			if checkErr != nil || prepareErr != nil || !sameFilePath(source.Dir, want) {
+				t.Fatalf("expanded set %q: check = %v, prepare = %v; want %q", source.Dir, checkErr, prepareErr, want)
+			}
+			assertRuntimeKextFiles(t, source, release.files)
+		})
+	}
+}
+
+func TestRuntimeKextManifestKeys(t *testing.T) {
+	root := t.TempDir()
+	rt := Runtime{Dir: filepath.Join(root, "runtime"), Ctl: filepath.Join(root, "ctl")}
+	writeRuntimeTestFile(t, rt.Ctl, []byte("third-party Ctl"))
+	prebuilt := filepath.Join(rt.Dir, "prebuilt")
+	writeRuntimeKextTestSet(t, prebuilt, "custom", false)
+	path := filepath.Join(prebuilt, "set.toml")
+	manifest, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeRuntimeTestFile(t, filepath.Join(other, "set.toml"), bytes.Replace(manifest, []byte("26.0.0"), []byte("27.0.0"), 1))
-	if err := rt.CheckKexts(t.Context()); err == nil || !strings.Contains(err.Error(), "ambiguous") {
-		t.Fatalf("conflicting shared metadata: %v", err)
+	for _, tc := range []struct{ key, trailer, want string }{
+		{`"sha\u003256"`, "", "SHA-256 does not match"},
+		{`"sha\U0000003256"`, "", "SHA-256 does not match"},
+		{`'sha256'`, "", "SHA-256 does not match"},
+		{`"sha\u003256"`, `sha256 = "ignored"`, `duplicate kext setting "sha256"`},
+		{`"sha256".value`, "", "unsupported kext setting"},
+		{`"sha\x3256"`, "", "invalid kext key"},
+	} {
+		t.Run(tc.key+tc.trailer, func(t *testing.T) {
+			writeRuntimeTestFile(t, path, fmt.Appendf(bytes.Clone(manifest), "%s = %q\n%s\n", tc.key, strings.Repeat("0", 64), tc.trailer))
+			if err := rt.CheckKexts(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("manifest = %v; want %s", err, tc.want)
+			}
+		})
 	}
-	for _, path := range []string{shared, other} {
-		if err := os.Remove(filepath.Join(path, "set.toml")); err != nil {
-			t.Fatal(err)
+	manifest = bytes.Replace(manifest, []byte("BundlePath ="), []byte(`"Bundle\u0050ath" =`), 1)
+	writeRuntimeTestFile(t, path, fmt.Appendf(manifest, `"sha\u003256" = %q`, testDigest([]byte("binary-custom"))))
+	if err := rt.CheckKexts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func linkRuntimeTestDir(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("create directory junction: %v: %s", err, out)
+		}
+	} else if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(link); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestRuntimeKextPrivateCachePaths(t *testing.T) {
+	release, raw, _ := syntheticKextRelease(wire2Commit, false)
+	root := t.TempDir()
+	parent := filepath.Join(root, "runtime")
+	rt := Runtime{Commit: "c3f4008-wire2", FullCommit: wire2Commit, Dir: filepath.Join(parent, "compat", "wire2"),
+		DataDir: filepath.Join(root, "shared")}
+	rt.Ctl = filepath.Join(rt.Dir, "bin", "ctl")
+	writeRuntimeTestFile(t, rt.Ctl, raw)
+	writeRuntimeTestFile(t, filepath.Join(rt.DataDir, "sentinel"), []byte("shared"))
+	alias := filepath.Join(root, "alias")
+	linkRuntimeTestDir(t, rt.DataDir, alias)
+	dirs := []string{parent, filepath.Join(parent, "other"), rt.Dir, filepath.Join(rt.Dir, "nested"), rt.DataDir, alias}
+	if runtime.GOOS == "windows" {
+		dirs = append(dirs, strings.ToUpper(rt.DataDir))
+	}
+	for _, dir := range dirs {
+		t.Run(dir, func(t *testing.T) {
+			rt.KextCacheDir = filepath.Join(dir, "runtime-kexts")
+			if _, err := rt.resolveKexts(t.Context(), []kextRelease{release}, true); err == nil || !strings.Contains(err.Error(), "inside protected runtime directory") {
+				t.Fatalf("unsafe private cache resolved: %v", err)
+			}
+			if _, err := os.Lstat(rt.KextCacheDir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("private cache path was changed: %v", err)
+			}
+		})
+	}
+	for _, part := range []string{"v1", filepath.Join("v1", testDigest(raw))} {
+		t.Run(part, func(t *testing.T) {
+			rt.KextCacheDir = filepath.Join(t.TempDir(), "plugin")
+			path := filepath.Join(rt.KextCacheDir, part)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			linkRuntimeTestDir(t, rt.DataDir, path)
+			if _, err := rt.resolveKexts(t.Context(), []kextRelease{release}, true); err == nil || !strings.Contains(err.Error(), "inside protected runtime directory") {
+				t.Fatalf("unsafe cache target resolved: %v", err)
+			}
+			if entries, err := os.ReadDir(rt.DataDir); err != nil || len(entries) != 1 || entries[0].Name() != "sentinel" {
+				t.Fatalf("shared cache was changed: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestRuntimeKextBundleLinks(t *testing.T) {
+	root := t.TempDir()
+	rt := Runtime{Dir: filepath.Join(root, "runtime"), Ctl: filepath.Join(root, "ctl")}
+	writeRuntimeTestFile(t, rt.Ctl, []byte("third-party Ctl"))
+	prebuilt := filepath.Join(rt.Dir, "prebuilt")
+	writeRuntimeKextTestSet(t, prebuilt, "custom", true)
+	contents := filepath.Join(prebuilt, "Example.kext", "Contents")
+	assertRejected := func(t *testing.T) {
+		t.Helper()
+		_, prepareErr := rt.PrepareKexts(t.Context())
+		for _, err := range []error{rt.CheckKexts(t.Context()), prepareErr} {
+			if err == nil || !strings.Contains(err.Error(), "link or reparse point") {
+				t.Fatalf("bundle link: %v", err)
+			}
 		}
 	}
-	if err := rt.CheckKexts(t.Context()); !errors.Is(err, errKextsUnavailable) || !strings.Contains(err.Error(), "no metadata") {
-		t.Fatalf("unidentified shared set without manifest: %v", err)
+	t.Run("file symlink inside bundle", func(t *testing.T) {
+		path := filepath.Join(contents, "Info.plist")
+		writeRuntimeTestFile(t, filepath.Join(contents, "Info.real"), []byte("plist-custom"))
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			os.Remove(path)
+			writeRuntimeTestFile(t, path, []byte("plist-custom"))
+		})
+		if err := os.Symlink("Info.real", path); err != nil {
+			t.Skipf("file symlinks unavailable: %v", err)
+		}
+		assertRejected(t)
+	})
+	t.Run("directory junction inside bundle", func(t *testing.T) {
+		original := filepath.Join(contents, "MacOS")
+		target := filepath.Join(contents, "Executables")
+		if err := os.Rename(original, target); err != nil {
+			t.Fatal(err)
+		}
+		linkRuntimeTestDir(t, target, original)
+		assertRejected(t)
+	})
+}
+
+func TestPreparedKextBytesReachOpenCore(t *testing.T) {
+	for _, kind := range []string{"installed third-party", "shared known"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			rt := Runtime{Dir: filepath.Join(root, "runtime"), DataDir: filepath.Join(root, "shared"), Ctl: filepath.Join(root, "ctl"), QemuImg: "qemu-img"}
+			var path string
+			var want []byte
+			var source KextSource
+			var err error
+			if kind == "shared known" {
+				release, raw, files := syntheticKextRelease(standardCommit, false)
+				writeRuntimeTestFile(t, rt.Ctl, raw)
+				dir := filepath.Join(rt.DataDir, "prebuilt", "kexts-known")
+				writeRuntimeTestBundles(t, dir, files, false)
+				path, want = "Graft.kext/Contents/MacOS/Graft", files[1]
+				source, err = rt.resolveKexts(t.Context(), []kextRelease{release}, true)
+			} else {
+				writeRuntimeTestFile(t, rt.Ctl, []byte("third-party Ctl"))
+				prebuilt := filepath.Join(rt.Dir, "prebuilt")
+				writeRuntimeKextTestSet(t, prebuilt, "custom", true)
+				writeRuntimeTestFile(t, filepath.Join(prebuilt, "Example.kext", "Contents", "Resources", "payload"), []byte("verified original resource"))
+				path, want = "Example.kext/Contents/MacOS/Example", []byte("binary-custom")
+				source, err = rt.PrepareKexts(t.Context())
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeRuntimeTestFile(t, filepath.Join(source.Dir, path), []byte("replacement executable"))
+			writeRuntimeTestFile(t, filepath.Join(source.Dir, filepath.Dir(path), "extra"), []byte("added after validation"))
+			efi := filepath.Join(root, "efi")
+			for name, data := range map[string]string{
+				"EFI/BOOT/BOOTx64.efi": "boot", "EFI/OC/OpenCore.efi": "loader", "EFI/OC/config.plist": strings.Replace(fmt.Sprintf(menuConfig, ""), "<plist><dict>",
+					"<plist><dict><key>Kernel</key><dict><key>Add</key><array/></dict>", 1),
+			} {
+				writeRuntimeTestFile(t, filepath.Join(efi, name), []byte(data))
+			}
+			rt.Commit = "selected-runtime"
+			qcow := make([]byte, 512)
+			copy(qcow, "QFI\xfb\x00\x00\x00\x03")
+			rt.RunTool = func(_ context.Context, _ []string, _, tool string, args ...string) ([]byte, error) {
+				if tool != rt.QemuImg {
+					return nil, fmt.Errorf("unexpected tool %s %v", tool, args)
+				}
+				switch args[0] {
+				case "info":
+					return []byte(`{"format":"raw","virtual-size":512}`), nil
+				case "convert":
+					output := make([]byte, 512)
+					if args[len(args)-3] != "raw" {
+						output = qcow
+					}
+					return nil, os.WriteFile(args[len(args)-1], output, 0o600)
+				default:
+					return nil, fmt.Errorf("unexpected arguments %v", args)
+				}
+			}
+			vm := VMDetail{VM: VM{Name: "existing", Dir: t.TempDir(), State: "stopped"}}
+			meta := CustomOpenCoreMeta{Locked: true}
+			if err := rt.repairOpenCore(t.Context(), vm, &meta, "", efi, true, &source); err != nil {
+				t.Fatal(err)
+			}
+			if !meta.Injected || meta.RuntimeCommit != rt.Commit {
+				t.Fatalf("repair metadata = %+v", meta)
+			}
+			kexts := filepath.Join(vm.Dir, openCoreEFI, "EFI", "OC", "Kexts")
+			if raw, err := os.ReadFile(filepath.Join(kexts, path)); err != nil || !bytes.Equal(raw, want) {
+				t.Fatalf("staged executable = %q, %v; want %q", raw, err, want)
+			}
+			if _, err := os.Lstat(filepath.Join(kexts, filepath.Dir(path), "extra")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unverified extra file reached EFI: %v", err)
+			}
+			if kind == "installed third-party" {
+				if raw, err := os.ReadFile(filepath.Join(kexts, "Example.kext", "Contents", "Resources", "payload")); err != nil || string(raw) != "verified original resource" {
+					t.Fatalf("third-party resource = %q, %v", raw, err)
+				}
+			}
+		})
 	}
 }
 

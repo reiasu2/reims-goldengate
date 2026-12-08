@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,6 +87,7 @@ type Runtime struct {
 	Dir, Ctl, Util, QEMU, QemuImg, Compiler    string
 	KextCacheDir                               string
 	DataDir, RegistryDir, FirmwareDir, TempDir string
+	legacyCommitInferred                       bool
 	Env                                        []string
 	RunTool                                    func(context.Context, []string, string, string, ...string) ([]byte, error)
 	DisplayFixedModeSupported                  bool
@@ -94,6 +96,7 @@ type Runtime struct {
 const (
 	wire2Suffix       = "-wire2"
 	wire2ManifestPath = "compat/wire2/manifest.json"
+	wire2TreeSHA      = "6f541a6e7bdc478bcb06dbf0589459fc2fe10c6be25af2081352077f43797b75"
 	wire2ManifestSHA  = "386d349f3571b22cd98edf473fdb4fd0d0678902bd088607000a5df8b677c18c"
 	wire2Commit       = "d9c9bbb7e87844d1a1981440c10e453c6eda56a9"
 )
@@ -129,10 +132,10 @@ func runtimeTools() runtimeToolPaths {
 }
 
 func Resolve(root string) (Runtime, error) {
-	return resolveRuntime(root, wire2ManifestSHA)
+	return resolveRuntime(root, wire2ManifestSHA, wire2TreeSHA)
 }
 
-func resolveRuntime(root, wire2SHA string) (Runtime, error) {
+func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 	var cfg struct {
 		Active string `json:"active_runtime"`
 	}
@@ -146,8 +149,9 @@ func resolveRuntime(root, wire2SHA string) (Runtime, error) {
 	base := filepath.Join(root, "runtimes")
 	type installed struct {
 		runtimeManifest
-		Dir       string
-		FixedMode bool
+		Dir            string
+		FixedMode      bool
+		CommitInferred bool
 	}
 	var runtimes []installed
 	read := func(parent, kind string) error {
@@ -181,6 +185,7 @@ func resolveRuntime(root, wire2SHA string) (Runtime, error) {
 			}
 			if item.Commit == "" {
 				item.Commit = entry.Name()
+				item.CommitInferred = true
 			}
 			runtimes = append(runtimes, item)
 		}
@@ -192,8 +197,11 @@ func resolveRuntime(root, wire2SHA string) (Runtime, error) {
 	var item installed
 	if wire2 {
 		item.Dir = filepath.Join(base, parent, "compat", "wire2")
-		item.runtimeManifest, err = readWire2Manifest(base, parent, wire2SHA, tool)
+		item.runtimeManifest, err = readWire2Manifest(base, parent, manifestSHA, tool)
 		if err != nil {
+			return Runtime{}, fmt.Errorf("selected runtime %s: %w", selection, err)
+		}
+		if err := verifyWire2Tree(item.Dir, treeSHA); err != nil {
 			return Runtime{}, fmt.Errorf("selected runtime %s: %w", selection, err)
 		}
 		item.Commit = selection
@@ -201,7 +209,9 @@ func resolveRuntime(root, wire2SHA string) (Runtime, error) {
 		if err := json.Unmarshal(item.Capabilities, &capabilities); err != nil {
 			return Runtime{}, fmt.Errorf("selected runtime %s capabilities: %w", selection, err)
 		}
-		item.FixedMode = slices.Contains(capabilities, "display-fixed-mode")
+		item.FixedMode = slices.ContainsFunc(capabilities, func(capability string) bool {
+			return strings.EqualFold(strings.TrimSpace(capability), "display-fixed-mode")
+		})
 	} else {
 		if err := read(base, "reims-vgpu"); err != nil {
 			return Runtime{}, fmt.Errorf("read Reims-Go runtimes: %w", err)
@@ -223,6 +233,7 @@ func resolveRuntime(root, wire2SHA string) (Runtime, error) {
 	bin, qemuBin := filepath.Join(item.Dir, "bin"), filepath.Join(item.Dir, "qemu", "bin")
 	r := Runtime{
 		DisplayFixedModeSupported: item.FixedMode,
+		legacyCommitInferred:      item.CommitInferred,
 		Dir:                       item.Dir, Commit: item.Commit, FullCommit: item.FullCommit, CtlSHA256: item.SHA256[tool.ctl],
 		Ctl: filepath.Join(item.Dir, tool.ctl), Util: filepath.Join(item.Dir, tool.util),
 		QEMU: filepath.Join(item.Dir, tool.qemu), QemuImg: filepath.Join(item.Dir, tool.image),
@@ -278,11 +289,14 @@ func readWire2Manifest(base, parent, manifestSHA string, tool runtimeToolPaths) 
 	if err := json.Unmarshal(outer.Capabilities, &capabilities); err != nil {
 		return child, fmt.Errorf("read Wire 2 parent capabilities: %w", err)
 	}
+	providesWire2 := slices.ContainsFunc(capabilities, func(capability string) bool {
+		return strings.EqualFold(strings.TrimSpace(capability), "bundled-wire2-rollback-v1")
+	})
 	if outer.Kind != "reims-vgpu" || outer.Commit != parent || !strings.HasPrefix(outer.FullCommit, prefix) ||
 		len(outer.FullCommit) != 40 || strings.Trim(outer.FullCommit, "0123456789abcdef") != "" ||
 		outer.Platform != "windows-x86_64" || outer.SchemaVersion != 2 || outer.Origin != "" && outer.Origin != "official" ||
 		outer.UpstreamRepo != "https://github.com/reims-go/reims-vgpu" && outer.UpstreamRepo != "https://git.lzgzxs.xyz/reims-go/reims-vgpu" ||
-		!slices.Contains(capabilities, "bundled-wire2-rollback-v1") || !strings.EqualFold(outer.SHA256[wire2ManifestPath], manifestSHA) {
+		!providesWire2 || !strings.EqualFold(outer.SHA256[wire2ManifestPath], manifestSHA) {
 		return child, errors.New("unrecognized Wire 2 bundle declaration in the parent manifest")
 	}
 	if err := checkRuntimePath(dir, wire2ManifestPath, true); err != nil {
@@ -326,11 +340,99 @@ func checkRuntimePath(dir, path string, file bool) error {
 			return err
 		}
 		expectFile := file && i == len(parts)-1
+		if runtimeRedirect(info) {
+			return fmt.Errorf("unexpected link or reparse point at %s", dir)
+		}
 		if expectFile && !info.Mode().IsRegular() || !expectFile && !info.IsDir() {
 			return fmt.Errorf("invalid runtime package path %s", dir)
 		}
 	}
 	return nil
+}
+
+// The release digest hashes sorted, slash-separated paths and each file's binary SHA-256.
+func verifyWire2Tree(dir, want string) error {
+	root, err := openRuntimeDir(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	var names []string
+	sums := make(map[string][]byte)
+	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if runtimeRedirect(info) {
+			return fmt.Errorf("unexpected link or reparse point at %s", path)
+		}
+		if info.IsDir() {
+			return nil
+		}
+		file, err := openRuntimeFile(root, filepath.FromSlash(path), info)
+		if err != nil {
+			return err
+		}
+		hash := sha256.New()
+		_, err = io.Copy(hash, file)
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		names = append(names, path)
+		sums[path] = hash.Sum(nil)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	slices.Sort(names)
+	tree := sha256.New()
+	for _, name := range names {
+		io.WriteString(tree, name)
+		tree.Write([]byte{0})
+		tree.Write(sums[name])
+	}
+	if fmt.Sprintf("%x", tree.Sum(nil)) != want {
+		return fmt.Errorf("runtime files in %s do not match the verified Wire 2 release", dir)
+	}
+	return nil
+}
+
+func openRuntimeDir(path string) (*os.Root, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if runtimeRedirect(info) {
+		return nil, fmt.Errorf("unexpected link or reparse point at %s", path)
+	}
+	return os.OpenRoot(path)
+}
+
+func openRuntimeFile(root *os.Root, path string, info os.FileInfo) (*os.File, error) {
+	if runtimeRedirect(info) {
+		return nil, fmt.Errorf("unexpected link or reparse point at %s", path)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular runtime file: %s", path)
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := file.Stat()
+	if err == nil && (!opened.Mode().IsRegular() || runtimeRedirect(opened) || !os.SameFile(info, opened)) {
+		err = fmt.Errorf("runtime file changed while opening %s", path)
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }
 
 func verifyRuntimeTool(path, expected string) error {

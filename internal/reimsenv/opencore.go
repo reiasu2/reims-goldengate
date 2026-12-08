@@ -1,6 +1,7 @@
 package reimsenv
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -52,13 +53,40 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		if err != nil {
 			return "", "", err
 		}
-		for _, kext := range source.Kexts {
+		for i, kext := range source.Kexts {
 			dest := filepath.Join(oc, "Kexts", kext.BundlePath)
 			if err := os.RemoveAll(dest); err != nil {
 				return "", "", err
 			}
-			if err := copyTree(ctx, source.Dir, kext.BundlePath, dest); err != nil {
-				return "", "", err
+			for _, node := range source.bundles[i] {
+				if err := ctx.Err(); err != nil {
+					return "", "", err
+				}
+				path := filepath.Join(dest, node.path)
+				if node.dir {
+					if err := os.MkdirAll(path, 0o700); err != nil {
+						return "", "", err
+					}
+					continue
+				}
+				if err := os.WriteFile(path, node.data, 0o600); err != nil {
+					return "", "", err
+				}
+			}
+			if source.thirdParty {
+				for _, node := range source.bundles[i] {
+					if node.dir {
+						continue
+					}
+					path := filepath.Join(dest, node.path)
+					raw, err := os.ReadFile(path)
+					if err != nil {
+						return "", "", err
+					}
+					if !bytes.Equal(raw, node.data) {
+						return "", "", fmt.Errorf("staged EFI kext file %s differs from the verified source", path)
+					}
+				}
 			}
 		}
 		if err := os.WriteFile(plist, updated, 0o600); err != nil {
@@ -189,11 +217,18 @@ func (r Runtime) convertDisk(ctx context.Context, source, dest string, openCore 
 }
 
 func copyTree(ctx context.Context, source, name, dest string) error {
-	root, err := os.OpenRoot(source)
+	root, err := openRuntimeDir(source)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	info, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if runtimeRedirect(info) {
+		return fmt.Errorf("unexpected link or reparse point at %s", name)
+	}
 	return fs.WalkDir(root.FS(), name, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -206,13 +241,17 @@ func copyTree(ctx context.Context, source, name, dest string) error {
 			return err
 		}
 		target := filepath.Join(dest, rel)
-		if entry.IsDir() {
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if runtimeRedirect(info) {
+			return fmt.Errorf("unexpected link or reparse point at %s", path)
+		}
+		if info.IsDir() {
 			return os.MkdirAll(target, 0o700)
 		}
-		if !entry.Type().IsRegular() {
-			return fmt.Errorf("unsupported EFI file %q", path)
-		}
-		in, err := root.Open(path)
+		in, err := openRuntimeFile(root, filepath.FromSlash(path), info)
 		if err != nil {
 			return err
 		}
