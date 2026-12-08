@@ -252,20 +252,25 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 		w.mu.Unlock()
 	}()
 
-	if args.InjectReimsGPU {
-		root, _, err := reimsenv.Locate(w.dataDir(), args.DataRoot)
-		if err == nil {
-			rt, err := w.resolveRuntime(root)
-			if err == nil {
-				if err := rt.CheckKextCachePath(); err != nil {
-					return OperationResult{}, err
-				}
+	data := w.dataDir()
+	store, err := newOperationStore(data)
+	if err != nil {
+		return OperationResult{}, err
+	}
+	root, _, locateErr := reimsenv.Locate(data, args.DataRoot)
+	if locateErr != nil {
+		root = args.DataRoot
+		if root == "" {
+			root = os.Getenv("REIMS_GO_DATA_ROOT")
+		}
+		if root != "" {
+			root, err = reimsenv.AbsolutePath(root)
+			if err != nil {
+				return OperationResult{}, err
 			}
 		}
 	}
-
-	store, err := newOperationStore(w.dataDir())
-	if err != nil {
+	if err := reimsenv.CheckPluginDataPath(data, store.dir, root); err != nil {
 		return OperationResult{}, err
 	}
 	if err := os.MkdirAll(store.dir, 0o755); err != nil {

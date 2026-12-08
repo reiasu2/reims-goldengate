@@ -69,6 +69,32 @@ func setFileDisposition(handle syscall.Handle, deleteFile *byte) error {
 	return nil
 }
 
+const runtimeNoFollow = syscall.FILE_FLAG_OPEN_REPARSE_POINT
+
+func runtimeRootPath(root *os.Root) (string, error) {
+	file, err := root.Open(".")
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	return finalWindowsPath(file)
+}
+
+func openRuntimeDirHandle(path string) (*os.File, error) {
+	name, err := windowsDiskPath(path)
+	if err != nil {
+		return nil, err
+	}
+	const fileReadAttributes = 0x80
+	h, err := syscall.CreateFile(name, fileReadAttributes,
+		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil,
+		syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open runtime directory", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
 func runtimeRedirect(info os.FileInfo) bool {
 	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	return !ok || data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0

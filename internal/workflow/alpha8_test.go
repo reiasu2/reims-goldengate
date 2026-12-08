@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -607,5 +608,51 @@ func TestAlpha8OpenCoreUpdateRecovery(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAlpha8EFIDirectoryAlias(t *testing.T) {
+	w, root, _ := fixture(t)
+	original := filepath.Join(root, "source-efi")
+	for path, contents := range alpha8LegacyBootFiles {
+		put(t, filepath.Join(original, path), contents)
+	}
+	config := strings.Replace(efiConfig, "<key>APFS</key>", "<key>Drivers</key><array/><key>APFS</key>", 1)
+	put(t, filepath.Join(original, "EFI", "OC", "config.plist"), config)
+	linkDir := func(target, link string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("create EFI junction: %v: %s", err, out)
+			}
+		} else if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(root, "efi-alias")
+	linkDir(original, alias)
+	disk := filepath.Join(root, "disk.qcow2")
+	put(t, disk, string(qcowFixture()))
+	op := startOperation(t, w, "import", map[string]interface{}{"name": "linked", "diskPath": disk, "efiDir": alias})
+	result := waitOperation(t, w, op.OperationID, "done").Result
+	assertAlpha8BootMenu(t, result, true, 7)
+	if repair := invoke(t, w, "repair-opencore", map[string]interface{}{"name": "linked", "efiDir": alias}).(reimsenv.RepairOpenCoreResult); !repair.OK || repair.ReimsKextsInjected {
+		t.Fatalf("repair from EFI alias: %+v", repair)
+	}
+	saved := result.EFIPath
+	savedTarget := filepath.Join(root, "saved-efi-target")
+	if err := os.Rename(saved, savedTarget); err != nil {
+		t.Fatal(err)
+	}
+	linkDir(savedTarget, saved)
+	if change := invoke(t, w, "set-vm-boot-menu", map[string]interface{}{"name": "linked", "showBootMenu": false}).(reimsenv.BootMenuChange); !change.OK || change.ShowBootMenu {
+		t.Fatalf("menu toggle from saved EFI alias: %+v", change)
+	}
+	assertAlpha8Config(t, filepath.Join(saved, "EFI", "OC", "config.plist"), false, 3)
+	assertAlpha8Config(t, filepath.Join(savedTarget, "EFI", "OC", "config.plist"), true, 7)
+	linkDir(filepath.Join(original, "EFI", "BOOT"), filepath.Join(original, "EFI", "OC", "linked-child"))
+	if _, err := w.Invoke(t.Context(), "repair-opencore", fmt.Appendf(nil, `{"name":"linked","efiDir":%q}`, alias)); err == nil || !strings.Contains(err.Error(), "link or reparse point") {
+		t.Fatalf("repair accepted an EFI child link: %v", err)
 	}
 }

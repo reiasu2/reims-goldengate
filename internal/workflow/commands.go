@@ -392,6 +392,7 @@ func (w *Workflow) runtime(explicit string) (reimsenv.Runtime, reimsenv.Settings
 
 func (w *Workflow) resolveRuntime(root string) (reimsenv.Runtime, error) {
 	rt, err := w.resolve(root)
+	rt.HostDataRoot = root
 	if data := w.dataDir(); data != "" {
 		rt.KextCacheDir = filepath.Join(data, "runtime-kexts")
 	}

@@ -31,20 +31,7 @@ type Settings struct {
 
 func Locate(dataDir, explicit string) (string, Settings, error) {
 	var settings Settings
-	var inferred string
-	for dir := filepath.Clean(dataDir); dataDir != ""; dir = filepath.Dir(dir) {
-		if strings.EqualFold(filepath.Base(dir), "plugins") {
-			inferred = filepath.Dir(dir)
-			break
-		}
-		if exists(filepath.Join(dir, "reims-go.json")) || exists(filepath.Join(dir, "config.json")) {
-			inferred = dir
-			break
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
-	}
+	inferred := inferDataRoot(dataDir)
 	env := os.Getenv("REIMS_GO_DATA_ROOT")
 	settingsRoot := inferred
 	if settingsRoot == "" {
@@ -78,6 +65,21 @@ func Locate(dataDir, explicit string) (string, Settings, error) {
 	return root, settings, err
 }
 
+func inferDataRoot(dataDir string) string {
+	for dir := filepath.Clean(dataDir); dataDir != ""; dir = filepath.Dir(dir) {
+		if strings.EqualFold(filepath.Base(dir), "plugins") {
+			return filepath.Dir(dir)
+		}
+		if exists(filepath.Join(dir, "reims-go.json")) || exists(filepath.Join(dir, "config.json")) {
+			return dir
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	return ""
+}
+
 func AbsolutePath(path string) (string, error) {
 	return filepath.Abs(expandHome(path))
 }
@@ -85,9 +87,10 @@ func AbsolutePath(path string) (string, error) {
 type Runtime struct {
 	Commit, FullCommit, CtlSHA256              string
 	Dir, Ctl, Util, QEMU, QemuImg, Compiler    string
-	KextCacheDir                               string
+	KextCacheDir, HostDataRoot                 string
 	DataDir, RegistryDir, FirmwareDir, TempDir string
 	legacyCommitInferred                       bool
+	directoryIdentity                          os.FileInfo
 	Env                                        []string
 	RunTool                                    func(context.Context, []string, string, string, ...string) ([]byte, error)
 	DisplayFixedModeSupported                  bool
@@ -152,10 +155,11 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 		Dir            string
 		FixedMode      bool
 		CommitInferred bool
+		Identity       os.FileInfo
 	}
 	var runtimes []installed
-	read := func(parent, kind string) error {
-		dirs, err := os.ReadDir(parent)
+	read := func(parent *os.Root, kind string) error {
+		dirs, err := fs.ReadDir(parent.FS(), ".")
 		if err != nil {
 			return err
 		}
@@ -163,8 +167,17 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 			if !entry.IsDir() || strings.HasSuffix(entry.Name(), ".tmp") || strings.HasSuffix(entry.Name(), wire2Suffix) {
 				continue
 			}
-			item := installed{Dir: filepath.Join(parent, entry.Name()), runtimeManifest: runtimeManifest{Kind: kind}}
-			if readJSON(filepath.Join(item.Dir, "manifest.json"), &item.runtimeManifest) != nil || item.Kind != "reims-vgpu" {
+			dir, err := openRuntimeChild(parent, entry.Name())
+			if err != nil {
+				continue
+			}
+			item := installed{Dir: dir.Name(), runtimeManifest: runtimeManifest{Kind: kind}}
+			item.Identity, err = dir.Lstat(".")
+			if err == nil {
+				err = readRuntimeJSON(dir, "manifest.json", &item.runtimeManifest)
+			}
+			dir.Close()
+			if err != nil || item.Kind != "reims-vgpu" {
 				continue
 			}
 			if item.Capabilities == nil {
@@ -191,17 +204,33 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 		}
 		return nil
 	}
+	host, err := os.OpenRoot(root)
+	if err != nil {
+		return Runtime{}, err
+	}
+	defer host.Close()
+	baseRoot, err := openRuntimeChild(host, "runtimes")
+	if err != nil {
+		return Runtime{}, fmt.Errorf("read Reims-Go runtimes: %w", err)
+	}
+	defer baseRoot.Close()
 	tool := runtimeTools()
 	selection := strings.TrimPrefix(cfg.Active, "reims-vgpu/")
 	parent, wire2 := strings.CutSuffix(selection, wire2Suffix)
 	var item installed
 	if wire2 {
 		item.Dir = filepath.Join(base, parent, "compat", "wire2")
-		item.runtimeManifest, err = readWire2Manifest(base, parent, manifestSHA, tool)
+		var wire2Root *os.Root
+		item.runtimeManifest, wire2Root, err = readWire2Manifest(baseRoot, parent, manifestSHA, tool)
 		if err != nil {
 			return Runtime{}, fmt.Errorf("selected runtime %s: %w", selection, err)
 		}
-		if err := verifyWire2Tree(item.Dir, treeSHA); err != nil {
+		defer wire2Root.Close()
+		item.Identity, err = wire2Root.Lstat(".")
+		if err == nil {
+			err = verifyWire2Tree(wire2Root, treeSHA)
+		}
+		if err != nil {
 			return Runtime{}, fmt.Errorf("selected runtime %s: %w", selection, err)
 		}
 		item.Commit = selection
@@ -213,10 +242,15 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 			return strings.EqualFold(strings.TrimSpace(capability), "display-fixed-mode")
 		})
 	} else {
-		if err := read(base, "reims-vgpu"); err != nil {
+		if err := read(baseRoot, "reims-vgpu"); err != nil {
 			return Runtime{}, fmt.Errorf("read Reims-Go runtimes: %w", err)
 		}
-		if err := read(filepath.Join(base, "reims-vgpu"), "reims-vgpu"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		legacy, err := openRuntimeChild(baseRoot, "reims-vgpu")
+		if err == nil {
+			err = read(legacy, "reims-vgpu")
+			legacy.Close()
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Runtime{}, err
 		}
 		current := slices.IndexFunc(runtimes, func(rt installed) bool {
@@ -233,7 +267,9 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 	bin, qemuBin := filepath.Join(item.Dir, "bin"), filepath.Join(item.Dir, "qemu", "bin")
 	r := Runtime{
 		DisplayFixedModeSupported: item.FixedMode,
+		HostDataRoot:              root,
 		legacyCommitInferred:      item.CommitInferred,
+		directoryIdentity:         item.Identity,
 		Dir:                       item.Dir, Commit: item.Commit, FullCommit: item.FullCommit, CtlSHA256: item.SHA256[tool.ctl],
 		Ctl: filepath.Join(item.Dir, tool.ctl), Util: filepath.Join(item.Dir, tool.util),
 		QEMU: filepath.Join(item.Dir, tool.qemu), QemuImg: filepath.Join(item.Dir, tool.image),
@@ -267,27 +303,25 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 	return r, nil
 }
 
-func readWire2Manifest(base, parent, manifestSHA string, tool runtimeToolPaths) (runtimeManifest, error) {
+func readWire2Manifest(base *os.Root, parent, manifestSHA string, tool runtimeToolPaths) (_ runtimeManifest, opened *os.Root, err error) {
 	var child runtimeManifest
 	prefix, revision, revised := strings.Cut(parent, "-p")
 	if len(prefix) < 7 || len(prefix) > 40 || strings.Trim(prefix, "0123456789abcdef") != "" ||
 		revised && (revision == "" || revision[0] == '0' || strings.Trim(revision, "0123456789") != "") {
-		return child, errors.New("invalid Wire 2 parent ID")
+		return child, nil, errors.New("invalid Wire 2 parent ID")
 	}
-	if err := checkRuntimePath(base, parent, false); err != nil {
-		return child, fmt.Errorf("Wire 2 parent package: %w", err)
+	dir, err := openRuntimeChild(base, parent)
+	if err != nil {
+		return child, nil, fmt.Errorf("Wire 2 parent package: %w", err)
 	}
-	dir := filepath.Join(base, parent)
-	if err := checkRuntimePath(dir, "manifest.json", true); err != nil {
-		return child, fmt.Errorf("Wire 2 parent manifest: %w", err)
-	}
+	defer dir.Close()
 	outer := runtimeManifest{Kind: "reims-vgpu"}
-	if err := readJSON(filepath.Join(dir, "manifest.json"), &outer); err != nil {
-		return child, err
+	if err := readRuntimeJSON(dir, "manifest.json", &outer); err != nil {
+		return child, nil, fmt.Errorf("Wire 2 parent manifest: %w", err)
 	}
 	var capabilities []string
 	if err := json.Unmarshal(outer.Capabilities, &capabilities); err != nil {
-		return child, fmt.Errorf("read Wire 2 parent capabilities: %w", err)
+		return child, nil, fmt.Errorf("read Wire 2 parent capabilities: %w", err)
 	}
 	providesWire2 := slices.ContainsFunc(capabilities, func(capability string) bool {
 		return strings.EqualFold(strings.TrimSpace(capability), "bundled-wire2-rollback-v1")
@@ -297,84 +331,50 @@ func readWire2Manifest(base, parent, manifestSHA string, tool runtimeToolPaths) 
 		outer.Platform != "windows-x86_64" || outer.SchemaVersion != 2 || outer.Origin != "" && outer.Origin != "official" ||
 		outer.UpstreamRepo != "https://github.com/reims-go/reims-vgpu" && outer.UpstreamRepo != "https://git.lzgzxs.xyz/reims-go/reims-vgpu" ||
 		!providesWire2 || !strings.EqualFold(outer.SHA256[wire2ManifestPath], manifestSHA) {
-		return child, errors.New("unrecognized Wire 2 bundle declaration in the parent manifest")
+		return child, nil, errors.New("unrecognized Wire 2 bundle declaration in the parent manifest")
 	}
-	if err := checkRuntimePath(dir, wire2ManifestPath, true); err != nil {
-		return child, fmt.Errorf("Wire 2 child manifest: %w", err)
-	}
-	path := filepath.Join(dir, wire2ManifestPath)
-	raw, err := os.ReadFile(path)
+	childDir, err := openRuntimeSubdir(dir, filepath.Dir(wire2ManifestPath))
 	if err != nil {
-		return child, fmt.Errorf("read Wire 2 child manifest: %w", err)
+		return child, nil, fmt.Errorf("Wire 2 child directory: %w", err)
+	}
+	defer func() {
+		if opened == nil {
+			childDir.Close()
+		}
+	}()
+	raw, err := readRuntimeRelativeFile(childDir, "manifest.json")
+	if err != nil {
+		return child, nil, fmt.Errorf("read Wire 2 child manifest: %w", err)
 	}
 	if !strings.EqualFold(fmt.Sprintf("%x", sha256.Sum256(raw)), manifestSHA) {
-		return child, errors.New("Wire 2 child manifest SHA-256 does not match the parent manifest")
+		return child, nil, errors.New("Wire 2 child manifest SHA-256 does not match the parent manifest")
 	}
 	child.Kind = "reims-vgpu"
 	if err := json.Unmarshal(raw, &child); err != nil {
-		return child, fmt.Errorf("read Wire 2 child manifest: %w", err)
+		return child, nil, fmt.Errorf("read Wire 2 child manifest: %w", err)
 	}
 	if child.Kind != "reims-vgpu" || child.Commit != wire2Commit[:7] || child.FullCommit != wire2Commit || child.SuspendCompatID != wire2Commit[:7] ||
 		child.MetalCommit != "ea2656f72ac572f98c8fdb76490fd96e9e81b833" || child.QEMUCommit != "e6d7cb7422cd85b5afcec1cf7206d37a638f7f39" ||
 		child.UtilCommit != "c363a029b1a9bce696184b3247e6465aa11321bc" {
-		return child, errors.New("unexpected Wire 2 child commit or component version")
+		return child, nil, errors.New("unexpected Wire 2 child commit or component version")
 	}
-	childDir := filepath.Dir(path)
 	for _, name := range []string{tool.ctl, tool.util, tool.qemu, tool.image, tool.compiler} {
-		if err := checkRuntimePath(childDir, name, true); err != nil {
-			return child, fmt.Errorf("Wire 2 tool %s: %w", name, err)
-		}
-		if err := verifyRuntimeTool(filepath.Join(childDir, name), child.SHA256[name]); err != nil {
-			return child, err
+		if err := verifyRuntimeTool(childDir, name, child.SHA256[name]); err != nil {
+			return child, nil, err
 		}
 	}
-	return child, nil
-}
-
-func checkRuntimePath(dir, path string, file bool) error {
-	parts := strings.Split(path, "/")
-	for i, part := range parts {
-		dir = filepath.Join(dir, part)
-		info, err := os.Lstat(dir)
-		if err != nil {
-			return err
-		}
-		expectFile := file && i == len(parts)-1
-		if runtimeRedirect(info) {
-			return fmt.Errorf("unexpected link or reparse point at %s", dir)
-		}
-		if expectFile && !info.Mode().IsRegular() || !expectFile && !info.IsDir() {
-			return fmt.Errorf("invalid runtime package path %s", dir)
-		}
-	}
-	return nil
+	return child, childDir, nil
 }
 
 // The release digest hashes sorted, slash-separated paths and each file's binary SHA-256.
-func verifyWire2Tree(dir, want string) error {
-	root, err := openRuntimeDir(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-
+func verifyWire2Tree(root *os.Root, want string) error {
 	var names []string
 	sums := make(map[string][]byte)
-	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if runtimeRedirect(info) {
-			return fmt.Errorf("unexpected link or reparse point at %s", path)
-		}
+	err := walkRuntimeDir(root, "", func(parent *os.Root, name, path string, info os.FileInfo) error {
 		if info.IsDir() {
 			return nil
 		}
-		file, err := openRuntimeFile(root, filepath.FromSlash(path), info)
+		file, err := openRuntimeFile(parent, name, info)
 		if err != nil {
 			return err
 		}
@@ -383,6 +383,7 @@ func verifyWire2Tree(dir, want string) error {
 		if err := errors.Join(err, file.Close()); err != nil {
 			return err
 		}
+		path = filepath.ToSlash(path)
 		names = append(names, path)
 		sums[path] = hash.Sum(nil)
 		return nil
@@ -398,45 +399,13 @@ func verifyWire2Tree(dir, want string) error {
 		tree.Write(sums[name])
 	}
 	if fmt.Sprintf("%x", tree.Sum(nil)) != want {
-		return fmt.Errorf("runtime files in %s do not match the verified Wire 2 release", dir)
+		return fmt.Errorf("runtime files in %s do not match the verified Wire 2 release", root.Name())
 	}
 	return nil
 }
 
-func openRuntimeDir(path string) (*os.Root, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if runtimeRedirect(info) {
-		return nil, fmt.Errorf("unexpected link or reparse point at %s", path)
-	}
-	return os.OpenRoot(path)
-}
-
-func openRuntimeFile(root *os.Root, path string, info os.FileInfo) (*os.File, error) {
-	if runtimeRedirect(info) {
-		return nil, fmt.Errorf("unexpected link or reparse point at %s", path)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("expected a regular runtime file: %s", path)
-	}
-	file, err := root.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	opened, err := file.Stat()
-	if err == nil && (!opened.Mode().IsRegular() || runtimeRedirect(opened) || !os.SameFile(info, opened)) {
-		err = fmt.Errorf("runtime file changed while opening %s", path)
-	}
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	return file, nil
-}
-
-func verifyRuntimeTool(path, expected string) error {
-	file, err := os.Open(path)
+func verifyRuntimeTool(root *os.Root, path, expected string) error {
+	file, err := openRuntimeRelativeFile(root, path)
 	if err != nil {
 		return fmt.Errorf("read Wire 2 tool %s: %w", path, err)
 	}
@@ -493,6 +462,14 @@ func (r Runtime) Tool(ctx context.Context, dir, exe string, args ...string) ([]b
 		return nil, fmt.Errorf("%s %s: %w: %s", filepath.Base(exe), args[0], errors.Join(ctx.Err(), err), strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+func readRuntimeJSON[T interface{}](root *os.Root, name string, out *T) error {
+	raw, err := readRuntimeRelativeFile(root, name)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(bytes.TrimPrefix(raw, []byte("\ufeff")), out)
 }
 
 func readJSON[T interface{}](path string, out *T) error {

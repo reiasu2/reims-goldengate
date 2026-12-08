@@ -4,6 +4,7 @@ package reimsenv
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +13,35 @@ import (
 )
 
 func configureCmd(cmd *exec.Cmd) {}
+
+const runtimeNoFollow = syscall.O_NOFOLLOW
+
+func runtimeRootPath(root *os.Root) (string, error) {
+	original, err := root.Lstat(".")
+	if err != nil {
+		return "", err
+	}
+	path := root.Name()
+	current, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if err := checkRuntimeDir(current, path); err != nil {
+		return "", err
+	}
+	if !os.SameFile(original, current) {
+		return "", fmt.Errorf("runtime directory changed while opening %s", path)
+	}
+	return path, nil
+}
+
+func openRuntimeDirHandle(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) {
+		return nil, fmt.Errorf("invalid runtime directory %s (link or reparse point, or non-directory): %w", path, err)
+	}
+	return file, err
+}
 
 func runtimeRedirect(info os.FileInfo) bool {
 	return info.Mode()&os.ModeSymlink != 0

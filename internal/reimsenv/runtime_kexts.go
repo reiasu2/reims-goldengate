@@ -3,6 +3,7 @@ package reimsenv
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -10,35 +11,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
 )
-
-var (
-	kextKey           = regexp.MustCompile(`^([A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*')[ \t]*=(.*)$`)
-	kextSetting       = regexp.MustCompile(`^[ \t]*("(?:[^"\\]|\\.)*"|'[^']*')[ \t]*(?:#.*)?$`)
-	tomlBasicString   = regexp.MustCompile(`^"(?:[^"\\\x00-\x08\x0a-\x1f\x7f]|\\(?:[btnfr"\\]|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}))*"$`)
-	tomlLiteralString = regexp.MustCompile(`^'[^'\x00-\x08\x0a-\x1f\x7f]*'$`)
-)
-
-func decodeKextString(raw string) (string, error) {
-	if utf8.ValidString(raw) {
-		switch {
-		case tomlBasicString.MatchString(raw):
-			return strconv.Unquote(strings.ReplaceAll(raw, "\t", `\t`))
-		case tomlLiteralString.MatchString(raw):
-			return raw[1 : len(raw)-1], nil
-		}
-	}
-	return "", fmt.Errorf("invalid TOML string %q", raw)
-}
 
 type kextEntry struct {
 	goldengate.RuntimeKext
@@ -46,71 +25,37 @@ type kextEntry struct {
 }
 
 func readKextSet(raw []byte) ([]kextEntry, error) {
+	doc, err := parseKextTOML(string(raw))
+	if err != nil {
+		return nil, err
+	}
+	var bounds goldengate.RuntimeKext
+	for key, dest := range map[string]*string{"MinKernel": &bounds.MinKernel, "MaxKernel": &bounds.MaxKernel} {
+		if err := readKextSetting(doc, key, dest); err != nil {
+			return nil, err
+		}
+	}
 	var kexts []kextEntry
-	var bounds kextEntry
-	current := &bounds
-	seen := make(map[string]bool)
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if section, _, _ := strings.Cut(line, "#"); strings.TrimSpace(section) == "[[kext]]" {
-			kexts = append(kexts, kextEntry{RuntimeKext: goldengate.RuntimeKext{MinKernel: bounds.MinKernel, MaxKernel: bounds.MaxKernel}})
-			current = &kexts[len(kexts)-1]
-			clear(seen)
-			continue
+	if node, ok := doc["kext"]; ok {
+		if node.kind != tomlArrayTable {
+			return nil, errors.New("runtime kext entries must use [[kext]] tables")
 		}
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		setting := kextKey.FindStringSubmatch(line)
-		if setting == nil {
-			return nil, fmt.Errorf("unsupported kext setting %q", line)
-		}
-		key := setting[1]
-		if key[0] == '"' || key[0] == '\'' {
-			decoded, err := decodeKextString(key)
-			if err != nil {
-				return nil, fmt.Errorf("invalid kext key: %w", err)
+		for _, table := range node.tables {
+			entry := kextEntry{RuntimeKext: bounds}
+			for key, dest := range map[string]*string{
+				"BundlePath": &entry.BundlePath, "ExecutablePath": &entry.ExecutablePath, "PlistPath": &entry.PlistPath,
+				"Arch": &entry.Arch, "Comment": &entry.Comment, "MinKernel": &entry.MinKernel, "MaxKernel": &entry.MaxKernel,
+				"sha256": &entry.sha256,
+			} {
+				if err := readKextSetting(table, key, dest); err != nil {
+					return nil, err
+				}
 			}
-			key = decoded
+			if _, ok := table["sha256"]; ok && (len(entry.sha256) != 64 || strings.Trim(strings.ToLower(entry.sha256), "0123456789abcdef") != "") {
+				return nil, fmt.Errorf("invalid runtime kext SHA-256 %q", entry.sha256)
+			}
+			kexts = append(kexts, entry)
 		}
-		if seen[key] {
-			return nil, fmt.Errorf("duplicate kext setting %q", key)
-		}
-		seen[key] = true
-		var field *string
-		switch key {
-		case "BundlePath":
-			field = &current.BundlePath
-		case "ExecutablePath":
-			field = &current.ExecutablePath
-		case "PlistPath":
-			field = &current.PlistPath
-		case "Arch":
-			field = &current.Arch
-		case "MinKernel":
-			field = &current.MinKernel
-		case "MaxKernel":
-			field = &current.MaxKernel
-		case "Comment":
-			field = &current.Comment
-		case "sha256":
-			field = &current.sha256
-		default:
-			continue
-		}
-		pair := kextSetting.FindStringSubmatch(setting[2])
-		if pair == nil {
-			return nil, fmt.Errorf("invalid kext setting %q", line)
-		}
-		value, err := decodeKextString(pair[1])
-		if err != nil {
-			return nil, fmt.Errorf("invalid kext setting %q: %w", line, err)
-		}
-		if field == &current.sha256 && (current == &bounds || len(value) != 64 ||
-			strings.Trim(strings.ToLower(value), "0123456789abcdef") != "") {
-			return nil, fmt.Errorf("invalid runtime kext SHA-256 %q", value)
-		}
-		*field = value
 	}
 	if len(kexts) == 0 {
 		return nil, errors.New("the runtime kext manifest is empty")
@@ -127,6 +72,16 @@ func readKextSet(raw []byte) ([]kextEntry, error) {
 		}
 	}
 	return kexts, nil
+}
+
+func readKextSetting(table tomlTable, key string, dest *string) error {
+	if value, ok := table[key]; ok {
+		if value.kind != tomlStringValue {
+			return fmt.Errorf("unsupported kext setting %q: expected a TOML string", key)
+		}
+		*dest = value.text
+	}
+	return nil
 }
 
 type KextSource struct {
@@ -212,7 +167,33 @@ func (r Runtime) resolveKexts(ctx context.Context, releases []kextRelease, prepa
 	if err := ctx.Err(); err != nil {
 		return KextSource{}, err
 	}
-	ctl, err := os.ReadFile(r.Ctl)
+	if err := r.checkPrivateKextPath(); err != nil {
+		return KextSource{}, err
+	}
+	var runtimeRoot *os.Root
+	if r.Dir != "" {
+		var err error
+		runtimeRoot, err = r.openKextRuntime()
+		if err != nil && (r.directoryIdentity != nil || !errors.Is(err, os.ErrNotExist)) {
+			return KextSource{}, err
+		}
+		if runtimeRoot != nil {
+			defer runtimeRoot.Close()
+		}
+	}
+	ctlRoot, ctlName := runtimeRoot, ""
+	if relative, err := filepath.Rel(r.Dir, r.Ctl); ctlRoot != nil && err == nil && filepath.IsLocal(relative) {
+		ctlName = relative
+	} else {
+		var err error
+		ctlRoot, err = openRuntimeDir(filepath.Dir(r.Ctl))
+		if err != nil {
+			return KextSource{}, fmt.Errorf("open active reims-ctl directory: %w", err)
+		}
+		defer ctlRoot.Close()
+		ctlName = filepath.Base(r.Ctl)
+	}
+	ctl, err := readRuntimeRelativeFile(ctlRoot, ctlName)
 	if err != nil {
 		return KextSource{}, fmt.Errorf("read active reims-ctl for GPU kexts: %w", err)
 	}
@@ -241,79 +222,54 @@ func (r Runtime) resolveKexts(ctx context.Context, releases []kextRelease, prepa
 		break
 	}
 
-	var installed, private, shared string
-	if r.Dir != "" {
-		installed = filepath.Join(r.Dir, "prebuilt")
-	}
-	if r.DataDir != "" {
-		shared = filepath.Join(r.DataDir, "prebuilt")
-	}
-	if release != nil && r.KextCacheDir != "" {
-		private, err = r.privateKextPath(ctlSHA)
-		if err != nil {
-			return KextSource{}, err
-		}
-	}
 	var sourceErr error
-	for _, base := range []string{installed, private, shared} {
-		if base == "" || base == shared && release == nil {
-			continue
+	if runtimeRoot != nil {
+		source, err := readExpandedKexts(ctx, runtimeRoot, true, release)
+		if err == nil {
+			return source, ctx.Err()
 		}
-		if base != installed && release.ctlSHA256 != "" && release.ctlSHA256 != ctlSHA {
-			continue
+		if !errors.Is(err, os.ErrNotExist) {
+			sourceErr = err
 		}
-		if err := ctx.Err(); err != nil {
-			return KextSource{}, err
+	}
+	if release != nil && (release.ctlSHA256 == "" || release.ctlSHA256 == ctlSHA) {
+		source, err := r.readCachedKexts(ctx, ctlSHA, release)
+		if err == nil {
+			return source, ctx.Err()
 		}
-		dirs := []string{base}
-		if base != private {
-			info, err := os.Lstat(base)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err == nil && runtimeRedirect(info) {
-				err = fmt.Errorf("unexpected link or reparse point at %s", base)
-			}
-			if err != nil {
-				sourceErr = errors.Join(sourceErr, err)
-				continue
-			}
-			entries, err := os.ReadDir(base)
-			if err != nil {
-				sourceErr = errors.Join(sourceErr, err)
-				continue
-			}
-			if base == shared {
-				dirs = nil
-			}
-			for _, entry := range entries {
-				if strings.HasPrefix(entry.Name(), "kexts-") && (entry.IsDir() || !entry.Type().IsRegular()) {
-					dirs = append(dirs, filepath.Join(base, entry.Name()))
-				}
-			}
+		if !errors.Is(err, os.ErrNotExist) {
+			sourceErr = errors.Join(sourceErr, err)
 		}
-		for _, dir := range dirs {
-			if err := ctx.Err(); err != nil {
-				return KextSource{}, err
+		if r.DataDir != "" {
+			root, err := openRuntimeDir(r.DataDir)
+			if err == nil {
+				source, err = readExpandedKexts(ctx, root, false, release)
+				root.Close()
 			}
-			var inherited string
-			if base == installed && dir != installed && release != nil {
-				inherited = installed
-			}
-			source, err := readKextSource(ctx, dir, inherited, base == installed, base == private, release)
 			if err == nil {
 				return source, ctx.Err()
 			}
 			if !errors.Is(err, os.ErrNotExist) {
-				sourceErr = errors.Join(sourceErr, fmt.Errorf("inspect GPU kexts in %s: %w", dir, err))
+				sourceErr = errors.Join(sourceErr, err)
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return KextSource{}, err
 	}
 	if release == nil {
 		return KextSource{}, errors.Join(errKextsUnavailable, sourceErr)
 	}
 	if release.ctlSHA256 != "" && ctlSHA != release.ctlSHA256 {
 		return KextSource{}, errors.Join(fmt.Errorf("cannot extract GPU kexts for %s: unrecognized reims-ctl SHA-256 %s", release.commit[:7], ctlSHA), sourceErr)
+	}
+	if release.ctlSHA256 == "" && r.FullCommit != release.commit {
+		return KextSource{}, errors.Join(fmt.Errorf("%w: legacy cold extraction requires full commit %s", errKextsUnavailable, release.commit), sourceErr)
+	}
+	if r.KextCacheDir != "" {
+		if err := r.checkKextPublication(ctlSHA); err != nil {
+			return KextSource{}, err
+		}
 	}
 	files, err := release.extract(ctx, ctl)
 	if err != nil {
@@ -322,66 +278,81 @@ func (r Runtime) resolveKexts(ctx context.Context, releases []kextRelease, prepa
 	if !prepare {
 		return KextSource{}, ctx.Err()
 	}
-	if private == "" {
+	if r.KextCacheDir == "" {
 		return KextSource{}, errors.New("cannot prepare GPU kexts: GoldenGate's private cache directory is unavailable")
 	}
-	source, err := publishKextSource(ctx, private, release, files)
+	source, err := r.publishKextSource(ctx, ctlSHA, release, files)
 	if err != nil {
 		return KextSource{}, fmt.Errorf("write GoldenGate GPU kext cache: %w", err)
 	}
 	return source, nil
 }
 
-// CheckKextCachePath checks the plugin cache location before a workflow creates operation files.
-func (r Runtime) CheckKextCachePath() error {
-	_, err := r.privateKextPath("")
-	return err
+func (r Runtime) openKextRuntime() (*os.Root, error) {
+	if r.directoryIdentity == nil {
+		return openRuntimeDir(r.Dir)
+	}
+	root, err := os.OpenRoot(r.HostDataRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	rel, err := filepath.Rel(r.HostDataRoot, r.Dir)
+	if err != nil {
+		return nil, err
+	}
+	return matchRuntimeDir(r.directoryIdentity, rel, func(path string) (*os.Root, error) {
+		return openRuntimeSubdir(root, path)
+	})
 }
 
-func (r Runtime) privateKextPath(ctlSHA string) (string, error) {
-	if r.KextCacheDir == "" {
-		return "", nil
+func readExpandedKexts(ctx context.Context, parent *os.Root, bundled bool, release *kextRelease) (KextSource, error) {
+	base, err := openRuntimeChild(parent, "prebuilt")
+	if err != nil {
+		return KextSource{}, err
 	}
-	parent := ""
-	if r.Dir != "" && strings.HasSuffix(r.Commit, wire2Suffix) {
-		parent = filepath.Dir(filepath.Dir(r.Dir))
+	defer base.Close()
+	var sourceErr error
+	if bundled {
+		source, err := readKextSource(ctx, base, nil, true, false, release)
+		if err == nil {
+			return source, nil
+		}
+		sourceErr = err
 	}
-	var protected []string
-	for _, dir := range []string{r.Dir, parent, r.DataDir} {
-		if dir == "" {
+	entries, err := fs.ReadDir(base.FS(), ".")
+	if err != nil {
+		return KextSource{}, err
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), "kexts-") || !entry.IsDir() && entry.Type().IsRegular() {
 			continue
 		}
-		physical, err := resolveCachePath(dir)
+		if err := ctx.Err(); err != nil {
+			return KextSource{}, err
+		}
+		root, err := openRuntimeChild(base, entry.Name())
 		if err != nil {
-			return "", err
+			sourceErr = errors.Join(sourceErr, err)
+			continue
 		}
-		protected = append(protected, physical)
-	}
-	versionDir := filepath.Join(r.KextCacheDir, "v1")
-	paths := []string{r.KextCacheDir, versionDir}
-	if ctlSHA != "" {
-		paths = append(paths, filepath.Join(versionDir, ctlSHA))
-	}
-	var physicalParent string
-	for _, dir := range paths {
-		physical, err := resolveCachePath(dir)
-		if err != nil {
-			return "", err
+		var inherited *os.Root
+		if bundled && release != nil {
+			inherited = base
 		}
-		if dir == versionDir {
-			physicalParent = physical
+		source, err := readKextSource(ctx, root, inherited, bundled, false, release)
+		root.Close()
+		if err == nil {
+			return source, nil
 		}
-		for ancestor := physical; ; ancestor = filepath.Dir(ancestor) {
-			if slices.ContainsFunc(protected, func(path string) bool { return sameDonorPath(ancestor, path) }) {
-				return "", fmt.Errorf("GoldenGate GPU kext cache %s is inside protected runtime directory %s", dir, ancestor)
-			}
-			if filepath.Dir(ancestor) == ancestor {
-				break
-			}
+		if !errors.Is(err, os.ErrNotExist) {
+			sourceErr = errors.Join(sourceErr, fmt.Errorf("inspect GPU kexts in %s: %w", root.Name(), err))
 		}
 	}
-	// Use the validated physical parent while keeping the final cache entry a directory of its own.
-	return filepath.Join(physicalParent, ctlSHA), nil
+	if sourceErr != nil {
+		return KextSource{}, sourceErr
+	}
+	return KextSource{}, errKextsUnavailable
 }
 
 func resolveCachePath(path string) (string, error) {
@@ -434,20 +405,10 @@ func readKextManifest(root *os.Root) ([]byte, error) {
 	return readRuntimeFile(root, manifest, info)
 }
 
-func readKextSource(ctx context.Context, dir, inherited string, bundled, private bool, release *kextRelease) (KextSource, error) {
-	root, err := openRuntimeDir(dir)
-	if err != nil {
-		return KextSource{}, err
-	}
-	defer root.Close()
+func readKextSource(ctx context.Context, root, inherited *os.Root, bundled, private bool, release *kextRelease) (KextSource, error) {
 	raw, err := readKextManifest(root)
-	if errors.Is(err, os.ErrNotExist) && inherited != "" {
-		parent, openErr := openRuntimeDir(inherited)
-		if openErr != nil {
-			return KextSource{}, openErr
-		}
-		defer parent.Close()
-		raw, err = readKextManifest(parent)
+	if errors.Is(err, os.ErrNotExist) && inherited != nil {
+		raw, err = readKextManifest(inherited)
 	}
 	var entries []kextEntry
 	defaults := defaultKextSet()
@@ -489,7 +450,7 @@ func readKextSource(ctx context.Context, dir, inherited string, bundled, private
 			}
 		}
 	}
-	source := KextSource{Dir: dir, thirdParty: release == nil}
+	source := KextSource{Dir: root.Name(), thirdParty: release == nil}
 	for i, entry := range entries {
 		var expected *[2]kextFile
 		if release != nil {
@@ -507,33 +468,18 @@ func readKextSource(ctx context.Context, dir, inherited string, bundled, private
 
 func readKextBundle(ctx context.Context, root *os.Root, entry kextEntry, expected *[2]kextFile, bundled, private bool) ([]kextBundleNode, error) {
 	required := [2]string{filepath.Clean(entry.PlistPath), filepath.Clean(entry.ExecutablePath)}
-	info, err := root.Lstat(entry.BundlePath)
+	bundleRoot, err := openRuntimeChild(root, entry.BundlePath)
 	if err != nil {
 		return nil, err
 	}
-	if runtimeRedirect(info) || !info.IsDir() {
-		return nil, fmt.Errorf("invalid runtime kext bundle directory %s (link, reparse point, or non-directory)", entry.BundlePath)
-	}
+	defer bundleRoot.Close()
 	var verified [2]bool
-	var bundle []kextBundleNode
-	err = fs.WalkDir(root.FS(), entry.BundlePath, func(path string, node fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	bundle := []kextBundleNode{{path: ".", dir: true}}
+	err = walkRuntimeDir(bundleRoot, "", func(parent *os.Root, name, rel string, info os.FileInfo) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		info, err := node.Info()
-		if err != nil {
-			return err
-		}
-		if runtimeRedirect(info) {
-			return fmt.Errorf("unexpected link or reparse point at %s", path)
-		}
-		rel, err := filepath.Rel(entry.BundlePath, filepath.FromSlash(path))
-		if err != nil {
-			return err
-		}
+		path := filepath.Join(entry.BundlePath, rel)
 		if info.IsDir() {
 			bundle = append(bundle, kextBundleNode{path: rel, dir: true})
 			return nil
@@ -545,7 +491,7 @@ func readKextBundle(ctx context.Context, root *os.Root, entry kextEntry, expecte
 		if expected != nil && !matches[0] && !matches[1] {
 			return fmt.Errorf("unexpected file in the verified runtime kext bundle: %s", path)
 		}
-		raw, err := readRuntimeFile(root, filepath.FromSlash(path), info)
+		raw, err := readRuntimeFile(parent, name, info)
 		if err != nil {
 			return err
 		}
@@ -626,21 +572,53 @@ func (release *kextRelease) extract(ctx context.Context, ctl []byte) ([6][]byte,
 	return files, nil
 }
 
-func publishKextSource(ctx context.Context, dest string, release *kextRelease, files [6][]byte) (_ KextSource, err error) {
+func readPrivateKexts(ctx context.Context, version *os.Root, key string, release *kextRelease) (KextSource, error) {
+	root, err := openRuntimeChild(version, key)
+	if err != nil {
+		return KextSource{}, err
+	}
+	defer root.Close()
+	return readKextSource(ctx, root, nil, false, true, release)
+}
+
+func (r Runtime) publishKextSource(ctx context.Context, key string, release *kextRelease, files [6][]byte) (_ KextSource, err error) {
 	if err := ctx.Err(); err != nil {
 		return KextSource{}, err
 	}
-	parent := filepath.Dir(dest)
-	if err := os.MkdirAll(parent, 0o700); err != nil {
+	parentPath, err := resolveCachePath(filepath.Dir(r.KextCacheDir))
+	if err != nil {
 		return KextSource{}, err
 	}
-	lockPath := parent + ".publish.lock"
-	if info, err := os.Lstat(lockPath); err == nil && runtimeRedirect(info) {
-		return KextSource{}, fmt.Errorf("unexpected link or reparse point at %s", lockPath)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	protected := r.kextProtectedPaths()
+	if err := checkPrivatePaths(protected, parentPath); err != nil {
 		return KextSource{}, err
 	}
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	parent, err := openRuntimeTree(parentPath, true)
+	if err != nil {
+		return KextSource{}, err
+	}
+	defer parent.Close()
+	actualParent, err := runtimeRootPath(parent)
+	if err != nil {
+		return KextSource{}, err
+	}
+	if err := checkPrivatePaths(protected, actualParent); err != nil {
+		return KextSource{}, err
+	}
+	base, err := openRuntimeChildDir(parent, filepath.Base(r.KextCacheDir), true)
+	if err != nil {
+		return KextSource{}, err
+	}
+	defer base.Close()
+	if err := checkKextPublicationBase(base); err != nil {
+		return KextSource{}, err
+	}
+	version, err := openRuntimeChildDir(base, kextCacheVersion, true)
+	if err != nil {
+		return KextSource{}, err
+	}
+	defer version.Close()
+	lock, err := openKextPublishLock(base)
 	if err != nil {
 		return KextSource{}, err
 	}
@@ -659,20 +637,20 @@ func publishKextSource(ctx context.Context, dest string, release *kextRelease, f
 		case <-wait.C:
 		}
 	}
-	winner, verifyErr := readKextSource(ctx, dest, "", false, true, release)
+	winner, verifyErr := readPrivateKexts(ctx, version, key, release)
 	if verifyErr == nil {
 		return winner, ctx.Err()
 	}
-	stage, err := os.MkdirTemp(parent, ".extract-")
+	stage := ".extract-" + rand.Text()
+	if err := version.Mkdir(stage, 0o700); err != nil {
+		return KextSource{}, err
+	}
+	defer func() { err = errors.Join(err, version.RemoveAll(stage)) }()
+	staged, err := openRuntimeChild(version, stage)
 	if err != nil {
 		return KextSource{}, err
 	}
-	defer func() {
-		if stage != "" {
-			err = errors.Join(err, os.RemoveAll(stage))
-		}
-	}()
-	staged := filepath.Join(stage, "new")
+	defer staged.Close()
 	set := defaultKextSet()
 	var manifest strings.Builder
 	manifest.WriteString("format = 1\n")
@@ -681,41 +659,59 @@ func publishKextSource(ctx context.Context, dest string, release *kextRelease, f
 			if err := ctx.Err(); err != nil {
 				return KextSource{}, err
 			}
-			path := filepath.Join(staged, kext.BundlePath, relative)
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return KextSource{}, err
-			}
-			if err := os.WriteFile(path, files[i*2+j], 0o600); err != nil {
+			if err := writeKextStageFile(staged, filepath.Join(kext.BundlePath, relative), files[i*2+j]); err != nil {
 				return KextSource{}, err
 			}
 		}
 		fmt.Fprintf(&manifest, "\n[[kext]]\nBundlePath = %q\nExecutablePath = %q\nPlistPath = %q\nArch = %q\nMinKernel = %q\nMaxKernel = %q\nComment = %q\nsha256 = %q\n",
 			kext.BundlePath, kext.ExecutablePath, kext.PlistPath, kext.Arch, kext.MinKernel, kext.MaxKernel, kext.Comment, release.files[i*2+1].sha256)
 	}
-	if err := os.WriteFile(filepath.Join(staged, "set.toml"), []byte(manifest.String()), 0o600); err != nil {
+	if err := writeKextStageFile(staged, "set.toml", []byte(manifest.String())); err != nil {
 		return KextSource{}, err
 	}
-	source, err := readKextSource(ctx, staged, "", false, true, release)
+	source, err := readKextSource(ctx, staged, nil, false, true, release)
 	if err != nil {
 		return KextSource{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return KextSource{}, err
 	}
-	old := filepath.Join(stage, "old")
-	moveErr := renameWithWindowsRetry(dest, old)
+	old := stage + ".old"
+	moveErr := renameWithRetry(version.Rename, key, old)
 	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
 		return KextSource{}, moveErr
 	}
-	if err := renameWithWindowsRetry(staged, dest); err != nil {
+	if err := renameWithRetry(version.Rename, stage, key); err != nil {
 		if moveErr == nil {
-			if restoreErr := renameWithWindowsRetry(old, dest); restoreErr != nil {
-				stage = ""
-				return KextSource{}, errors.Join(err, fmt.Errorf("restore previous cache from %s: %w", old, restoreErr))
+			if restoreErr := renameWithRetry(version.Rename, old, key); restoreErr != nil {
+				return KextSource{}, errors.Join(err, fmt.Errorf("restore previous cache from %s: %w", filepath.Join(version.Name(), old), restoreErr))
 			}
 		}
 		return KextSource{}, err
 	}
-	source.Dir = dest
+	if moveErr == nil {
+		if err := version.RemoveAll(old); err != nil {
+			return KextSource{}, err
+		}
+	}
+	source.Dir = filepath.Join(version.Name(), key)
 	return source, nil
+}
+
+func writeKextStageFile(root *os.Root, path string, data []byte) error {
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	for _, name := range parts[:len(parts)-1] {
+		child, err := openRuntimeChildDir(root, name, true)
+		if err != nil {
+			return err
+		}
+		defer child.Close()
+		root = child
+	}
+	file, err := root.OpenFile(parts[len(parts)-1], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	return errors.Join(err, file.Close())
 }

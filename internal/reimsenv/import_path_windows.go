@@ -19,11 +19,15 @@ func resolvedImportPath(path string) (string, error) {
 		return "", err
 	}
 	defer file.Close()
+	return finalWindowsPath(file)
+}
+
+func finalWindowsPath(file *os.File) (string, error) {
 	buf := make([]uint16, 512)
 	for {
 		n, _, err := getFinalPathNameByHandle.Call(file.Fd(), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
 		if n == 0 {
-			return "", &os.PathError{Op: "resolve import path", Path: path, Err: err}
+			return "", &os.PathError{Op: "resolve import path", Path: file.Name(), Err: err}
 		}
 		if n < uintptr(len(buf)) {
 			return syscall.UTF16ToString(buf[:n]), nil

@@ -152,7 +152,12 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(dir) {
 				t.Fatalf("published cache entries = %v, %v", entries, err)
 			}
-			cache, err := readKextSource(t.Context(), dir, "", false, true, &release)
+			cachedRoot, err := openRuntimeDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cache, err := readKextSource(t.Context(), cachedRoot, nil, false, true, &release)
+			cachedRoot.Close()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -230,8 +235,10 @@ func TestRuntimeKextExtractionFailures(t *testing.T) {
 			root := t.TempDir()
 			rt := Runtime{Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "private"), FullCommit: tc.full, CtlSHA256: tc.hint}
 			writeRuntimeTestFile(t, rt.Ctl, tc.ctl)
-			if _, err := rt.resolveKexts(t.Context(), []kextRelease{tc.release}, true); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("invalid executable result = %v; want %s", err, tc.want)
+			for _, prepare := range []bool{false, true} {
+				if _, err := rt.resolveKexts(t.Context(), []kextRelease{tc.release}, prepare); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("invalid executable result = %v; want %s", err, tc.want)
+				}
 			}
 			if _, err := os.Stat(rt.KextCacheDir); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("invalid executable resulted in cache files: %v", err)
@@ -252,16 +259,31 @@ func TestRuntimeKextExtractionFailures(t *testing.T) {
 			t.Fatalf("directory name alone verified the legacy release: %v", err)
 		}
 	})
-	t.Run("legacy confirmed by its short commit and Ctl digest", func(t *testing.T) {
-		root := t.TempDir()
-		rt := Runtime{Commit: legacy.commit[:7], CtlSHA256: testDigest(legacyRaw), Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "private")}
-		writeRuntimeTestFile(t, rt.Ctl, legacyRaw)
-		source, err := rt.resolveKexts(t.Context(), []kextRelease{legacy}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertRuntimeKextFiles(t, source, legacy.files)
-	})
+	for _, hint := range []string{"", testDigest(legacyRaw)} {
+		t.Run("legacy short only "+hint, func(t *testing.T) {
+			root := t.TempDir()
+			rt := Runtime{Commit: legacy.commit[:7], CtlSHA256: hint, Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "private")}
+			writeRuntimeTestFile(t, rt.Ctl, legacyRaw)
+			for _, prepare := range []bool{false, true} {
+				if _, err := rt.resolveKexts(t.Context(), []kextRelease{legacy}, prepare); !errors.Is(err, errKextsUnavailable) {
+					t.Fatalf("short commit verified the legacy release: %v", err)
+				}
+			}
+			if _, err := os.Stat(rt.KextCacheDir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("short commit resulted in cache files: %v", err)
+			}
+		})
+		t.Run("legacy full commit "+hint, func(t *testing.T) {
+			root := t.TempDir()
+			rt := Runtime{Commit: legacy.commit[:7], FullCommit: legacy.commit, CtlSHA256: hint, Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "private")}
+			writeRuntimeTestFile(t, rt.Ctl, legacyRaw)
+			source, err := rt.resolveKexts(t.Context(), []kextRelease{legacy}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertRuntimeKextFiles(t, source, legacy.files)
+		})
+	}
 }
 
 func TestRuntimeKextThirdPartyAndSharedSources(t *testing.T) {
@@ -337,12 +359,14 @@ func TestLegacyExpandedKextsPrecedeScan(t *testing.T) {
 			writeRuntimeTestFile(t, rt.Ctl, raw)
 			var want string
 			switch kind {
+			case "missing":
+				rt.FullCommit = legacyCommit
 			case "installed":
 				want = filepath.Join(rt.Dir, "prebuilt")
 				writeRuntimeTestBundles(t, want, files, false)
 			case "private":
 				want = filepath.Join(rt.KextCacheDir, "v1", testDigest(raw))
-				if _, err := publishKextSource(t.Context(), want, &release, files); err != nil {
+				if _, err := rt.publishKextSource(t.Context(), testDigest(raw), &release, files); err != nil {
 					t.Fatal(err)
 				}
 			case "shared":
@@ -618,8 +642,111 @@ func TestInstalledRuntimeCtlOfflineExtraction(t *testing.T) {
 		})
 	}
 	// Verify the real child declaration/tool hashes using only the installed runtime tree and a temporary selection file.
-	resolved, err := readWire2Manifest(filepath.Dir(installedRoot), filepath.Base(installedRoot), wire2ManifestSHA, runtimeTools())
+	runtimeRoot, err := openRuntimeDir(filepath.Dir(installedRoot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtimeRoot.Close()
+	resolved, child, err := readWire2Manifest(runtimeRoot, filepath.Base(installedRoot), wire2ManifestSHA, runtimeTools())
+	if err == nil {
+		err = verifyWire2Tree(child, wire2TreeSHA)
+		child.Close()
+	}
 	if err != nil || resolved.FullCommit != wire2Commit || resolved.SHA256[runtimeTools().ctl] != standardKextReleases[1].ctlSHA256 {
 		t.Fatalf("installed child manifest = %+v, %v", resolved, err)
+	}
+}
+
+func TestRuntimeKextManifestTOML(t *testing.T) {
+	root := t.TempDir()
+	rt := Runtime{Dir: filepath.Join(root, "runtime"), Ctl: filepath.Join(root, "ctl")}
+	writeRuntimeTestFile(t, rt.Ctl, []byte("third-party Ctl"))
+	prebuilt := filepath.Join(rt.Dir, "prebuilt")
+	writeRuntimeKextTestSet(t, prebuilt, "custom", false)
+	manifest := filepath.Join(prebuilt, "set.toml")
+	raw, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, quote := range []string{strings.Repeat(`"`, 3), strings.Repeat("'", 3)} {
+		t.Run(quote, func(t *testing.T) {
+			fake := "\n[[kext]]\nBundlePath = 'Other.kext'\nPlistPath = 'Contents/Info.plist'\nExecutablePath = 'Contents/MacOS/Other'\nend = "
+			doc := fmt.Appendf(bytes.Clone(raw), "\nnote = %s%s%s\nsha256 = %q\n", quote, fake, quote, testDigest([]byte("binary-other")))
+			writeRuntimeTestFile(t, manifest, doc)
+			if err := rt.CheckKexts(t.Context()); err == nil || !strings.Contains(err.Error(), "Example.kext") || !strings.Contains(err.Error(), "SHA-256 does not match") {
+				t.Fatalf("multiline manifest digest attached to the wrong entry: %v", err)
+			}
+		})
+	}
+	writeRuntimeTestFile(t, manifest, append([]byte(`metadata.description = "example"
+metadata.values = [true, 0xAB, 0o755, 0b10, -2_003, 1.2e+7, +inf, 1979-05-27 07:32:00.123-07:00, 1979-05-27, 07:32:00, { 'x.y' = 'x', a.b = 1 }] # comment
+[ignored."metadata"]
+'quoted' = """
+multiline\
+  continued
+"""
+[[ignored.items]]
+value = false
+MinKernel = 1
+`), append(bytes.Clone(raw[bytes.Index(raw, []byte("[[kext]]")):]), []byte("\nmetadata.description = 'entry'\n")...)...))
+	if err := rt.CheckKexts(t.Context()); err != nil {
+		t.Fatalf("valid ignored metadata: %v", err)
+	}
+	for _, extra := range []string{`note = """unterminated`, `note = [true,`, `note = { a = 1, }`, `note = definitely_not_toml`, `note = 01`, `note = 2024-02-30`, `note = { a = 1, "\u0061" = 2 }`} {
+		t.Run(extra, func(t *testing.T) {
+			writeRuntimeTestFile(t, manifest, fmt.Appendf(bytes.Clone(raw), "\n%s\n", extra))
+			if err := rt.CheckKexts(t.Context()); err == nil || !strings.Contains(err.Error(), "read kext manifest: TOML line") {
+				t.Fatalf("invalid TOML accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestRuntimeKextPublicationBlockers(t *testing.T) {
+	release, raw, _ := syntheticKextRelease(standardCommit, false)
+	for _, tc := range []struct {
+		name   string
+		create func(*testing.T, string)
+	}{
+		{".", func(t *testing.T, path string) { writeRuntimeTestFile(t, path, []byte("blocker")) }},
+		{"v1", func(t *testing.T, path string) { writeRuntimeTestFile(t, path, []byte("blocker")) }},
+		{"v1.publish.lock", func(t *testing.T, path string) {
+			if err := os.MkdirAll(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			rt := Runtime{Ctl: filepath.Join(root, "ctl"), KextCacheDir: filepath.Join(root, "runtime-kexts"), HostDataRoot: root}
+			writeRuntimeTestFile(t, rt.Ctl, raw)
+			tc.create(t, filepath.Join(rt.KextCacheDir, tc.name))
+			_, check := rt.resolveKexts(t.Context(), []kextRelease{release}, false)
+			_, prepare := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
+			if check == nil || prepare == nil || check.Error() != prepare.Error() || !strings.Contains(check.Error(), "GPU kext cache publication blocked") || !strings.Contains(check.Error(), filepath.Base(filepath.Join(rt.KextCacheDir, tc.name))) {
+				t.Fatalf("check = %v; prepare = %v", check, prepare)
+			}
+		})
+	}
+}
+
+func TestPrepareKextsProtectsInactiveRuntime(t *testing.T) {
+	root := t.TempDir()
+	active := filepath.Join(root, "runtimes", "c3f4008")
+	inactive := filepath.Join(root, "runtimes", "ddb1e2b")
+	writeRuntimeTestFile(t, filepath.Join(active, "manifest.json"), []byte(`{"commit":"c3f4008"}`))
+	writeRuntimeTestFile(t, filepath.Join(active, runtimeTools().ctl), []byte("Ctl"))
+	writeRuntimeTestFile(t, filepath.Join(inactive, "manifest.json"), []byte(`{"commit":"ddb1e2b"}`))
+	writeRuntimeTestFile(t, filepath.Join(root, "reims-go.json"), []byte(`{"active_runtime":"c3f4008"}`))
+	rt, err := Resolve(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.KextCacheDir = filepath.Join(inactive, "runtime-kexts")
+	if _, err := rt.PrepareKexts(t.Context()); err == nil || !strings.Contains(err.Error(), "inside protected runtime directory") {
+		t.Fatalf("unsafe inactive runtime accepted: %v", err)
+	}
+	if entries, err := os.ReadDir(inactive); err != nil || len(entries) != 1 || entries[0].Name() != "manifest.json" {
+		t.Fatalf("inactive runtime changed: %v, %v", entries, err)
 	}
 }

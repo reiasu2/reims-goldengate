@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -217,41 +216,28 @@ func (r Runtime) convertDisk(ctx context.Context, source, dest string, openCore 
 }
 
 func copyTree(ctx context.Context, source, name, dest string) error {
-	root, err := openRuntimeDir(source)
+	root, err := os.OpenRoot(source)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	info, err := root.Lstat(name)
+	tree, err := openRuntimeSubdir(root, name)
 	if err != nil {
 		return err
 	}
-	if runtimeRedirect(info) {
-		return fmt.Errorf("unexpected link or reparse point at %s", name)
+	defer tree.Close()
+	if err := os.MkdirAll(dest, 0o700); err != nil {
+		return err
 	}
-	return fs.WalkDir(root.FS(), name, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	return walkRuntimeDir(tree, "", func(parent *os.Root, name, rel string, info os.FileInfo) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(name, filepath.FromSlash(path))
-		if err != nil {
-			return err
-		}
 		target := filepath.Join(dest, rel)
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if runtimeRedirect(info) {
-			return fmt.Errorf("unexpected link or reparse point at %s", path)
-		}
 		if info.IsDir() {
 			return os.MkdirAll(target, 0o700)
 		}
-		in, err := openRuntimeFile(root, filepath.FromSlash(path), info)
+		in, err := openRuntimeFile(parent, name, info)
 		if err != nil {
 			return err
 		}

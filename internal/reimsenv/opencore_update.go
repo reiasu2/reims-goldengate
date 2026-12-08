@@ -62,7 +62,7 @@ func (update openCoreUpdate) moves(dir string) []openCoreMove {
 func publishOpenCoreRepair(ctx context.Context, dir, stage string, efiAction openCoreEFIAction) error {
 	update := openCoreUpdate{openCoreUpdateSchema, filepath.Base(stage), efiAction, make(map[string]*bool)}
 	for _, move := range update.moves(dir) {
-		present, err := openCoreUpdatePath(move.target, move.name == openCoreEFI)
+		present, err := openCoreUpdateTarget(move.target, move.name == openCoreEFI)
 		if err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (update openCoreUpdate) validate(dir string) error {
 		return errors.New("invalid stage name")
 	}
 	stage := filepath.Join(dir, update.Stage)
-	present, err := openCoreUpdatePath(stage, true)
+	present, err := openCoreUpdatePath(stage, true, false)
 	if err != nil {
 		return err
 	}
@@ -161,17 +161,17 @@ func (update openCoreUpdate) validate(dir string) error {
 			return fmt.Errorf("missing previous target record for %s", move.name)
 		}
 		isEFI := move.name == openCoreEFI
-		target, err := openCoreUpdatePath(move.target, isEFI)
+		target, err := openCoreUpdateTarget(move.target, isEFI)
 		if err != nil {
 			return err
 		}
-		previous, err := openCoreUpdatePath(move.previous, isEFI)
+		previous, err := openCoreUpdatePath(move.previous, isEFI, isEFI)
 		if err != nil {
 			return err
 		}
 		staged := false
 		if move.staged != "" {
-			staged, err = openCoreUpdatePath(move.staged, isEFI)
+			staged, err = openCoreUpdatePath(move.staged, isEFI, false)
 			if err != nil {
 				return err
 			}
@@ -185,7 +185,7 @@ func (update openCoreUpdate) validate(dir string) error {
 			if published {
 				efi = move.target
 			}
-			if present, err := openCoreUpdatePath(openCoreConfigPath(efi), false); err != nil {
+			if present, err := openCoreUpdatePath(openCoreConfigPath(efi), false, false); err != nil {
 				return err
 			} else if !present {
 				return errors.New("efiAction replace requires config.plist in the staged or published EFI")
@@ -195,7 +195,11 @@ func (update openCoreUpdate) validate(dir string) error {
 	return nil
 }
 
-func openCoreUpdatePath(path string, directory bool) (bool, error) {
+// The saved EFI may be a directory alias. Updates move the alias itself aside.
+func openCoreUpdateTarget(path string, efi bool) (bool, error) {
+	if !efi {
+		return openCoreUpdatePath(path, false, false)
+	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -203,7 +207,30 @@ func openCoreUpdatePath(path string, directory bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if directory && !info.IsDir() || !directory && !info.Mode().IsRegular() {
+	if runtimeRedirect(info) {
+		info, err = os.Stat(path)
+		if err != nil {
+			return false, err
+		}
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("unexpected file type for OpenCore update path %s", path)
+	}
+	return true, nil
+}
+
+func openCoreUpdatePath(path string, directory, allowAlias bool) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if directory && allowAlias && runtimeRedirect(info) {
+		return true, nil // A relative EFI alias can be dangling while moved aside.
+	}
+	if runtimeRedirect(info) || directory && !info.IsDir() || !directory && !info.Mode().IsRegular() {
 		return false, fmt.Errorf("unexpected file type for OpenCore update path %s", path)
 	}
 	return true, nil
@@ -231,21 +258,26 @@ func (update openCoreUpdate) finish(dir string) (rolledBack bool, err error) {
 	return false, os.Remove(journal)
 }
 
+func openCoreEntryExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
 func (update openCoreUpdate) apply(moves []openCoreMove) error {
 	// A staged file is consumed only after the old target has moved aside.
 	for _, move := range moves {
-		if move.staged == "" || exists(move.staged) || exists(move.target) && (!move.hadTarget || exists(move.previous)) {
+		if move.staged == "" || openCoreEntryExists(move.staged) || openCoreEntryExists(move.target) && (!move.hadTarget || openCoreEntryExists(move.previous)) {
 			continue
 		}
 		return fmt.Errorf("missing staged OpenCore update for %s", move.name)
 	}
 	for _, move := range moves {
-		if move.hadTarget && !exists(move.previous) {
+		if move.hadTarget && !openCoreEntryExists(move.previous) {
 			if err := renameWithWindowsRetry(move.target, move.previous); err != nil {
 				return err
 			}
 		}
-		if move.staged != "" && exists(move.staged) {
+		if move.staged != "" && openCoreEntryExists(move.staged) {
 			if err := renameWithWindowsRetry(move.staged, move.target); err != nil {
 				return err
 			}
@@ -256,14 +288,14 @@ func (update openCoreUpdate) apply(moves []openCoreMove) error {
 
 func (update openCoreUpdate) rollback(moves []openCoreMove) error {
 	for _, move := range slices.Backward(moves) {
-		oldSaved := exists(move.previous)
+		oldSaved := openCoreEntryExists(move.previous)
 		if oldSaved || !move.hadTarget {
-			if move.staged != "" && exists(move.target) {
+			if move.staged != "" && openCoreEntryExists(move.target) {
 				if err := renameWithWindowsRetry(move.target, move.staged); err != nil {
 					return err
 				}
 			}
-		} else if !exists(move.target) {
+		} else if !openCoreEntryExists(move.target) {
 			return fmt.Errorf("missing previous OpenCore update for %s", move.name)
 		}
 		if oldSaved {
@@ -276,12 +308,16 @@ func (update openCoreUpdate) rollback(moves []openCoreMove) error {
 }
 
 func renameWithWindowsRetry(oldPath, newPath string) error {
+	return renameWithRetry(os.Rename, oldPath, newPath)
+}
+
+func renameWithRetry(rename func(string, string) error, oldPath, newPath string) error {
 	const (
 		windowsAccessDenied     = syscall.Errno(5)
 		windowsSharingViolation = syscall.Errno(32)
 	)
 	for attempt, delay := 0, 10*time.Millisecond; ; attempt, delay = attempt+1, min(2*delay, 100*time.Millisecond) {
-		err := os.Rename(oldPath, newPath)
+		err := rename(oldPath, newPath)
 		if runtime.GOOS != "windows" || attempt == 7 ||
 			!errors.Is(err, windowsAccessDenied) && !errors.Is(err, windowsSharingViolation) {
 			return err

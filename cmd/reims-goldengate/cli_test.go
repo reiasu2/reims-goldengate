@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -118,22 +119,53 @@ func TestCLIGPUImportLeavesProtectedDataDirectoryUntouched(t *testing.T) {
 	if err := os.MkdirAll(shared, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runtimeDir, "manifest.json"), []byte(`{"commit":"c3f4008"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(runtimeDir, "manifest.json"), []byte(`{
+		"kind":"reims-vgpu","commit":"c3f4008","full_commit":"c3f40085662c5d85682df33ac62afc6e7e33a96f",
+		"platform":"windows-x86_64","schema_version":2,"origin":"official",
+		"upstream_repo":"https://github.com/reims-go/reims-vgpu","capabilities":["bundled-wire2-rollback-v1"],
+		"sha256":{"compat/wire2/manifest.json":"386d349f3571b22cd98edf473fdb4fd0d0678902bd088607000a5df8b677c18c"}
+	}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("REIMS_CTL_DATA_DIR", shared)
-	for _, dir := range []string{runtimeDir, shared} {
-		t.Run(filepath.Base(dir), func(t *testing.T) {
+	inactive := filepath.Join(root, "runtimes", "ddb1e2b")
+	broken := filepath.Join(runtimeDir, "compat", "wire2")
+	override := filepath.Join(root, "shared-override")
+	for _, dir := range []string{inactive, broken, override} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("REIMS_CTL_DATA_DIR", override)
+	cfg := filepath.Join(root, "reims-go.json")
+	for _, tc := range []struct {
+		name, dir, active string
+		inject            bool
+		wantEntries       int
+	}{
+		{"active", runtimeDir, "c3f4008", true, 2},
+		{"inactive", inactive, "c3f4008", true, 0},
+		{"broken Wire 2", broken, "c3f4008-wire2", true, 0},
+		{"shared default without GPU", shared, "c3f4008", false, 0},
+		{"shared override", override, "c3f4008", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(cfg, fmt.Appendf(nil, `{"active_runtime":%q}`, tc.active), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.dir == broken {
+				if _, err := reimsenv.Resolve(root); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "Wire 2 child manifest") {
+					t.Fatalf("broken Wire 2 fixture did not reach its missing child manifest: %v", err)
+				}
+			}
 			var stdout, stderr bytes.Buffer
-			code := runCLI(t.Context(), []string{"--data-dir", dir, "import", "dataRoot=" + root, "name=golden",
-				"diskPath=disk.qcow2", "openCorePath=boot.qcow2", "injectReimsGPU=true"}, "", &stdout, &stderr)
+			code := runCLI(t.Context(), []string{"--data-dir", tc.dir, "import", "dataRoot=" + root, "name=golden",
+				"diskPath=disk.qcow2", "openCorePath=boot.qcow2", fmt.Sprintf("injectReimsGPU=%t", tc.inject)}, "", &stdout, &stderr)
 			if code != 1 || !strings.Contains(stderr.String(), "inside protected runtime directory") {
 				t.Fatalf("CLI exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 			}
-			entries, err := os.ReadDir(dir)
-			if err != nil || dir == runtimeDir && (len(entries) != 1 || entries[0].Name() != "manifest.json") ||
-				dir == shared && len(entries) != 0 {
-				t.Fatalf("CLI changed %s: %v, %v", dir, entries, err)
+			entries, err := os.ReadDir(tc.dir)
+			if err != nil || len(entries) != tc.wantEntries || tc.dir == runtimeDir && (entries[0].Name() != "compat" || entries[1].Name() != "manifest.json") {
+				t.Fatalf("CLI changed %s: %v, %v", tc.dir, entries, err)
 			}
 		})
 	}

@@ -184,11 +184,75 @@ func TestRuntimeKextCancelBeforePublishing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	parent := filepath.Join(t.TempDir(), "cache")
-	dest := filepath.Join(parent, "v1", "key")
-	if _, err := publishKextSource(ctx, dest, &standardKextReleases[0], [6][]byte{}); !errors.Is(err, context.Canceled) {
+	rt := Runtime{KextCacheDir: parent}
+	if _, err := rt.publishKextSource(ctx, "key", &standardKextReleases[0], [6][]byte{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled publication: %v", err)
 	}
 	if _, err := os.Stat(parent); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canceled publication created %s: %v", parent, err)
+	}
+}
+
+func TestRuntimeDirectoryIdentity(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "original")
+	replacement := filepath.Join(parent, "replacement")
+	writeRuntimeTestFile(t, filepath.Join(original, "Contents", "value"), []byte("original"))
+	writeRuntimeTestFile(t, filepath.Join(replacement, "Contents", "value"), []byte("replacement"))
+	before, err := os.Lstat(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := openRuntimeDir(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if opened, err := root.Lstat("."); err != nil || !os.SameFile(before, opened) {
+		t.Fatalf("opened different directory: %v, %v", opened, err)
+	}
+	pinned, err := openRuntimeDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pinned.Close()
+	if _, err := matchRuntimeDir(before, "replacement", pinned.OpenRoot); err == nil || !strings.Contains(err.Error(), "changed while opening") {
+		t.Fatalf("different physical child matched: %v", err)
+	}
+	linkRuntimeTestDir(t, filepath.Join(replacement, "Contents"), filepath.Join(original, "Other"))
+	var read string
+	err = walkRuntimeDir(root, "", func(dir *os.Root, name, path string, info os.FileInfo) error {
+		if info.IsDir() {
+			return nil
+		}
+		raw, err := readRuntimeFile(dir, name, info)
+		read = string(raw)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "link or reparse point") || read != "original" {
+		t.Fatalf("walk read %q and returned %v", read, err)
+	}
+}
+
+func TestResolvedKextRuntimeDirectoryReplacement(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "runtimes", "custom")
+	writeRuntimeTestFile(t, filepath.Join(dir, "manifest.json"), []byte(`{"commit":"custom"}`))
+	writeRuntimeTestFile(t, filepath.Join(dir, runtimeTools().ctl), []byte("Ctl"))
+	writeRuntimeKextTestSet(t, filepath.Join(dir, "prebuilt"), "original", true)
+	rt, err := Resolve(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.CheckKexts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, filepath.Join(root, "original-runtime")); err != nil {
+		t.Fatal(err)
+	}
+	writeRuntimeKextTestSet(t, filepath.Join(dir, "prebuilt"), "replacement", true)
+	writeRuntimeTestFile(t, filepath.Join(dir, runtimeTools().ctl), []byte("replacement Ctl"))
+	if _, err := rt.PrepareKexts(t.Context()); err == nil || !strings.Contains(err.Error(), "directory changed while opening") {
+		t.Fatalf("prepared kexts from a different runtime directory: %v", err)
 	}
 }
