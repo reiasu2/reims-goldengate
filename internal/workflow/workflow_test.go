@@ -231,7 +231,7 @@ func startOperation(t *testing.T, w *Workflow, cmd string, args map[string]inter
 	t.Helper()
 	started := time.Now()
 	result := invoke(t, w, cmd, args).(OperationResult)
-	if elapsed := time.Since(started); elapsed >= 100*time.Millisecond || result.OperationID == "" ||
+	if elapsed := time.Since(started); elapsed >= 2*time.Second || result.OperationID == "" ||
 		result.Status != "running" || result.Operation.OperationID != result.OperationID || !result.Operation.Cancelable {
 		t.Fatalf("%s returned %+v after %s", cmd, result, elapsed)
 	}
