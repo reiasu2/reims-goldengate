@@ -152,7 +152,7 @@ func openCacheBase(path string) (*os.Root, error) {
 	return openRuntimeChild(parent, filepath.Base(path))
 }
 
-func (r Runtime) readCachedKexts(ctx context.Context, key string, release *kextRelease) (KextSource, error) {
+func (r Runtime) readCachedKexts(ctx context.Context, key string, expected []embeddedKext) (KextSource, error) {
 	if r.KextCacheDir == "" {
 		return KextSource{}, os.ErrNotExist
 	}
@@ -166,7 +166,7 @@ func (r Runtime) readCachedKexts(ctx context.Context, key string, release *kextR
 		return KextSource{}, err
 	}
 	defer version.Close()
-	return readPrivateKexts(ctx, version, key, release)
+	return readPrivateKexts(ctx, version, key, expected)
 }
 
 func (r Runtime) checkKextPublication(key string) error {

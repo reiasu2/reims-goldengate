@@ -156,7 +156,7 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cache, err := readKextSource(t.Context(), cachedRoot, nil, false, true, &release)
+			cache, err := readKextSource(t.Context(), cachedRoot, nil, false, true, release.expectedKexts(nil))
 			cachedRoot.Close()
 			if err != nil {
 				t.Fatal(err)
@@ -654,6 +654,222 @@ func TestInstalledRuntimeCtlOfflineExtraction(t *testing.T) {
 	}
 	if err != nil || resolved.FullCommit != wire2Commit || resolved.SHA256[runtimeTools().ctl] != standardKextReleases[1].ctlSHA256 {
 		t.Fatalf("installed child manifest = %+v, %v", resolved, err)
+	}
+	// Verify generic PE64 extraction (future-runtime fallback with no pinned release table) matches exact pinned digests.
+	for _, sample := range []struct {
+		id, dir string
+		release kextRelease
+	}{
+		{"future-c3f4008", installedRoot, standardKextReleases[0]},
+		{"future-c3f4008-wire2", filepath.Join(installedRoot, "compat", "wire2"), standardKextReleases[1]},
+	} {
+		t.Run(sample.id, func(t *testing.T) {
+			root := t.TempDir()
+			rt := Runtime{Commit: "4c2f56e", FullCommit: "4c2f56ee94b6f6cf6da17f88d681924a6d6baaa0",
+				Ctl: filepath.Join(sample.dir, "bin", "reims-ctl.exe"), CtlSHA256: sample.release.ctlSHA256,
+				KextCacheDir: filepath.Join(root, "private")}
+			if _, err := rt.resolveKexts(t.Context(), nil, false); err != nil {
+				t.Fatalf("generic PE check failed: %v", err)
+			}
+			if _, err := os.Stat(rt.KextCacheDir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("generic PE read-only check wrote cache: %v", err)
+			}
+			source, err := rt.resolveKexts(t.Context(), nil, true)
+			if err != nil {
+				t.Fatalf("generic PE prepare failed: %v", err)
+			}
+			assertRuntimeKextFiles(t, source, sample.release.files)
+		})
+	}
+}
+
+func buildSyntheticFuturePE64(t *testing.T) ([]byte, map[string][]byte) {
+	t.Helper()
+	const (
+		imageBase   = uint64(0x140000000)
+		rdataRVA    = uint32(0x1000)
+		rdataOff    = uint32(0x200)
+		headerBytes = 0x200
+	)
+	var rdata bytes.Buffer
+	appendBlob := func(b []byte) (uint64, uint64) {
+		for rdata.Len()%8 != 0 {
+			rdata.WriteByte(0)
+		}
+		va := imageBase + uint64(rdataRVA) + uint64(rdata.Len())
+		rdata.Write(b)
+		return va, uint64(len(b))
+	}
+	machO := func(cpuType uint32, tag string) []byte {
+		buf := make([]byte, 64)
+		// 64-bit little-endian Mach-O header
+		buf[0], buf[1], buf[2], buf[3] = 0xcf, 0xfa, 0xed, 0xfe
+		buf[4] = byte(cpuType)
+		buf[5] = byte(cpuType >> 8)
+		buf[6] = byte(cpuType >> 16)
+		buf[7] = byte(cpuType >> 24)
+		buf[16] = 1 // ncmds = 1
+		buf[20] = 8 // sizeofcmds = 8
+		copy(buf[32:], tag)
+		return buf
+	}
+	plist := func(id string) []byte {
+		return []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>` + id + `</string></dict></plist>`)
+	}
+	writeU64 := func(buf *bytes.Buffer, v uint64) {
+		var b [8]byte
+		for i := range 8 {
+			b[i] = byte(v >> (8 * i))
+		}
+		buf.Write(b[:])
+	}
+	expectedFiles := map[string][]byte{}
+	type kextSpec struct {
+		bundle, id, exec, minK, maxK string
+		cpuType                      uint32
+		extraPath, extraData         string
+	}
+	writeKextArray := func(specs []kextSpec, record bool) {
+		type encoded struct {
+			bPtr, bLen, ePtr, eLen, fPtr, fCount, minPtr, minLen, maxPtr, maxLen uint64
+		}
+		var rows []encoded
+		for _, s := range specs {
+			pData := plist(s.id)
+			eData := machO(s.cpuType, s.bundle)
+			var pairs [][2]struct{ ptr, ln uint64 }
+			addFile := func(rel string, data []byte) {
+				pPtr, pLen := appendBlob([]byte(rel))
+				dPtr, dLen := appendBlob(data)
+				pairs = append(pairs, [2]struct{ ptr, ln uint64 }{{pPtr, pLen}, {dPtr, dLen}})
+				if record {
+					expectedFiles[s.bundle+"/"+rel] = data
+				}
+			}
+			addFile("Contents/Info.plist", pData)
+			addFile(s.exec, eData)
+			if s.extraPath != "" {
+				addFile(s.extraPath, []byte(s.extraData))
+			}
+			var fileSlice bytes.Buffer
+			for _, pair := range pairs {
+				writeU64(&fileSlice, pair[0].ptr)
+				writeU64(&fileSlice, pair[0].ln)
+				writeU64(&fileSlice, pair[1].ptr)
+				writeU64(&fileSlice, pair[1].ln)
+			}
+			fPtr, _ := appendBlob(fileSlice.Bytes())
+			bPtr, bLen := appendBlob([]byte(s.bundle))
+			ePtr, eLen := appendBlob([]byte(s.exec))
+			var minPtr, minLen, maxPtr, maxLen uint64
+			if s.minK != "" {
+				minPtr, minLen = appendBlob([]byte(s.minK))
+			}
+			if s.maxK != "" {
+				maxPtr, maxLen = appendBlob([]byte(s.maxK))
+			}
+			rows = append(rows, encoded{bPtr, bLen, ePtr, eLen, fPtr, uint64(len(pairs)), minPtr, minLen, maxPtr, maxLen})
+		}
+		// Use a non-default Rust slot order (max, bundle, exec, files, min) to prove layout independence.
+		var arr bytes.Buffer
+		for _, r := range rows {
+			writeU64(&arr, r.maxPtr)
+			writeU64(&arr, r.maxLen)
+			writeU64(&arr, r.bPtr)
+			writeU64(&arr, r.bLen)
+			writeU64(&arr, r.ePtr)
+			writeU64(&arr, r.eLen)
+			writeU64(&arr, r.fPtr)
+			writeU64(&arr, r.fCount)
+			writeU64(&arr, r.minPtr)
+			writeU64(&arr, r.minLen)
+		}
+		appendBlob(arr.Bytes())
+	}
+	// First embed an ARM64 decoy set that must be ignored.
+	writeKextArray([]kextSpec{
+		{"Graft.kext", "ai.aneesiqbal.graft", "Contents/MacOS/Graft", "23.0.0", "", 0x0100000c, "", ""},
+		{"ReimsGraphics.kext", "ai.aneesiqbal.ReimsGraphics", "Contents/MacOS/ReimsGraphics", "23.0.0", "", 0x0100000c, "", ""},
+		{"RgfxGate.kext", "ai.aneesiqbal.RgfxGate", "Contents/MacOS/RgfxGate", "23.0.0", "", 0x0100000c, "", ""},
+	}, false)
+	// Next embed the real future x86-64 set with custom bounds and an extra resource file.
+	writeKextArray([]kextSpec{
+		{"Graft.kext", "ai.aneesiqbal.graft", "Contents/MacOS/Graft", "21.0.0", "28.99.99", 0x01000007, "", ""},
+		{"ReimsGraphics.kext", "ai.aneesiqbal.ReimsGraphics", "Contents/MacOS/ReimsGraphics", "21.0.0", "28.99.99", 0x01000007, "Contents/Resources/notice.txt", "future resource"},
+		{"RgfxGate.kext", "ai.aneesiqbal.RgfxGate", "Contents/MacOS/RgfxGate", "21.0.0", "28.99.99", 0x01000007, "", ""},
+	}, true)
+	// Pad rdata to 0x200 file alignment.
+	for rdata.Len()%0x200 != 0 {
+		rdata.WriteByte(0)
+	}
+	peBuf := make([]byte, headerBytes+rdata.Len())
+	// DOS header
+	peBuf[0], peBuf[1] = 'M', 'Z'
+	peBuf[0x3c] = 0x80 // e_lfanew = 0x80
+	// PE signature + COFF header at 0x80
+	copy(peBuf[0x80:], "PE\x00\x00")
+	// Machine = AMD64 (0x8664), NumberOfSections = 1, SizeOfOptionalHeader = 0xF0
+	peBuf[0x84], peBuf[0x85] = 0x64, 0x86
+	peBuf[0x86], peBuf[0x87] = 1, 0
+	peBuf[0x94], peBuf[0x95] = 0xf0, 0x00
+	// OptionalHeader64 at 0x98: Magic = 0x20b, ImageBase at +24 (0xb0), NumberOfRvaAndSizes = 16 at +108 (0x104)
+	peBuf[0x98], peBuf[0x99] = 0x0b, 0x02
+	for i := range 8 {
+		peBuf[0xb0+i] = byte(imageBase >> (8 * i))
+	}
+	peBuf[0x104] = 16
+	// Section header at 0x98 + 0xf0 = 0x188
+	sec := peBuf[0x188 : 0x188+40]
+	copy(sec[0:8], ".rdata")
+	size := uint32(rdata.Len())
+	for i := range 4 {
+		sec[8+i] = byte(size >> (8 * i))
+		sec[12+i] = byte(rdataRVA >> (8 * i))
+		sec[16+i] = byte(size >> (8 * i))
+		sec[20+i] = byte(rdataOff >> (8 * i))
+	}
+	copy(peBuf[headerBytes:], rdata.Bytes())
+	return peBuf, expectedFiles
+}
+
+func TestFutureRuntimePE64KextExtraction(t *testing.T) {
+	peRaw, wantFiles := buildSyntheticFuturePE64(t)
+	root := t.TempDir()
+	rt := Runtime{
+		Commit:       "9999999",
+		FullCommit:   "9999999999999999999999999999999999999999",
+		Ctl:          filepath.Join(root, "runtimes", "9999999", "bin", "reims-ctl.exe"),
+		CtlSHA256:    testDigest(peRaw),
+		Dir:          filepath.Join(root, "runtimes", "9999999"),
+		KextCacheDir: filepath.Join(root, "plugin", "runtime-kexts"),
+		HostDataRoot: root,
+	}
+	writeRuntimeTestFile(t, rt.Ctl, peRaw)
+	if err := rt.CheckKexts(t.Context()); err != nil {
+		t.Fatalf("CheckKexts on future PE64 failed: %v", err)
+	}
+	if _, err := os.Stat(rt.KextCacheDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("CheckKexts wrote cache: %v", err)
+	}
+	source, err := rt.PrepareKexts(t.Context())
+	if err != nil {
+		t.Fatalf("PrepareKexts on future PE64 failed: %v", err)
+	}
+	if len(source.Kexts) != 3 || source.Kexts[0].MinKernel != "21.0.0" || source.Kexts[0].MaxKernel != "28.99.99" {
+		t.Fatalf("unexpected future kext metadata: %+v", source.Kexts)
+	}
+	for rel, want := range wantFiles {
+		got, err := os.ReadFile(filepath.Join(source.Dir, filepath.FromSlash(rel)))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("extracted %s mismatch: len=%d err=%v", rel, len(got), err)
+		}
+	}
+	// Subsequent CheckKexts / PrepareKexts reuse the verified private cache cleanly.
+	if err := rt.CheckKexts(t.Context()); err != nil {
+		t.Fatalf("cached CheckKexts failed: %v", err)
+	}
+	if second, err := rt.PrepareKexts(t.Context()); err != nil || second.Dir != source.Dir {
+		t.Fatalf("cached PrepareKexts = %q, %v; want %q", second.Dir, err, source.Dir)
 	}
 }
 
