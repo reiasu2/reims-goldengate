@@ -256,3 +256,37 @@ func TestResolvedKextRuntimeDirectoryReplacement(t *testing.T) {
 		t.Fatalf("prepared kexts from a different runtime directory: %v", err)
 	}
 }
+
+func TestResolveAllowsRuntimesRootAlias(t *testing.T) {
+	root := t.TempDir()
+	actualRuntimes := filepath.Join(t.TempDir(), "relocated-runtimes")
+	dir := filepath.Join(actualRuntimes, "custom")
+	writeRuntimeTestFile(t, filepath.Join(dir, "manifest.json"), []byte(`{"commit":"custom"}`))
+	writeRuntimeTestFile(t, filepath.Join(dir, runtimeTools().ctl), []byte("Ctl"))
+	writeRuntimeKextTestSet(t, filepath.Join(dir, "prebuilt"), "relocated", true)
+	linkRuntimeTestDir(t, actualRuntimes, filepath.Join(root, "runtimes"))
+	writeRuntimeTestFile(t, filepath.Join(root, "reims-go.json"), []byte(`{"active_runtime":"custom"}`))
+	rt, err := Resolve(root)
+	if err != nil || rt.Commit != "custom" {
+		t.Fatalf("resolve through runtimes junction = %+v, %v", rt, err)
+	}
+	if err := rt.CheckKexts(t.Context()); err != nil {
+		t.Fatalf("CheckKexts through runtimes junction: %v", err)
+	}
+	source, err := rt.PrepareKexts(t.Context())
+	if err != nil || len(source.Kexts) != 1 {
+		t.Fatalf("PrepareKexts through runtimes junction = %+v, %v", source, err)
+	}
+	// Child runtime package entries inside the junctioned runtimes root must still be real directories.
+	linkedOnlyRuntimes := filepath.Join(t.TempDir(), "linked-only-runtimes")
+	if err := os.MkdirAll(linkedOnlyRuntimes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkRuntimeTestDir(t, dir, filepath.Join(linkedOnlyRuntimes, "linked"))
+	linkedRoot := t.TempDir()
+	linkRuntimeTestDir(t, linkedOnlyRuntimes, filepath.Join(linkedRoot, "runtimes"))
+	writeRuntimeTestFile(t, filepath.Join(linkedRoot, "reims-go.json"), []byte(`{"active_runtime":"linked"}`))
+	if _, err := Resolve(linkedRoot); err == nil {
+		t.Fatalf("linked child runtime package inside runtimes junction was accepted")
+	}
+}

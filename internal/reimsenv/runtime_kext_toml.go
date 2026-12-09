@@ -269,7 +269,7 @@ func (p *tomlParser) value(depth int) (tomlNode, error) {
 		for p.pos < len(p.text) && !strings.ContainsRune(" \t\n#]},", rune(p.peek())) {
 			p.pos++
 		}
-		if p.pos-start == len("2006-01-02") && p.peek() == ' ' && p.pos+3 < len(p.text) && p.text[p.pos+3] == ':' {
+		if p.pos-start == len("2006-01-02") && hasTOMLTimePrefix(p.text[p.pos:]) {
 			p.pos++
 			for p.pos < len(p.text) && !strings.ContainsRune(" \t\n#]},", rune(p.peek())) {
 				p.pos++
@@ -356,6 +356,18 @@ var (
 	tomlDateTime = regexp.MustCompile(`^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})(?:[Tt ](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?$`)
 	tomlTime     = regexp.MustCompile(`^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?$`)
 )
+
+func hasTOMLTimePrefix(text string) bool {
+	if len(text) < len(" 00:00:00") || text[0] != ' ' || text[3] != ':' || text[6] != ':' {
+		return false
+	}
+	for _, i := range []int{1, 2, 4, 5, 7, 8} {
+		if text[i] < '0' || text[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 func validTOMLScalar(text string) bool {
 	switch text {

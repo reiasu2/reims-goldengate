@@ -204,12 +204,7 @@ func resolveRuntime(root, manifestSHA, treeSHA string) (Runtime, error) {
 		}
 		return nil
 	}
-	host, err := os.OpenRoot(root)
-	if err != nil {
-		return Runtime{}, err
-	}
-	defer host.Close()
-	baseRoot, err := openRuntimeChild(host, "runtimes")
+	baseRoot, err := os.OpenRoot(base)
 	if err != nil {
 		return Runtime{}, fmt.Errorf("read Reims-Go runtimes: %w", err)
 	}

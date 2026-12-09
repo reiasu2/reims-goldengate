@@ -29,6 +29,9 @@ func readKextSet(raw []byte) ([]kextEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := doc["sha256"]; ok {
+		return nil, errors.New(`runtime kext setting "sha256" must be set inside [[kext]]`)
+	}
 	var bounds goldengate.RuntimeKext
 	for key, dest := range map[string]*string{"MinKernel": &bounds.MinKernel, "MaxKernel": &bounds.MaxKernel} {
 		if err := readKextSetting(doc, key, dest); err != nil {
@@ -266,10 +269,11 @@ func (r Runtime) resolveKexts(ctx context.Context, releases []kextRelease, prepa
 	if release.ctlSHA256 == "" && r.FullCommit != release.commit {
 		return KextSource{}, errors.Join(fmt.Errorf("%w: legacy cold extraction requires full commit %s", errKextsUnavailable, release.commit), sourceErr)
 	}
-	if r.KextCacheDir != "" {
-		if err := r.checkKextPublication(ctlSHA); err != nil {
-			return KextSource{}, err
-		}
+	if r.KextCacheDir == "" {
+		return KextSource{}, errors.New("cannot prepare GPU kexts: GoldenGate's private cache directory is unavailable")
+	}
+	if err := r.checkKextPublication(ctlSHA); err != nil {
+		return KextSource{}, err
 	}
 	files, err := release.extract(ctx, ctl)
 	if err != nil {
@@ -277,9 +281,6 @@ func (r Runtime) resolveKexts(ctx context.Context, releases []kextRelease, prepa
 	}
 	if !prepare {
 		return KextSource{}, ctx.Err()
-	}
-	if r.KextCacheDir == "" {
-		return KextSource{}, errors.New("cannot prepare GPU kexts: GoldenGate's private cache directory is unavailable")
 	}
 	source, err := r.publishKextSource(ctx, ctlSHA, release, files)
 	if err != nil {
@@ -292,12 +293,13 @@ func (r Runtime) openKextRuntime() (*os.Root, error) {
 	if r.directoryIdentity == nil {
 		return openRuntimeDir(r.Dir)
 	}
-	root, err := os.OpenRoot(r.HostDataRoot)
+	base := filepath.Join(r.HostDataRoot, "runtimes")
+	root, err := os.OpenRoot(base)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	rel, err := filepath.Rel(r.HostDataRoot, r.Dir)
+	rel, err := filepath.Rel(base, r.Dir)
 	if err != nil {
 		return nil, err
 	}

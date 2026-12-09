@@ -161,6 +161,24 @@ func (w *Workflow) LocalOperation(id string) *operationState {
 	return nil
 }
 
+func (w *Workflow) checkOperationStore(data string, store operationStore, explicitRoot string) error {
+	root, _, locateErr := reimsenv.Locate(data, explicitRoot)
+	if locateErr != nil {
+		root = explicitRoot
+		if root == "" {
+			root = os.Getenv("REIMS_GO_DATA_ROOT")
+		}
+		if root != "" {
+			var err error
+			root, err = reimsenv.AbsolutePath(root)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return reimsenv.CheckPluginDataPath(data, store.dir, root)
+}
+
 func (w *Workflow) operationStatus(id string) (*operationState, error) {
 	if id == "" {
 		return w.LocalOperation(""), nil
@@ -172,8 +190,12 @@ func (w *Workflow) operationStatus(id string) (*operationState, error) {
 		state, err := op.snapshot()
 		return &state, err
 	}
-	store, err := newOperationStore(w.dataDir())
+	data := w.dataDir()
+	store, err := newOperationStore(data)
 	if err != nil {
+		return nil, err
+	}
+	if err := w.checkOperationStore(data, store, ""); err != nil {
 		return nil, err
 	}
 	state, err := store.externalOperation(id)
@@ -257,20 +279,7 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 	if err != nil {
 		return OperationResult{}, err
 	}
-	root, _, locateErr := reimsenv.Locate(data, args.DataRoot)
-	if locateErr != nil {
-		root = args.DataRoot
-		if root == "" {
-			root = os.Getenv("REIMS_GO_DATA_ROOT")
-		}
-		if root != "" {
-			root, err = reimsenv.AbsolutePath(root)
-			if err != nil {
-				return OperationResult{}, err
-			}
-		}
-	}
-	if err := reimsenv.CheckPluginDataPath(data, store.dir, root); err != nil {
+	if err := w.checkOperationStore(data, store, args.DataRoot); err != nil {
 		return OperationResult{}, err
 	}
 	if err := os.MkdirAll(store.dir, 0o755); err != nil {

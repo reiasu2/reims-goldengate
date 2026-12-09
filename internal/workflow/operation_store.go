@@ -51,6 +51,11 @@ func newOperationStore(dataDir string) (operationStore, error) {
 
 func (store operationStore) lock() (*os.File, error) {
 	path := filepath.Join(store.dir, ".writer.lock")
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("operation writer lock must be a regular file: %s", path)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("open operation writer lock: %w", err)
+	}
 	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	return acquireOperationWriter(lock, err, path)
 }

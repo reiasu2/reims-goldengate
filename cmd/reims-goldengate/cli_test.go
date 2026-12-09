@@ -169,6 +169,16 @@ func TestCLIGPUImportLeavesProtectedDataDirectoryUntouched(t *testing.T) {
 			}
 		})
 	}
+	t.Run("set-vm-boot-menu protected dir", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runCLI(t.Context(), []string{"--data-dir", inactive, "set-vm-boot-menu", "dataRoot=" + root, "name=golden", "showBootMenu=true"}, "", &stdout, &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "inside protected runtime directory") {
+			t.Fatalf("CLI exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+		if entries, err := os.ReadDir(inactive); err != nil || len(entries) != 0 {
+			t.Fatalf("set-vm-boot-menu changed %s: %v, %v", inactive, entries, err)
+		}
+	})
 }
 
 func TestCLIParsing(t *testing.T) {

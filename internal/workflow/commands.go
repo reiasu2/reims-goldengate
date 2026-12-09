@@ -218,8 +218,12 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if args.ShowBootMenu == nil {
 			return nil, invalidArguments(errors.New("provide showBootMenu"))
 		}
-		store, err := newOperationStore(w.dataDir())
+		data := w.dataDir()
+		store, err := newOperationStore(data)
 		if err != nil {
+			return nil, err
+		}
+		if err := w.checkOperationStore(data, store, args.DataRoot); err != nil {
 			return nil, err
 		}
 		if err := os.MkdirAll(store.dir, 0o755); err != nil {

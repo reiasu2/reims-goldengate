@@ -679,6 +679,7 @@ func TestRuntimeKextManifestTOML(t *testing.T) {
 		})
 	}
 	writeRuntimeTestFile(t, manifest, append([]byte(`metadata.description = "example"
+metadata.date = 1979-05-27 # : due
 metadata.values = [true, 0xAB, 0o755, 0b10, -2_003, 1.2e+7, +inf, 1979-05-27 07:32:00.123-07:00, 1979-05-27, 07:32:00, { 'x.y' = 'x', a.b = 1 }] # comment
 [ignored."metadata"]
 'quoted' = """
@@ -688,9 +689,13 @@ multiline\
 [[ignored.items]]
 value = false
 MinKernel = 1
-`), append(bytes.Clone(raw[bytes.Index(raw, []byte("[[kext]]")):]), []byte("\nmetadata.description = 'entry'\n")...)...))
+`), append(bytes.Clone(raw[bytes.Index(raw, []byte("[[kext]]")):]), []byte("\nmetadata.description = 'entry'\nmetadata.date = 1979-05-27 # : due\n")...)...))
 	if err := rt.CheckKexts(t.Context()); err != nil {
 		t.Fatalf("valid ignored metadata: %v", err)
+	}
+	writeRuntimeTestFile(t, manifest, append([]byte(`sha256 = "`+strings.Repeat("0", 64)+`"`+"\n"), raw...))
+	if err := rt.CheckKexts(t.Context()); err == nil || !strings.Contains(err.Error(), `must be set inside [[kext]]`) {
+		t.Fatalf("top-level sha256 accepted: %v", err)
 	}
 	for _, extra := range []string{`note = """unterminated`, `note = [true,`, `note = { a = 1, }`, `note = definitely_not_toml`, `note = 01`, `note = 2024-02-30`, `note = { a = 1, "\u0061" = 2 }`} {
 		t.Run(extra, func(t *testing.T) {
@@ -715,6 +720,14 @@ func TestRuntimeKextPublicationBlockers(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{"v1.publish.lock-readonly", func(t *testing.T, path string) {
+			lock := filepath.Join(filepath.Dir(path), kextPublishLock)
+			writeRuntimeTestFile(t, lock, nil)
+			if err := os.Chmod(lock, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(lock, 0o600) })
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -723,10 +736,48 @@ func TestRuntimeKextPublicationBlockers(t *testing.T) {
 			tc.create(t, filepath.Join(rt.KextCacheDir, tc.name))
 			_, check := rt.resolveKexts(t.Context(), []kextRelease{release}, false)
 			_, prepare := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
-			if check == nil || prepare == nil || check.Error() != prepare.Error() || !strings.Contains(check.Error(), "GPU kext cache publication blocked") || !strings.Contains(check.Error(), filepath.Base(filepath.Join(rt.KextCacheDir, tc.name))) {
+			wantName := filepath.Base(filepath.Join(rt.KextCacheDir, tc.name))
+			if tc.name == "v1.publish.lock-readonly" {
+				wantName = kextPublishLock
+			}
+			if check == nil || prepare == nil || check.Error() != prepare.Error() || !strings.Contains(check.Error(), "GPU kext cache publication blocked") || !strings.Contains(check.Error(), wantName) {
 				t.Fatalf("check = %v; prepare = %v", check, prepare)
 			}
 		})
+	}
+	t.Run("missing private cache dir", func(t *testing.T) {
+		root := t.TempDir()
+		rt := Runtime{Ctl: filepath.Join(root, "ctl"), HostDataRoot: root}
+		writeRuntimeTestFile(t, rt.Ctl, raw)
+		_, check := rt.resolveKexts(t.Context(), []kextRelease{release}, false)
+		_, prepare := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
+		if check == nil || prepare == nil || check.Error() != prepare.Error() || !strings.Contains(check.Error(), "private cache directory is unavailable") {
+			t.Fatalf("check = %v; prepare = %v", check, prepare)
+		}
+	})
+}
+
+func TestCheckPluginDataPathProtectsBothHostAndTargetRoots(t *testing.T) {
+	hostA := t.TempDir()
+	hostB := t.TempDir()
+	writeRuntimeTestFile(t, filepath.Join(hostA, "reims-go.json"), []byte(`{"active_runtime":"c3f4008"}`))
+	writeRuntimeTestFile(t, filepath.Join(hostB, "reims-go.json"), []byte(`{"active_runtime":"c3f4008"}`))
+	runtimeA := filepath.Join(hostA, "runtimes", "c3f4008")
+	if err := os.MkdirAll(runtimeA, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliasToA := filepath.Join(t.TempDir(), "plugin-data-alias")
+	linkRuntimeTestDir(t, runtimeA, aliasToA)
+	if err := CheckPluginDataPath(aliasToA, filepath.Join(aliasToA, "operations"), hostB); err == nil || !strings.Contains(err.Error(), "inside protected runtime directory") {
+		t.Fatalf("cross-host plugin data alias accepted: %v", err)
+	}
+	safeData := filepath.Join(hostA, "plugins", "data", PluginID)
+	if err := os.MkdirAll(safeData, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkRuntimeTestDir(t, runtimeA, filepath.Join(safeData, "cache"))
+	if err := CheckPluginDataPath(safeData, filepath.Join(safeData, "operations"), hostB); err == nil || !strings.Contains(err.Error(), "inside protected runtime directory") {
+		t.Fatalf("aliased cache directory accepted: %v", err)
 	}
 }
 

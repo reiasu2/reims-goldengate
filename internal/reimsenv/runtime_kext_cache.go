@@ -14,14 +14,50 @@ const kextPublishLock = kextCacheVersion + ".publish.lock"
 
 // CheckPluginDataPath protects host storage independently of runtime selection.
 func CheckPluginDataPath(dataDir, operationDir, hostRoot string) error {
-	if hostRoot == "" {
-		hostRoot = inferDataRoot(dataDir)
+	protected := protectedHostDirs(hostRootsForPluginData(dataDir, hostRoot))
+	paths := []string{dataDir, operationDir}
+	if dataDir != "" {
+		paths = append(paths, filepath.Join(dataDir, "cache"))
 	}
+	if err := checkPrivatePaths(protected, paths...); err != nil {
+		return err
+	}
+	if operationDir != "" {
+		return checkProtectedCacheLink(protected, filepath.Join(operationDir, ".writer.lock"))
+	}
+	return nil
+}
+
+func hostRootsForPluginData(dataDir, explicitRoot string) []string {
+	var roots []string
+	add := func(root string) {
+		if root == "" {
+			return
+		}
+		if abs, err := AbsolutePath(root); err == nil {
+			root = abs
+		}
+		if !slices.ContainsFunc(roots, func(existing string) bool { return sameDonorPath(existing, root) }) {
+			roots = append(roots, root)
+		}
+	}
+	add(explicitRoot)
+	add(os.Getenv("REIMS_GO_DATA_ROOT"))
+	if dataDir != "" {
+		add(inferDataRoot(dataDir))
+		if resolved, err := resolveCachePath(dataDir); err == nil {
+			add(inferDataRoot(resolved))
+		}
+	}
+	return roots
+}
+
+func protectedHostDirs(roots []string) []string {
 	protected := []string{os.Getenv("REIMS_CTL_DATA_DIR")}
-	if hostRoot != "" {
-		protected = append(protected, filepath.Join(hostRoot, "runtimes"), filepath.Join(hostRoot, "data", "reims-ctl"))
+	for _, root := range roots {
+		protected = append(protected, filepath.Join(root, "runtimes"), filepath.Join(root, "data", "reims-ctl"))
 	}
-	return checkPrivatePaths(protected, dataDir, operationDir)
+	return protected
 }
 
 func (r Runtime) checkPrivateKextPath() error {
@@ -36,10 +72,11 @@ func (r Runtime) checkPrivateKextPath() error {
 }
 
 func (r Runtime) kextProtectedPaths() []string {
-	paths := []string{r.Dir, r.DataDir, os.Getenv("REIMS_CTL_DATA_DIR")}
-	if r.HostDataRoot != "" {
-		paths = append(paths, filepath.Join(r.HostDataRoot, "runtimes"), filepath.Join(r.HostDataRoot, "data", "reims-ctl"))
+	dataDir := ""
+	if r.KextCacheDir != "" {
+		dataDir = filepath.Dir(r.KextCacheDir)
 	}
+	paths := append([]string{r.Dir, r.DataDir}, protectedHostDirs(hostRootsForPluginData(dataDir, r.HostDataRoot))...)
 	if r.Dir != "" && filepath.Base(r.Dir) == "wire2" && filepath.Base(filepath.Dir(r.Dir)) == "compat" {
 		paths = append(paths, filepath.Dir(filepath.Dir(r.Dir)))
 	}
@@ -66,6 +103,9 @@ func checkPrivatePaths(protected []string, paths ...string) error {
 		return nil
 	}
 	for _, path := range paths {
+		if path == "" {
+			continue
+		}
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return err
@@ -155,12 +195,17 @@ func checkKextPublicationBase(base *os.Root) error {
 			continue
 		}
 		if err == nil {
-			valid := !runtimeRedirect(info) && (name == kextCacheVersion && info.IsDir() || name == kextPublishLock && info.Mode().IsRegular())
-			if valid {
-				continue
-			}
 			if runtimeRedirect(info) {
 				return fmt.Errorf("GPU kext cache publication blocked at %s: unexpected link or reparse point", filepath.Join(base.Name(), name))
+			}
+			if name == kextCacheVersion && info.IsDir() {
+				continue
+			}
+			if name == kextPublishLock && info.Mode().IsRegular() {
+				if info.Mode().Perm()&0o200 == 0 {
+					return fmt.Errorf("GPU kext cache publication blocked at %s: lock file is read-only", filepath.Join(base.Name(), name))
+				}
+				continue
 			}
 			err = errors.New("expected a real directory")
 			if name == kextPublishLock {
