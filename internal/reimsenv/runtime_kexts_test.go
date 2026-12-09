@@ -138,7 +138,7 @@ func TestRuntimeKextExtraction(t *testing.T) {
 					t.Error(err)
 				}
 				for source := range results {
-					if source.Dir != dir {
+					if !sameFilePath(source.Dir, dir) {
 						t.Fatalf("source %q, want %q", source.Dir, dir)
 					}
 					assertRuntimeKextFiles(t, source, release.files)
@@ -170,7 +170,7 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			}
 			writeRuntimeTestBundles(t, installed, output, true)
 			got, err := rt.resolveKexts(t.Context(), []kextRelease{release}, true)
-			if err != nil || got.Dir != installed {
+			if err != nil || !sameFilePath(got.Dir, installed) {
 				t.Fatalf("valid CRLF runtime set lost precedence: %q, %v", got.Dir, err)
 			}
 			// An installed set with byte-correct contents still has to honor its declared executable digest.
@@ -181,7 +181,7 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			manifest = bytes.Replace(manifest, []byte(release.files[1].sha256), []byte(strings.Repeat("0", 64)), 1)
 			writeRuntimeTestFile(t, filepath.Join(installed, "set.toml"), manifest)
 			got, err = rt.resolveKexts(t.Context(), []kextRelease{release}, true)
-			if err != nil || got.Dir != dir {
+			if err != nil || !sameFilePath(got.Dir, dir) {
 				t.Fatalf("invalid declared digest did not fall through: %q, %v", got.Dir, err)
 			}
 			damaged := filepath.Join(dir, "RgfxGate.kext", "Contents", "MacOS", "RgfxGate")
@@ -200,7 +200,7 @@ func TestRuntimeKextExtraction(t *testing.T) {
 			writeRuntimeTestFile(t, damaged, []byte("damaged again"))
 			writeRuntimeTestBundles(t, shared, output, false)
 			got, err = rt.resolveKexts(t.Context(), []kextRelease{release}, true)
-			if err != nil || got.Dir != shared {
+			if err != nil || !sameFilePath(got.Dir, shared) {
 				t.Fatalf("verified shared source not used: %q, %v", got.Dir, err)
 			}
 			assertRuntimeKextFiles(t, got, release.files)
@@ -293,7 +293,7 @@ func TestRuntimeKextThirdPartyAndSharedSources(t *testing.T) {
 	bundled := filepath.Join(rt.Dir, "prebuilt", "kexts-custom")
 	writeRuntimeKextTestSet(t, bundled, "custom", true)
 	source, err := rt.PrepareKexts(t.Context())
-	if err != nil || source.Dir != bundled || len(source.Kexts) != 1 || source.Kexts[0].MinKernel != "26.0.0" {
+	if err != nil || !sameFilePath(source.Dir, bundled) || len(source.Kexts) != 1 || source.Kexts[0].MinKernel != "26.0.0" {
 		t.Fatalf("custom named set = %+v: %v", source, err)
 	}
 	writeRuntimeTestFile(t, filepath.Join(bundled, "Example.kext", "Contents", "MacOS", "Example"), []byte("corrupt"))
@@ -868,7 +868,7 @@ func TestFutureRuntimePE64KextExtraction(t *testing.T) {
 	if err := rt.CheckKexts(t.Context()); err != nil {
 		t.Fatalf("cached CheckKexts failed: %v", err)
 	}
-	if second, err := rt.PrepareKexts(t.Context()); err != nil || second.Dir != source.Dir {
+	if second, err := rt.PrepareKexts(t.Context()); err != nil || !sameFilePath(second.Dir, source.Dir) {
 		t.Fatalf("cached PrepareKexts = %q, %v; want %q", second.Dir, err, source.Dir)
 	}
 }
