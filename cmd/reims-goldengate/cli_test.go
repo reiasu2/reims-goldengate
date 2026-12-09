@@ -36,7 +36,7 @@ func TestCLIAndManifest(t *testing.T) {
 		Version     string
 		Contributes struct{ Commands []map[string]json.RawMessage }
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.8" {
+	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.9" {
 		t.Fatalf("plugin version = %q, %v", manifest.Version, err)
 	}
 	for command, flag := range map[string]string{"set-vm-display-mode": "fixedDisplayMode", "set-vm-logging": "logsEnabled", "set-vm-boot-menu": "showBootMenu"} {
