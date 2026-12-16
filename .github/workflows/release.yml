@@ -81,6 +81,9 @@ jobs:
           New-Item -ItemType Directory -Force (Join-Path $stage 'bin') | Out-Null
           Copy-Item plugin.json,LICENSE,README.md,README.zh-CN.md $stage
           Copy-Item -Recurse panel $stage
+          # Reims-Go v0.3.0 prepends panelDir when scanning, but loads the original path.
+          New-Item -ItemType Directory -Path (Join-Path $stage 'panel/panel') | Out-Null
+          Copy-Item (Join-Path $stage 'panel/index.html') (Join-Path $stage 'panel/panel/index.html')
           Copy-Item bin/reims-goldengate.exe (Join-Path $stage 'bin')
 
           $base = "reims.goldengate-$version"
