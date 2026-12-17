@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -276,6 +277,52 @@ func TestDownloadFile(t *testing.T) {
 				t.Fatalf("download left a part file: %v", err)
 			}
 		})
+	}
+}
+
+func TestDownloadFileResumesWhenServerStopsSending(t *testing.T) {
+	oldIdle, oldDelay := downloadIdleTimeout, downloadRetryBaseDelay
+	downloadIdleTimeout, downloadRetryBaseDelay = 500*time.Millisecond, time.Millisecond
+	t.Cleanup(func() { downloadIdleTimeout, downloadRetryBaseDelay = oldIdle, oldDelay })
+
+	const payload = "0123456789abcdef"
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			<-r.Context().Done() // Stall before headers.
+		case 2:
+			w.Header().Set("Content-Length", "16")
+			_, _ = io.WriteString(w, payload[:8])
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		case 3:
+			if got := r.Header.Get("Range"); got != "bytes=8-" {
+				t.Errorf("resume range = %q, want bytes=8-", got)
+			}
+			w.Header().Set("Content-Range", "bytes 8-15/16")
+			w.WriteHeader(http.StatusPartialContent)
+			// A progressing response can take longer than the idle timeout.
+			for _, b := range []byte(payload[8:]) {
+				_, _ = w.Write([]byte{b})
+				w.(http.Flusher).Flush()
+				time.Sleep(100 * time.Millisecond)
+			}
+		default:
+			t.Error("retried while the response was progressing")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "image.ipsw")
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+	if err := DownloadFile(ctx, server.Client(), server.URL, path, digest, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestFile(t, path); got != payload || calls.Load() != 3 {
+		t.Fatalf("downloaded %q in %d requests", got, calls.Load())
 	}
 }
 

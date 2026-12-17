@@ -188,12 +188,14 @@ func checkedDownloadPart(file *os.File, expected os.FileInfo) (os.FileInfo, erro
 
 var (
 	errRetryableDownload   = errors.New("transient download error")
+	errDownloadStalled     = fmt.Errorf("%w: no download progress", errRetryableDownload)
 	downloadRetryBaseDelay = time.Second
+	downloadIdleTimeout    = 90 * time.Second
 )
 
 const (
-	maxDownloadAttempts    = 20
-	maxNoProgressDownload  = 5
+	maxDownloadAttempts     = 20
+	maxNoProgressDownload   = 5
 	maxDownloadRetryBackoff = 10 * time.Second
 )
 
@@ -215,10 +217,24 @@ func transferDownloadWithRetry(ctx context.Context, client *http.Client, rawURL 
 		if err != nil {
 			return err
 		}
+		// Bound silence before headers and between writes, not the total time
+		// needed to transfer a multi-gigabyte installer.
+		attemptCtx, cancel := context.WithCancelCause(ctx)
+		idle := time.AfterFunc(downloadIdleTimeout, func() { cancel(errDownloadStalled) })
 		before := offset
-		err = transferDownload(client, req, part, offset, onProgress)
+		err = transferDownload(client, req.WithContext(attemptCtx), part, offset, func(written, total int64) {
+			idle.Reset(downloadIdleTimeout)
+			if onProgress != nil {
+				onProgress(written, total)
+			}
+		})
+		idle.Stop()
+		cancel(nil)
 		if err == nil {
 			return nil
+		}
+		if context.Cause(attemptCtx) == errDownloadStalled {
+			err = errDownloadStalled
 		}
 		if ctx.Err() != nil || !isRetryableDownloadError(err) {
 			return err
@@ -287,9 +303,7 @@ func transferDownload(client *http.Client, req *http.Request, part *os.File, off
 		}
 	case http.StatusRequestedRangeNotSatisfiable:
 		if offset > 0 && resp.Header.Get("Content-Range") == fmt.Sprintf("bytes */%d", offset) {
-			if onProgress != nil {
-				onProgress(offset, offset)
-			}
+			onProgress(offset, offset)
 			return nil
 		}
 		return fmt.Errorf("download failed: %s", resp.Status)
@@ -300,18 +314,14 @@ func transferDownload(client *http.Client, req *http.Request, part *os.File, off
 		return fmt.Errorf("download failed: %s", resp.Status)
 	}
 
-	if onProgress != nil {
-		onProgress(offset, total)
-	}
+	onProgress(offset, total)
 	var source io.Reader = resp.Body
 	if total >= 0 {
 		source = io.LimitReader(resp.Body, total-offset)
 	}
 	written, err := io.Copy(downloadWriter{part, func(n int64) {
 		offset += n
-		if onProgress != nil {
-			onProgress(offset, total)
-		}
+		onProgress(offset, total)
 	}}, source)
 	if err != nil {
 		return err
