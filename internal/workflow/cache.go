@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
@@ -17,6 +18,18 @@ type clearCacheResult struct {
 	RemovedCount int                     `json:"removedCount"`
 	Removed      []string                `json:"removed"`
 	CacheSummary goldengate.CacheSummary `json:"cacheSummary"`
+}
+
+// The download cache is shared by both targets even when status reports one build.
+func cacheManifest() (goldengate.Manifest, error) {
+	other, err := goldengate.ManifestForBuild(goldengate.Build273)
+	if err != nil {
+		return goldengate.Manifest{}, err
+	}
+	manifest := goldengate.DefaultManifest()
+	manifest.Assets = slices.Concat(manifest.Assets, other.Assets)
+	manifest.SystemAssets = slices.Concat(manifest.SystemAssets, other.SystemAssets)
+	return manifest, nil
 }
 
 func (w *Workflow) cacheStatus(protectedDirs []string) (goldengate.CacheSummary, error) {
@@ -47,7 +60,11 @@ func (w *Workflow) cacheStatus(protectedDirs []string) (goldengate.CacheSummary,
 			return summary, err
 		}
 	}
-	summary, err = goldengate.CacheEntries(root, w.manifest, protectedDirs, nil)
+	manifest, err := cacheManifest()
+	if err != nil {
+		return summary, err
+	}
+	summary, err = goldengate.CacheEntries(root, manifest, protectedDirs, nil)
 	summary.ActiveOperation = active
 	return summary, err
 }
@@ -100,7 +117,11 @@ func (w *Workflow) clearCache(ctx context.Context, scopes []string) (clearCacheR
 			protectedDirs = registeredVMDirs(list)
 		}
 	}
-	removed, err := goldengate.CacheEntries(root, w.manifest, protectedDirs, func(scope string) bool {
+	manifest, err := cacheManifest()
+	if err != nil {
+		return clearCacheResult{}, err
+	}
+	removed, err := goldengate.CacheEntries(root, manifest, protectedDirs, func(scope string) bool {
 		return selected["all"] || selected[scope]
 	})
 	if err != nil {
@@ -114,7 +135,7 @@ func (w *Workflow) clearCache(ctx context.Context, scopes []string) (clearCacheR
 		}
 	}
 	result.RemovedCount = len(result.Removed)
-	result.CacheSummary, err = goldengate.CacheEntries(root, w.manifest, protectedDirs, nil)
+	result.CacheSummary, err = goldengate.CacheEntries(root, manifest, protectedDirs, nil)
 	return result, err
 }
 

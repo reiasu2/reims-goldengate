@@ -2,7 +2,11 @@ package reimsenv
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"debug/macho"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +25,7 @@ import (
 
 type ImportRequest struct {
 	Name, TargetDir, DiskPath, OpenCorePath, EFIDir, OVMFDir, IPSWPath string
+	TargetBuild                                                        string
 	Memory, Resolution, GPU, DonorName, DiskController                 string
 	CPUs                                                               int
 	InjectReimsGPU, Start                                              bool
@@ -40,7 +46,16 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		if !info.Supported {
 			return result, errors.New(info.Reason)
 		}
+		if req.TargetBuild != "" && req.TargetBuild != info.ProductBuild {
+			return result, fmt.Errorf("targetBuild %q does not match IPSW build %q", req.TargetBuild, info.ProductBuild)
+		}
+		req.TargetBuild = info.ProductBuild
 		sourceIPSW = filepath.Base(info.Path)
+	}
+	build := cmp.Or(req.TargetBuild, goldengate.DefaultBuild)
+	version, ok := goldengate.VersionForBuild(build)
+	if !ok {
+		return result, fmt.Errorf("unsupported targetBuild %q", build)
 	}
 	target := req.TargetDir
 	if target == "" {
@@ -99,6 +114,21 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 			}
 		}
 	}()
+	var source *KextSource
+	if req.InjectReimsGPU {
+		source = req.RuntimeKexts
+		if source == nil {
+			kexts, err := r.PrepareKexts(ctx)
+			if err != nil {
+				return result, err
+			}
+			source = &kexts
+		}
+	}
+	boot, efi, err := r.prepareOpenCore(ctx, req, stage, source, req.validateEFI)
+	if err != nil {
+		return result, err
+	}
 	if !req.OwnedBuiltDisk && req.DonorName == "" {
 		subdir := filepath.Join(stage, "source")
 		if err := os.Mkdir(subdir, 0o700); err != nil {
@@ -119,21 +149,6 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 			return result, err
 		}
 		disk = converted
-	}
-	var source *KextSource
-	if req.InjectReimsGPU {
-		source = req.RuntimeKexts
-		if source == nil {
-			kexts, err := r.PrepareKexts(ctx)
-			if err != nil {
-				return result, err
-			}
-			source = &kexts
-		}
-	}
-	boot, efi, err := r.prepareOpenCore(ctx, req, stage, source, goldengate.ValidateEFITree)
-	if err != nil {
-		return result, err
 	}
 	if err := r.prepareImportFirmware(ctx, req, stage); err != nil {
 		return result, err
@@ -213,7 +228,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		return result, err
 	}
 	meta := CustomOpenCoreMeta{
-		Schema: 1, Locked: true, Kind: "goldengate-" + goldengate.DefaultBuild, Build: goldengate.DefaultBuild,
+		Schema: 1, Locked: true, Kind: "goldengate-" + build, Build: build,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Injected: req.InjectReimsGPU, IPSW: sourceIPSW,
 		FixedDisplayMode: req.FixedDisplayMode,
 	}
@@ -234,7 +249,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		return result, err
 	}
 	for name, body := range map[string][]byte{
-		".reims-go-macos":  []byte(goldengate.DefaultMacOSVersion + "\n"),
+		".reims-go-macos":  []byte(version + "\n"),
 		".reims-go-driver": []byte(macOSDriver + "\n"),
 	} {
 		if err := os.WriteFile(filepath.Join(vmDir, name), body, 0o600); err != nil {
@@ -263,8 +278,8 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	result = goldengate.BuildResult{
 		VMHardware: detail.VMHardware, DiskControllerFallback: fallback, ReimsGPUInjected: req.InjectReimsGPU,
 		FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: detail.LogsEnabled, ZeroCopyTakeover: zeroCopy,
-		ShowBootMenu: meta.ShowBootMenu,
-		Name:         req.Name, Dir: comparablePath(target), DiskPath: comparablePath(filepath.Join(target, staged.diskName)),
+		ShowBootMenu: meta.ShowBootMenu, Build: build,
+		Name: req.Name, Dir: comparablePath(target), DiskPath: comparablePath(filepath.Join(target, staged.diskName)),
 		OpenCorePath: comparablePath(filepath.Join(target, staged.bootName)), EFIPath: savedEFI,
 	}
 	if req.Start {
@@ -280,6 +295,60 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 		}
 	}
 	return result, nil
+}
+
+func (req ImportRequest) validateEFI(efi string) error {
+	if err := goldengate.ValidateEFITree(efi); err != nil {
+		return err
+	}
+	if req.TargetBuild != goldengate.Build273 {
+		return nil
+	}
+	kext, err := macho.Open(filepath.Join(efi, "EFI", "OC", "Kexts", "HaoExec.kext", "Contents", "MacOS", "HaoExec"))
+	if err != nil {
+		return fmt.Errorf("26C62 requires a kernel-bound HaoExec.kext: %w", err)
+	}
+	defer kext.Close()
+	const mhKextBundle = 0xb
+	if kext.Magic != macho.Magic64 || kext.Cpu != macho.CpuAmd64 || kext.Type != mhKextBundle {
+		return errors.New("26C62 requires an x86_64 HaoExec kernel extension")
+	}
+	section := kext.Section("__hao_identity")
+	if section == nil || section.Seg != "__DATA" {
+		return errors.New("26C62 HaoExec is missing __DATA,__hao_identity")
+	}
+	var header struct {
+		Magic   [4]byte
+		Version uint32
+		UUID    [16]byte
+	}
+	reader := section.Open()
+	if err := binary.Read(reader, binary.LittleEndian, &header); err != nil {
+		return fmt.Errorf("read 26C62 HaoExec identity: %w", err)
+	}
+	if string(header.Magic[:]) != "HAOI" || header.Version != 3 {
+		return errors.New("26C62 requires a HaoExec HAOI v3 identity")
+	}
+	if header.UUID == [16]byte{} {
+		return errors.New("HaoExec is not bound to a kernel, expected 26C62")
+	}
+	const kernelUUID = goldengate.KernelUUID273
+	if hex.EncodeToString(header.UUID[:]) != kernelUUID {
+		return fmt.Errorf("HaoExec kernel UUID %x does not match 26C62 (%s)", header.UUID, kernelUUID)
+	}
+	// HAOI v3 requires the kernel header, printf, activation table, three activators
+	// and three slide checks. The exec-fd extension can be zero.
+	var binding struct {
+		Addresses [9]uint64
+		_         [80]byte
+	}
+	if err := binary.Read(reader, binary.LittleEndian, &binding); err != nil {
+		return fmt.Errorf("read 26C62 HaoExec kernel binding: %w", err)
+	}
+	if slices.Contains(binding.Addresses[:], 0) {
+		return errors.New("HaoExec has an incomplete 26C62 kernel binding")
+	}
+	return nil
 }
 
 type stagedVM struct {

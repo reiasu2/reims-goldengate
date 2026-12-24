@@ -17,7 +17,7 @@
   const HIGH_RESOLUTIONS = ['2560x1440', '2560x1600', '3840x2160'];
   const RESOLUTION_OPTIONS = ['1280x800', '1440x900', '1920x1080', '2560x1440', '2560x1600', '3840x2160'];
   const CACHE_SCOPES = ['downloads', 'partial', 'generated', 'staleWorkspaces'];
-  const PLUGIN_VERSION = '0.1.0-alpha.9';
+  const PLUGIN_VERSION = '0.1.0-alpha.10';
   const PSP_DOWNLOAD_URL = 'https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg';
   const GUIDE_DOC_URLS = {
     'zh-CN': {
@@ -99,6 +99,7 @@
       guideFactSpaceSub: '默认 128 GiB 同盘含空缓存，看下方预算',
       guideFactDownloadLabel: '首次下载',
       guideFactDownloadVal: '约 44 GB',
+      guideFactDownload273: '约 45 GB',
       guideFactDownloadSub: '开自动 IPSW，支持断点续传',
       guideFactTimeLabel: '首次耗时',
       guideFactTimeVal: '1.5–2 小时',
@@ -108,9 +109,9 @@
       guideStep1P1: '准备一台正常关机的 macOS 26 Tahoe（',
       guideStep1P2: '）供体（无需扩容、不改原盘）和本地 ',
       guideStep1P3: ' KDK。',
-      guideStep2Title: '填好 4 项直接开建',
-      guideStep2Body: '选好供体虚拟机、SSH 用户名、本地 Tahoe KDK，开启自动下载 macOS 27 IPSW（或选本地），其余保持默认点开始构建 macOS 27。',
-      guideStep2P1: '选好 ',
+      guideStep2Title: '选择系统版本并开始构建',
+      guideStep2Body: '选择 macOS 版本、供体虚拟机、SSH 用户名和本地 Tahoe KDK，开启自动下载 IPSW 或选择匹配的本地固件，然后点击「开始构建 macOS 27」。',
+      guideStep2P1: '先选系统版本（默认 27.2.1，可选实验性 27.3），再选 ',
       guideStep2F1: '供体虚拟机',
       guideStep2Sep1: '、',
       guideStep2F2: 'SSH 用户名',
@@ -124,12 +125,12 @@
       guideStep3Title: '等待完成别休眠',
       guideStep3Body: '构建期间保持本页打开，并临时关闭 Windows 自动睡眠/休眠，避免中途断连。',
       guideStep4Title: '锁定启动与清缓存',
-      guideStep4Body: '完成后务必点下方锁定启动（切勿从主列表直接开）；如觉卡顿可在 macOS「辅助功能 → 显示」开启降低透明与动态效果，确认可用后到底部缓存与临时文件清理构建缓存（全量自动下载项约 41.8 GiB，具体以卡片估算为准）。',
+      guideStep4Body: '完成后点击下方「锁定启动」。确认可用后，到「缓存与临时文件」查看可清理的空间。',
       guideStep4P1: '完成后务必点下方 ',
       guideStep4F1: '锁定启动',
       guideStep4P2: '（切勿从主列表直接开）；如觉卡顿可在 macOS「辅助功能 → 显示」开启降低透明与动态效果，确认可用后到底部 ',
       guideStep4F2: '缓存与临时文件',
-      guideStep4P3: ' 清理构建缓存（全量自动下载项约 ',
+      guideStep4P3: ' 清理构建缓存（自动下载的大文件合计约 ',
       guideStep4P4: '，具体以卡片估算为准）。',
       guideImportNoteP1: '已有现成 macOS 27 磁盘？直接切到 ',
       guideImportNoteLead: '导入已有磁盘',
@@ -229,6 +230,14 @@
       fieldTargetDir: '目标目录',
       fieldTargetDirDefault: '默认保存在 Reims 虚拟机目录中',
       sectionBuildInputs: '供体与系统镜像',
+      fieldBuildTarget: '构建系统版本',
+      fieldBuildTargetDesc: '默认构建 27.2.1。请选择与目标版本匹配的 IPSW，或开启自动下载。',
+      target273: '27.3 (26C62) · 实验性',
+      target273Note: '实测 27.3 一键制盘后可启动至设置助手，vGPU 显示和键盘输入正常。另一块实验盘已进入桌面。应用兼容性尚未全面测试。',
+      build273Inputs: '请准备已安装 Xcode Command Line Tools 的 Tahoe {donorBuild} 供体和同版本 KDK。插件自动获取 CPython 和 PSP，在供体的隔离快照中生成 27.3 修补材料，无需旧版 IPSW。暂不支持自定义发布清单。',
+      build273TimeLabel: '使用缓存制盘',
+      build273Duration: '约 79 分钟',
+      build273TimeSub: '单次实测，不含首次下载',
       donorEmptyTitle: '未找到停机的供体虚拟机',
       donorEmptyDesc: '请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。',
       switchToImport: '切换导入磁盘',
@@ -242,12 +251,14 @@
       fieldSSHKeyPathDesc: '留空则使用 OpenSSH 默认密钥或 ssh-agent；仅传入本地文件路径，不会读取私钥内容。',
       fieldSSHKeyPathPlaceholder: 'C:\\Users\\<user>\\.ssh\\id_ed25519',
       fieldDownloadIPSW: '自动下载 macOS 27 IPSW',
-      fieldDownloadIPSWDesc: '开启后由构建流程自动下载并校验所需 IPSW，否则使用下方选择的本地 IPSW。',
+      fieldDownloadIPSWDesc: '开启后自动下载并校验 macOS {version}（{build}）的 IPSW。',
       fieldIPSW: '本地 IPSW 固件',
-      fieldIPSWDesc: '选择本地 macOS 27 Restore IPSW，或留空以使用已缓存文件。',
+      fieldIPSWDesc: '选择 macOS {version}（{build}）恢复固件，或留空使用已缓存文件。',
       inspectIPSW: '检查 IPSW',
       inspectingIPSW: '检查中…',
       ipswValid: '受支持的 IPSW：macOS {version} ({build}) · {size}',
+      ipswBuildMismatch: '固件为 macOS {version}（{build}），与目标 {target} 不符。请切换构建版本或更换固件。',
+      ipswImportMismatch: '固件为 macOS {version}（{build}）。请选择与磁盘版本一致的固件，或清除该可选文件。',
       ipswInvalid: '不支持的 IPSW：macOS {version} ({build}) {reason}',
       ipswError: '检查 IPSW 失败：{err}',
       fieldKDK: '本地 Tahoe KDK',
@@ -287,6 +298,8 @@
       fieldWorkDir: '临时工作目录',
       fieldWorkDirDefault: '留空默认使用插件数据目录（<pluginDataDir>），建议按下方空间预算预留可用空间。',
       sectionImportFiles: '已有磁盘与引导文件',
+      fieldImportBuild: '磁盘系统版本',
+      fieldImportBuildDesc: '按磁盘已安装的版本选择，并提供对应版本的 EFI 或 OpenCore 镜像。导入不会升级系统。',
       fieldImportDisk: '系统磁盘镜像（必选）',
       fieldImportDiskDesc: '选择已构建好的 macOS 27 磁盘文件（.qcow2 / .img / .vmdk / .raw）。',
       errImportDiskRequired: '请选择系统磁盘镜像文件。',
@@ -415,6 +428,7 @@
       cacheExternalBusy: '检测到其它进程正在执行任务，缓存清理已暂时禁用；任务结束后可刷新状态以解锁。',
       cacheRefreshLock: '刷新状态',
       spaceBudgetNote: '空间与耗时预期：独立工作卷 ≥ {sep} GiB、独立目标卷 ≥ {target} GiB、工作与目标同卷 ≥ {same} GiB{zeroCopyNote}{missingNote}；首次联网下载约 44 GB，首次冷构建约 1.5–2 小时。',
+      spaceBudget273: '独立工作卷 ≥ {sep} GiB、独立目标卷 ≥ {target} GiB、工作与目标同卷 ≥ {same} GiB{zeroCopyNote}{missingNote}。首次下载的主要文件约 45 GB。使用已缓存的材料制盘，单次实测耗时 79 分 18 秒。',
       spaceBudgetZeroCopySuffix: '（同卷零复制接管）',
       spaceBudgetMissingSuffix: '（若缓存与工作/目标同卷再叠加缺失缓存 {missing}；独立缓存卷单独计入）',
       fieldWorkDirBudget: '留空默认使用插件数据目录（<pluginDataDir>）；独立工作卷约需 {sep} GiB，独立目标卷约需 {target} GiB，与目标同卷约需 {same} GiB{zeroCopyNote}{missingNote}。',
@@ -533,6 +547,7 @@
       guideFactSpaceSub: '128 GiB same drive + cache; see live budget',
       guideFactDownloadLabel: 'First Download',
       guideFactDownloadVal: '~44 GB',
+      guideFactDownload273: '~45 GB',
       guideFactDownloadSub: 'With auto IPSW; resumable',
       guideFactTimeLabel: 'First Build',
       guideFactTimeVal: '1.5–2 hours',
@@ -542,9 +557,9 @@
       guideStep1P1: 'Prepare a cleanly shut-down macOS 26 Tahoe (',
       guideStep1P2: ') donor (no disk resize; original disk untouched) and a local ',
       guideStep1P3: ' KDK.',
-      guideStep2Title: 'Fill 4 Fields & Build',
-      guideStep2Body: 'Pick your Donor VM, enter SSH User, select Local Tahoe KDK, and enable Download macOS 27 IPSW Automatically (or pick local); leave defaults and click Build macOS 27 VM.',
-      guideStep2P1: 'Pick ',
+      guideStep2Title: 'Choose a version and build',
+      guideStep2Body: 'Select the macOS version, donor VM, SSH user and local Tahoe KDK. Download the IPSW automatically or choose a matching local file, then click Build macOS 27 VM.',
+      guideStep2P1: 'Choose 27.2.1 (default) or 27.3 (experimental). Pick ',
       guideStep2F1: 'Donor VM',
       guideStep2Sep1: ', enter ',
       guideStep2F2: 'SSH User',
@@ -558,13 +573,13 @@
       guideStep3Title: 'Wait Without Sleep',
       guideStep3Body: 'Keep this page open during the build and temporarily disable Windows automatic sleep/hibernation to avoid interruptions.',
       guideStep4Title: 'Launch Safely & Clean Up',
-      guideStep4Body: 'When finished, always click Launch Safely below (never start from the main VM list). If sluggish, enable Reduce transparency & motion in macOS Accessibility → Display. Once working, clean build cache in Cache & Temp Storage (~41.8 GiB for full auto-downloads; see card estimate).',
+      guideStep4Body: 'After the build, click Launch Safely. Once the VM works, check Cache & Temp Storage to see how much space you can reclaim.',
       guideStep4P1: 'When finished, always click ',
       guideStep4F1: 'Launch Safely',
       guideStep4P2: ' below (never start from the main list). If sluggish, enable Reduce transparency & motion in macOS Accessibility → Display. Once working, clean build cache in ',
       guideStep4F2: 'Cache & Temp Storage',
       guideStep4P3: ' (~',
-      guideStep4P4: ' for full auto-downloads; see card estimate).',
+      guideStep4P4: ' for the main downloads, see the cache estimate).',
       guideImportNoteP1: 'Already have a macOS 27 disk? Switch straight to ',
       guideImportNoteLead: 'Import Existing Disk',
       guideImportNoteP2: ' (pick the system disk + parent folder containing ',
@@ -663,6 +678,14 @@
       fieldTargetDir: 'Target Directory',
       fieldTargetDirDefault: 'Uses default Reims VM directory',
       sectionBuildInputs: 'Donor & System Image',
+      fieldBuildTarget: 'macOS version to build',
+      fieldBuildTargetDesc: 'Defaults to 27.2.1. Choose a matching IPSW or enable automatic downloads.',
+      target273: '27.3 (26C62) · Experimental',
+      target273Note: 'A 27.3 disk built by the plugin reached Setup Assistant with working vGPU output and keyboard input. A separate test disk reached the desktop. App compatibility testing is still limited.',
+      build273Inputs: 'Use a Tahoe {donorBuild} donor with Xcode Command Line Tools and a matching KDK. The plugin fetches CPython and PSP and builds 27.3 repairs in an isolated donor snapshot. No older IPSW is needed. Custom release manifests are unavailable for 27.3.',
+      build273TimeLabel: 'Cached Build',
+      build273Duration: '~79 min',
+      build273TimeSub: 'One test, excluding downloads',
       donorEmptyTitle: 'No stopped donor VM found',
       donorEmptyDesc: 'Keep an existing macOS donor VM powered off to build from it, or switch directly to “Import Existing Disk”.',
       switchToImport: 'Switch to Import',
@@ -676,12 +699,14 @@
       fieldSSHKeyPathDesc: 'Leave blank to use OpenSSH default identities or ssh-agent; only the local file path is passed, never the key contents.',
       fieldSSHKeyPathPlaceholder: 'C:\\Users\\<user>\\.ssh\\id_ed25519',
       fieldDownloadIPSW: 'Download macOS 27 IPSW Automatically',
-      fieldDownloadIPSWDesc: 'Download and verify the required IPSW automatically, or turn off to pick a local IPSW.',
+      fieldDownloadIPSWDesc: 'Download and verify the macOS {version} ({build}) IPSW automatically.',
       fieldIPSW: 'Local IPSW Firmware',
-      fieldIPSWDesc: 'Pick a local macOS 27 Restore IPSW, or leave empty to reuse a cached file.',
+      fieldIPSWDesc: 'Pick a macOS {version} ({build}) restore IPSW, or leave empty to reuse a cached file.',
       inspectIPSW: 'Inspect IPSW',
       inspectingIPSW: 'Inspecting…',
       ipswValid: 'Supported IPSW: macOS {version} ({build}) · {size}',
+      ipswBuildMismatch: 'The macOS {version} ({build}) IPSW does not match the {target} target. Change the build version or choose another IPSW.',
+      ipswImportMismatch: 'This IPSW is for macOS {version} ({build}). Choose one matching the disk version or clear this optional file.',
       ipswInvalid: 'Unsupported IPSW: macOS {version} ({build}) {reason}',
       ipswError: 'IPSW inspection failed: {err}',
       fieldKDK: 'Local Tahoe KDK',
@@ -721,6 +746,8 @@
       fieldWorkDir: 'Work Directory',
       fieldWorkDirDefault: 'Leave blank to use the plugin data directory (<pluginDataDir>) by default.',
       sectionImportFiles: 'Existing Disk & Boot Files',
+      fieldImportBuild: 'Installed macOS version',
+      fieldImportBuildDesc: 'Select the version installed on the disk and provide its matching EFI or OpenCore image. Importing keeps the installed version.',
       fieldImportDisk: 'System Disk Image (Required)',
       fieldImportDiskDesc: 'Pick an existing macOS 27 disk image (.qcow2 / .img / .vmdk / .raw).',
       errImportDiskRequired: 'Please select a system disk image.',
@@ -849,6 +876,7 @@
       cacheExternalBusy: 'Another process is currently running an operation, so cache cleanup is temporarily disabled. Refresh status once it finishes.',
       cacheRefreshLock: 'Refresh Status',
       spaceBudgetNote: 'Space & time estimate: separate work volume ≥ {sep} GiB, separate target volume ≥ {target} GiB, same volume ≥ {same} GiB{zeroCopyNote}{missingNote}; first online download ~44 GB, first cold build ~1.5–2 hours.',
+      spaceBudget273: 'Separate work volume ≥ {sep} GiB, separate target volume ≥ {target} GiB, same volume ≥ {same} GiB{zeroCopyNote}{missingNote}. The main downloads total about 45 GB. One test build took 79 min 18 s with the files already cached.',
       spaceBudgetZeroCopySuffix: ' (zero-copy takeover)',
       spaceBudgetMissingSuffix: ' (add {missing} missing cache if cache shares that volume; separate cache volume is budgeted separately)',
       fieldWorkDirBudget: 'Leave blank to use the plugin data directory (<pluginDataDir>); separate work volume ~{sep} GiB, separate target volume ~{target} GiB, same volume ~{same} GiB{zeroCopyNote}{missingNote}.',
@@ -1078,18 +1106,27 @@
     return out;
   }
 
+  function targetOS(state, build = state.mode === 'import' ? state.importBuild : state.targetBuild) {
+    return build === '26C62'
+      ? { version: '27.3', build: '26C62' }
+      : { version: '27.2.1', build: '26B131' };
+  }
+
+  function releaseManifestPath(state) {
+    return state.targetBuild === '26C62' ? '' : trimPath(state.releaseManifestPath);
+  }
+
   function buildDiagnosticSummary(state) {
     const st = (state && state.status) || {};
     const host = st.host || {};
     const op = state && state.operation;
     const res = op && op.result;
     const lines = [];
-    const ver = st.targetVersion || '27.2.1';
-    const bld = st.targetBuild || '26B131';
-    const donorBld = st.donorBuild || '25G342';
+    const target = targetOS(state, res?.build || op?.targetBuild);
+    const donor = state.mode === 'import' ? '' : ` · Donor ${st.donorBuild || '25G342'}`;
     const rt = st.runtimeCommit || 'unknown';
     const pluginVer = (st && st.pluginVersion) || PLUGIN_VERSION;
-    lines.push(`Golden Gate v${pluginVer} · macOS ${ver} (${bld}) · Donor ${donorBld} · Runtime ${rt}`);
+    lines.push(`Golden Gate v${pluginVer} · macOS ${target.version} (${target.build})${donor} · Runtime ${rt}`);
     if (op) {
       const opLine = [
         `Mode: ${op.mode || state.mode || 'build'}`,
@@ -1287,7 +1324,7 @@
 
     const nameError = validateVMName(state.name, { mode: state.mode, donorName: state.donorName });
     const sshUserError = validateSSHUser(state.sshUser, state.mode);
-    const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+    const hasManifest = Boolean(releaseManifestPath(state));
     const hasSig = Boolean(trimPath(state.releaseSigPath));
     const releaseSigError = (state.mode === 'build' && hasManifest && !state.allowUnsignedRelease && !hasSig)
       ? 'required'
@@ -1304,7 +1341,10 @@
       && !trimPath(state.kdkPath)
       && !(status && status.cachedKDKPresent === true);
 
-    const hasIpsw = Boolean(trimPath(state.ipswPath));
+    const useLocalIpsw = trimPath(state.ipswPath) && !(state.mode === 'build' && state.downloadIPSW);
+    const ipswMismatch = state.ipswInfo?.supported && state.ipswInfo.build !== targetOS(state).build;
+    const ipswOk = !useLocalIpsw || (!state.ipswInspecting && !state.ipswError && !ipswMismatch
+      && (state.ipswInfo === null || state.ipswInfo.supported));
     const hasImportDisk = Boolean(trimPath(state.diskPath));
     const hasOpenCore = Boolean(trimPath(state.openCorePath));
     const hasEfiDir = Boolean(trimPath(state.efiDir));
@@ -1317,21 +1357,18 @@
     const importOvmfError = (ovmfRequired && !hasOvmfDir) ? 'required' : '';
 
     let canSubmit = false;
-    if (supported && !state.statusLoading && !isRunning && !nameError) {
+    if (supported && !state.statusLoading && !isRunning && !nameError && ipswOk) {
       if (state.mode === 'build') {
-        const ipswOk = Boolean(state.downloadIPSW) || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
         const gpuInjectOk = !state.buildInjectGPU || kextsReady;
         canSubmit = Boolean(state.donorName)
           && !kdkRequired
           && !sshUserError
           && !releaseSigError
           && !diskSizeError
-          && ipswOk
           && gpuInjectOk;
       } else {
         const gpuInjectOk = !state.importInjectGPU || (hasImportBoot && kextsReady);
-        const importIpswOk = !hasIpsw || state.ipswInfo === null || Boolean(state.ipswInfo.supported);
-        canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk && importIpswOk;
+        canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk;
       }
     }
 
@@ -1349,6 +1386,7 @@
       sshUserError,
       releaseSigError,
       diskSizeError,
+      ipswMismatch,
       importDiskError,
       importBootError,
       ovmfRequired,
@@ -1365,6 +1403,7 @@
     const shared = {
       operationId,
       dataRoot: '',
+      targetBuild: targetOS(state).build,
       name: trimmedName,
       targetDir: trimPath(state.targetDir),
       cpus,
@@ -1378,7 +1417,7 @@
     };
 
     if (state.mode === 'build') {
-      const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+      const manifestPath = releaseManifestPath(state);
       const sshKeyPath = trimPath(state.sshKeyPath);
       const buildArgs = Object.assign(shared, {
         donorName: state.donorName || '',
@@ -1386,9 +1425,9 @@
         downloadIPSW: Boolean(state.downloadIPSW),
         ipswPath: state.downloadIPSW ? '' : trimPath(state.ipswPath),
         kdkPath: trimPath(state.kdkPath),
-        releaseManifestPath: hasManifest ? trimPath(state.releaseManifestPath) : '',
-        releaseSigPath: (hasManifest && !state.allowUnsignedRelease) ? trimPath(state.releaseSigPath) : '',
-        allowUnsignedRelease: Boolean(hasManifest && state.allowUnsignedRelease),
+        releaseManifestPath: manifestPath,
+        releaseSigPath: (manifestPath && !state.allowUnsignedRelease) ? trimPath(state.releaseSigPath) : '',
+        allowUnsignedRelease: Boolean(manifestPath && state.allowUnsignedRelease),
         diskSizeGiB: Math.round(Number(state.diskSizeGiB) || 128),
         workDir: trimPath(state.workDir),
         injectReimsGPU: Boolean(state.buildInjectGPU && kextsReady),
@@ -1563,6 +1602,7 @@
       hardwareInitialized: false,
 
       // Build mode
+      targetBuild: '26B131',
       donorName: '',
       sshUser: '',
       sshKeyPath: '',
@@ -1580,6 +1620,7 @@
       buildInjectGPU: true,
 
       // Import mode
+      importBuild: '26B131',
       diskPath: '',
       openCorePath: '',
       ovmfDir: '',
@@ -1755,6 +1796,7 @@
       state.operation = {
         operationId: nextOpId,
         mode: op.mode === 'import' ? 'import' : (op.mode === 'build' ? 'build' : state.mode),
+        targetBuild: op.result?.build || op.targetBuild || (prev?.operationId === nextOpId ? prev.targetBuild : undefined),
         vmName: op.vmName || (prev ? prev.vmName : state.name),
         status: nextStatus,
         step: nextStep,
@@ -1775,6 +1817,10 @@
       };
       if (state.operation.mode === 'build' || state.operation.mode === 'import') {
         state.mode = state.operation.mode;
+      }
+      if (state.operation.targetBuild) {
+        if (state.mode === 'import') state.importBuild = state.operation.targetBuild;
+        else state.targetBuild = state.operation.targetBuild;
       }
       if (isActiveOperationStatus(state.operation.status)) {
         if (state.operation.status === 'canceling') {
@@ -1891,7 +1937,8 @@
       state.statusError = '';
       notify();
       try {
-        const st = await bridge.call('command.invoke', { command: 'status', args: {} });
+        const args = state.targetBuild === '26C62' ? { targetBuild: state.targetBuild } : {};
+        const st = await bridge.call('command.invoke', { command: 'status', args });
         if (destroyed || reqSeq !== statusReqSeq) return null;
         state.status = st || null;
         state.statusError = '';
@@ -2140,6 +2187,7 @@
       state.operation = {
         operationId,
         mode: frozenMode,
+        targetBuild: args.targetBuild,
         vmName: frozenName,
         status: 'running',
         step: frozenMode === 'build' ? 'download' : 'prepare',
@@ -3379,6 +3427,10 @@
       on('btn-pick-target-dir', 'click', () => { void pickPath('targetDir', 'dir', 'pickTargetDirTitle'); });
       on('btn-clear-target-dir', 'click', () => { setPath('targetDir', ''); });
 
+      on('select-build-target', 'change', (e) => {
+        state.targetBuild = e.target.value;
+        void refreshStatus();
+      });
       on('select-donor', 'change', (e) => {
         state.donorName = e.target.value;
         notify();
@@ -3395,7 +3447,6 @@
 
       on('toggle-download-ipsw', 'change', (e) => {
         state.downloadIPSW = Boolean(e.target.checked);
-        invalidateIpswInspection();
         notify();
       });
 
@@ -3440,6 +3491,10 @@
       on('btn-pick-work-dir', 'click', () => { void pickPath('workDir', 'dir', 'pickWorkDirTitle'); });
       on('btn-clear-work-dir', 'click', () => { setPath('workDir', ''); });
 
+      on('select-import-build', 'change', (e) => {
+        state.importBuild = e.target.value;
+        notify();
+      });
       on('input-import-disk', 'input', (e) => { setPath('diskPath', e.target.value); });
       on('btn-pick-import-disk', 'click', () => { void pickPath('diskPath', 'file', 'pickDiskTitle', FILE_FILTERS.disk); });
       on('btn-clear-import-disk', 'click', () => { setPath('diskPath', ''); });
@@ -3574,8 +3629,8 @@
       if (!doc) return;
       const v = validateForm(state);
       const st = state.status;
-      const targetVersion = (st && st.targetVersion) || '27.2.1';
-      const targetBuild = (st && st.targetBuild) || '26B131';
+      const { version: targetVersion, build: targetBuild } = targetOS(state);
+      const experimental = targetBuild === '26C62';
       const donorBuild = (st && st.donorBuild) || '25G342';
       const minDisk = v.minDiskGiB;
       const minFree = (st && st.minFreeSpaceGiB > 0) ? st.minFreeSpaceGiB : 120;
@@ -3655,12 +3710,17 @@
         }
       }
 
+      setText(el('guide-download-value'), t(experimental ? 'guideFactDownload273' : 'guideFactDownloadVal'));
+      setText(el('guide-time-label'), t(experimental ? 'build273TimeLabel' : 'guideFactTimeLabel'));
+      setText(el('guide-time-value'), t(experimental ? 'build273Duration' : 'guideFactTimeVal'));
+      setText(el('guide-time-sub'), t(experimental ? 'build273TimeSub' : 'guideFactTimeSub'));
+      setText(el('guide-download-size'), experimental ? '42.1 GiB' : '41.8 GiB');
       const budget = computeSpaceBudget(st, state.diskSizeGiB);
       const zeroCopyNote = isSameVolumeZeroCopy(st) ? t('spaceBudgetZeroCopySuffix') : '';
       const missingNote = budget.cacheMissingBytes > 0
         ? t('spaceBudgetMissingSuffix', { missing: formatBytes(budget.cacheMissingBytes) })
         : '';
-      const budgetNoteText = t('spaceBudgetNote', {
+      const budgetNoteText = t(experimental ? 'spaceBudget273' : 'spaceBudgetNote', {
         sep: budget.sepGiB,
         target: budget.targetGiB,
         same: budget.sameGiB,
@@ -3669,8 +3729,9 @@
       });
 
       setText(el('risk-summary'), t('riskSummary', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
-      setText(el('risk-body'), t('riskBody', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
-      setText(el('kv-target-spec'), t('statusTargetSpecValue', {
+      const riskKey = experimental ? 'target273Note' : state.mode === 'import' ? 'fieldImportBuildDesc' : 'riskBody';
+      setText(el('risk-body'), t(riskKey, { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
+      setText(el('kv-target-spec'), t(state.mode === 'import' ? 'targetLabel' : 'statusTargetSpecValue', {
         version: targetVersion,
         build: targetBuild,
         donorBuild,
@@ -3714,7 +3775,7 @@
       const kpiTargetSub = el('kpi-target-sub');
 
       setText(kpiTargetVal, targetVersion);
-      setText(kpiTargetSub, t('kpiTargetSub', { build: targetBuild, minDisk }));
+      setText(kpiTargetSub, state.mode === 'import' ? targetBuild : t('kpiTargetSub', { build: targetBuild, minDisk }));
 
       if (state.statusLoading) {
         if (kpiRuntimeIcon) kpiRuntimeIcon.className = 'gg-kpi-icon';
@@ -4886,6 +4947,12 @@
       syncPathInput('input-target-dir', 'btn-clear-target-dir', 'btn-pick-target-dir', state.targetDir, dirPh, locked);
 
       // Build section
+      const buildTarget = el('select-build-target');
+      if (buildTarget) {
+        buildTarget.value = state.targetBuild;
+        buildTarget.disabled = locked;
+      }
+      setText(el('desc-build-target'), t(experimental ? 'target273Note' : 'fieldBuildTargetDesc'));
       const showEmptyDonor = Boolean(st && !state.statusLoading && !state.statusError && st.supported && donors.length === 0);
       setHidden(el('empty-donor-notice'), !showEmptyDonor);
       setHidden(el('row-donor'), donors.length === 0);
@@ -4931,7 +4998,7 @@
         } else if (sourceInputsMode === 'on-donor') {
           toneClass = 'gg-notice-info';
           titleKey = 'sourceInputsOnDonorTitle';
-          bodyKey = 'sourceInputsOnDonorBody';
+          bodyKey = experimental ? 'build273Inputs' : 'sourceInputsOnDonorBody';
         } else if (sourceInputsMode === 'unknown') {
           toneClass = 'gg-source-notice-neutral';
           titleKey = 'sourceInputsUnknownTitle';
@@ -4942,7 +5009,7 @@
           sourceNoticeCard.classList.add(toneClass);
         }
         setText(el('source-inputs-title'), t(titleKey));
-        setText(el('source-inputs-body'), t(bodyKey));
+        setText(el('source-inputs-body'), t(bodyKey, { donorBuild }));
 
         const showPspNote = cachedPSPReady
           && (sourceInputsMode === 'on-donor' || sourceInputsMode === 'generated-candidate' || sourceInputsMode === 'unknown');
@@ -4950,7 +5017,7 @@
         setHidden(pspNoteEl, !showPspNote);
         setText(pspNoteEl, showPspNote ? t('sourceInputsPspCachedNote') : '');
 
-        const hasUnverifiedLegacyFiles = sourceInputsMode === 'on-donor'
+        const hasUnverifiedLegacyFiles = !experimental && sourceInputsMode === 'on-donor'
           && Boolean(sourceInputsDir)
           && !sourceInputsError
           && sourceInputsMissingArr !== null
@@ -5051,6 +5118,8 @@
       );
 
       const dlToggle = el('toggle-download-ipsw');
+      setText(el('desc-download-ipsw'), t('fieldDownloadIPSWDesc', { version: targetVersion, build: targetBuild }));
+      setText(el('desc-ipsw'), t('fieldIPSWDesc', { version: targetVersion, build: targetBuild }));
       if (dlToggle) {
         dlToggle.checked = state.downloadIPSW;
         dlToggle.disabled = locked;
@@ -5076,6 +5145,12 @@
             inspectResultBox.classList.add('gg-notice-error');
             setText(el(titleId), t('ipswError', { err: state.ipswError }));
             setText(el(subId), '');
+          } else if (v.ipswMismatch) {
+            inspectResultBox.classList.add('gg-notice-error');
+            setText(el(titleId), t(state.mode === 'build' ? 'ipswBuildMismatch' : 'ipswImportMismatch', {
+              version: state.ipswInfo.version, build: state.ipswInfo.build, target: targetVersion,
+            }));
+            setText(el(subId), state.ipswInfo.name);
           } else if (state.ipswInfo) {
             inspectResultBox.classList.add(state.ipswInfo.supported ? 'gg-notice-ok' : 'gg-notice-error');
             setText(el(titleId), state.ipswInfo.supported
@@ -5119,7 +5194,8 @@
       syncPathInput('input-kdk', 'btn-clear-kdk', 'btn-pick-kdk', state.kdkPath, filePh, locked);
 
       // Advanced release manifest
-      const hasManifest = Boolean(trimPath(state.releaseManifestPath));
+      setHidden(el('advanced-details'), state.targetBuild === '26C62');
+      const hasManifest = Boolean(releaseManifestPath(state));
       setText(el('desc-manifest'), t('fieldReleaseManifestDesc'));
       syncPathInput('input-manifest', 'btn-clear-manifest', 'btn-pick-manifest', state.releaseManifestPath, filePh, locked);
 
@@ -5165,6 +5241,12 @@
       syncPathInput('input-work-dir', 'btn-clear-work-dir', 'btn-pick-work-dir', state.workDir, dirPh, locked);
 
       // Import section
+      const importBuild = el('select-import-build');
+      if (importBuild) {
+        importBuild.value = state.importBuild;
+        importBuild.disabled = locked;
+      }
+      setText(el('desc-import-build'), t(state.importBuild === '26C62' ? 'target273Note' : 'fieldImportBuildDesc'));
       setText(el('desc-import-disk'), t('fieldImportDiskDesc'));
       syncPathInput('input-import-disk', 'btn-clear-import-disk', 'btn-pick-import-disk', state.diskPath, filePh, locked);
       setHidden(el('err-import-disk'), !v.importDiskError);

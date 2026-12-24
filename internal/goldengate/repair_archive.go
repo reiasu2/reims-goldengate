@@ -138,7 +138,7 @@ type repairCapture struct {
 
 var abiTargetUUID = regexp.MustCompile(`(?m)^static const unsigned char target_uuid\[\] = \{([0-9,]+)\};$`)
 
-func validateABIHeader(root *os.Root) error {
+func validateABIHeader(root *os.Root, expectedUUID string) error {
 	file, err := openLocalReleaseAsset(root, "intel_commpage_abi.hpp")
 	if err != nil {
 		return err
@@ -164,14 +164,14 @@ func validateABIHeader(root *os.Root) error {
 		}
 		uuid[i] = byte(value)
 	}
-	if hex.EncodeToString(uuid[:]) != kernelUUID {
+	if hex.EncodeToString(uuid[:]) != expectedUUID {
 		return errors.New("IntelCommpage ABI header targets another kernel")
 	}
 	return nil
 }
 
 func validateRepairArchives(ctx context.Context, root *os.Root, p generatedProvenance) error {
-	if err := validateABIHeader(root); err != nil {
+	if err := validateABIHeader(root, p.Proof.KernelUUID); err != nil {
 		return err
 	}
 	efi, err := readRepairArchive(ctx, root, "kernel_repair_efi.tar", repairEFIPaths)

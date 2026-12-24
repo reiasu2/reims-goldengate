@@ -13,8 +13,9 @@ from pathlib import Path
 work = Path(sys.argv[1])
 action = sys.argv[2]
 top = Path.cwd()
-golden = top / "pipeline/inputs/golden/26B131"
 fixed = json.loads((work / "fixed.json").read_text())
+build_id = fixed["target_build"]
+golden = top / "pipeline/inputs/golden" / build_id
 pins = json.loads((work / "pins.json").read_text())
 lock = runpy.run_path(str(top / "pipeline/lock.py"))
 kext = "EFI/OC/Kexts/IntelCommpage.kext"
@@ -26,9 +27,11 @@ binding_files = {"profile.json", "metadata-review.json"}
 names = {"kernel_repair_efi": "kernel_repair_efi.tar",
          "kernel_repair_binding": "kernel_repair_binding.tar",
          "intel_commpage_abi": "intel_commpage_abi.hpp"}
-kernel_uuid = "037e7b860ac83c67afb87c2c86435e9a"
-kernel_sha = "3c9317518535791503970fbec322b9bba70e91f3a233536205ccd77b047ffc83"
-recipe = "tools/kc-binder/recipes/26B131.json"
+kernel_uuid, kernel_sha = {
+    "26B131": ("037e7b860ac83c67afb87c2c86435e9a", "3c9317518535791503970fbec322b9bba70e91f3a233536205ccd77b047ffc83"),
+    "26C62": ("a1aa6c155137356b87959a135d3e8a0a", "7c4084c5069889d7a343e49ccc06a91f862f18055096a90e4c30ae90f7d2f8b7"),
+}[build_id]
+recipe = f"tools/kc-binder/recipes/{build_id}.json"
 
 
 def require(condition, detail):
@@ -157,7 +160,7 @@ def check_locks(rows):
     tree = entries(baseline)
     require(tree == entries(current), "lock tree entries changed")
     require(set(rows) <= set(pins), "unexpected generated lock rows")
-    changes = {Path("golden/26B131") / row: pin for row, pin in rows.items()}
+    changes = {golden.relative_to(current) / row: pin for row, pin in rows.items()}
     tools = work / "tool-provenance.json"
     if tools.exists():
         allowed = read(work / "tool-pins.json")["Rows"]
@@ -202,7 +205,7 @@ def read_group(group, stage):
     rows = {}
     for row, entry in pins.items():
         old, dest = lock["rows"](str(golden))[row]
-        require(old == entry["old"] and Path(dest) == top / entry["path"], "r44 pin or path drift for " + row)
+        require(old == entry["old"] and Path(dest) == top / entry["path"], f"{build_id} pin or path drift for " + row)
         rows[row] = dict(entry, new=lock["row_hash"](str(golden), row, str(stage / row)))
     return rows, profile
 
@@ -210,6 +213,7 @@ def read_group(group, stage):
 def verify_group(group, stage, mode):
     rows, profile = read_group(group, stage)
     if mode == "manual-r44":
+        require(build_id == "26B131", "manual r44 repairs require 26B131")
         for row, pin in rows.items():
             require(pin["new"] == pin["old"], "%s expected=%s actual=%s" % (row, pin["old"], pin["new"]))
         return {}
@@ -261,7 +265,10 @@ if action == "identity":
 elif action == "check-locks":
     check_locks({} if sys.argv[3:] == ["tools-only"] else read(work / "selected-rows.json"))
 elif action == "recipe":
-    require(sha(top / recipe) == fixed["binder_recipe"], "unexpected 26B131 binder recipe SHA")
+    require(sha(top / recipe) == fixed["binder_recipe"], f"unexpected {build_id} binder recipe SHA")
+elif action == "kernel":
+    require(sys.argv[3] == build_id and sha(Path(sys.argv[4])) == kernel_sha, f"wrong kernel for {build_id}")
+    print(kernel_uuid)
 elif action == "profile":
     folder = work / "profile"
     profile = read(folder / "profile.json")

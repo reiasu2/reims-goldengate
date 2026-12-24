@@ -54,11 +54,14 @@ func InspectInputs(dataDir string, manifest Manifest) InputInspection {
 	}
 	cache := filepath.Join(dataDir, "cache")
 	dir := filepath.Join(cache, "source-inputs")
-	missing, err := inspectSourceInputs(dir)
-	result := InputInspection{SourceInputsDir: dir, SourceInputsMissing: missing, CachedKDKPath: CachedKDKPath(cache, manifest), SourceInputsMode: "on-donor"}
-	if err != nil {
-		result.SourceInputsError = err.Error()
-		result.SourceInputsMode = "unknown"
+	result := InputInspection{SourceInputsMissing: []string{}, CachedKDKPath: CachedKDKPath(cache, manifest), SourceInputsMode: "on-donor"}
+	if manifest.Build != Build273 {
+		result.SourceInputsDir = dir
+		result.SourceInputsMissing, err = inspectSourceInputs(dir)
+		if err != nil {
+			result.SourceInputsError = err.Error()
+			result.SourceInputsMode = "unknown"
+		}
 	}
 	if info, err := os.Stat(result.CachedKDKPath); err == nil {
 		result.CachedKDKPresent = info.Mode().IsRegular()
@@ -66,12 +69,12 @@ func InspectInputs(dataDir string, manifest Manifest) InputInspection {
 	for _, asset := range slices.Concat(manifest.Assets, manifest.SystemAssets) {
 		if asset.ID == pspID {
 			result.CachedPSPReady = cachedPSPReady(cache, asset, false)
-			if len(missing) == 0 && err == nil && cachedPSPReady(cache, asset, true) && verifiedManualGroup(dir) {
+			if manifest.Build != Build273 && len(result.SourceInputsMissing) == 0 && err == nil && cachedPSPReady(cache, asset, true) && verifiedManualGroup(dir) {
 				result.SourceInputsMode = "manual-r44"
 			}
 		}
 	}
-	if result.SourceInputsMode != "manual-r44" && hasGeneratedCandidate(cache) {
+	if result.SourceInputsMode != "manual-r44" && hasGeneratedCandidate(cache, manifest.Build) {
 		result.SourceInputsMode = "generated-candidate"
 	}
 	return result
@@ -184,7 +187,7 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 		if err := prepareReleaseAssets(releaseMetadata["hao-release"], releaseRoot, files); err != nil {
 			return PreparedInputs{}, err
 		}
-	} else {
+	} else if manifest.Build != Build273 {
 		dir := filepath.Join(cache, "source-inputs")
 		for _, input := range sourceInputs[:len(sourceInputs)-1] {
 			path := filepath.Join(dir, input.Filename)
@@ -260,18 +263,18 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 			if !opts.DownloadIPSW {
 				digest, err := fileSHA256(ctx, opts.IPSWPath)
 				if err != nil {
-					return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s local IPSW: %w", DefaultBuild, err)
+					return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s local IPSW: %w", manifest.Build, err)
 				}
 				if asset.SHA256 != "" && !strings.EqualFold(digest, asset.SHA256) {
 					role := "user file"
 					if filepath.Clean(opts.IPSWPath) == filepath.Join(cache, path.Base(asset.URL)) {
 						role = "plugin cache"
 					}
-					return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s %s: expected=%s actual=%s", DefaultBuild, role, asset.SHA256, digest)
+					return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s %s: expected=%s actual=%s", manifest.Build, role, asset.SHA256, digest)
 				}
 				continue
 			}
-		case "hao-patcher", "hao-runtime", "ipsw":
+		case "hao-patcher", "hao-runtime", "ipsw", "e3-port", "compat-locators":
 		case "opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "tahoe-installer":
 			if opts.ReleaseManifestPath != "" {
 				continue
@@ -305,7 +308,7 @@ func PrepareInputs(ctx context.Context, opts BuildOptions, cache string, manifes
 			}
 		}); err != nil {
 			if asset.ID == "restore-ipsw" {
-				return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s plugin cache: %w", DefaultBuild, err)
+				return PreparedInputs{}, fmt.Errorf("GG_IPSW_HASH: %s plugin cache: %w", manifest.Build, err)
 			}
 			return PreparedInputs{}, fmt.Errorf("download %s: %w", asset.Name, err)
 		}

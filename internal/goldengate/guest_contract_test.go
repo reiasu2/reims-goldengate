@@ -22,13 +22,14 @@ func TestDonorScriptSyntaxAndPreflight(t *testing.T) {
 		t.Skip("set GOLDENGATE_TEST_BASH to check the embedded Bash script")
 	}
 	bridge := &LoopbackBridge{Addr: "127.0.0.1:5000", Token: strings.Repeat("0", 64)}
-	opts := BuildOptions{DiskSize: "80G"}
-	for _, release := range []string{"", "release.json"} {
-		opts.ReleaseManifestPath = release
+	for _, opts := range []BuildOptions{
+		{DiskSize: "80G"}, {DiskSize: "80G", ReleaseManifestPath: "release.json"},
+		{DiskSize: "80G", TargetBuild: Build273},
+	} {
 		cmd := exec.CommandContext(t.Context(), bash, "-n")
 		cmd.Stdin = strings.NewReader(DonorAssemblyScript(bridge, opts, "foo bar.tar"))
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("Bash syntax (%q): %s %v", release, output, err)
+			t.Fatalf("Bash syntax (build=%q, release=%q): %s %v", opts.TargetBuild, opts.ReleaseManifestPath, output, err)
 		}
 	}
 	cmd := exec.CommandContext(t.Context(), bash, "-s")
@@ -285,8 +286,10 @@ func TestDonorSpaceBudgetMatchesStageFloor(t *testing.T) {
 		t.Skip("set GOLDENGATE_TEST_BASH to execute the donor space preflight")
 	}
 	bridge := &LoopbackBridge{Addr: "127.0.0.1:5000", Token: strings.Repeat("0", 64)}
-	for _, mode := range []string{"", "release.json"} {
-		script := DonorAssemblyScript(bridge, BuildOptions{DiskSize: "80G", ReleaseManifestPath: mode})
+	for _, opts := range []BuildOptions{
+		{DiskSize: "80G"}, {DiskSize: "80G", TargetBuild: Build273}, {DiskSize: "80G", ReleaseManifestPath: "release.json"},
+	} {
+		script := DonorAssemblyScript(bridge, opts)
 		budgetStart := strings.Index(script, "\nkit_gb=")
 		gateStart := strings.Index(script, "\nexport HAO_DISK_FLOOR_GB=")
 		fetchStart := strings.Index(script, "\nfetch_checked hao-patcher ")
@@ -308,7 +311,7 @@ func TestDonorSpaceBudgetMatchesStageFloor(t *testing.T) {
 			{"overridden short", "24.5", "233885742", "239.499 GB free, 239.5 GB needed (floor=24.5 GB)", false},
 			{"overridden exact", "24.5", "233886719", "stage floor=24.5", true},
 		} {
-			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+			t.Run(opts.TargetBuild+opts.ReleaseManifestPath+"/"+tc.name, func(t *testing.T) {
 				cmd := exec.CommandContext(t.Context(), bash, "-s")
 				cmd.Env = append(os.Environ(), "HAO_DISK_FLOOR_GB="+tc.floor, "GG_TEST_FREE="+tc.free,
 					"PATH="+filepath.Dir(bash)+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -318,7 +321,7 @@ work=fixture-volume
 python=test_python
 df() { printf 'Filesystem blocks used avail capacity mount\n/dev/fixture 1 0 %s 0%% fixture-volume\n' "$GG_TEST_FREE"; }
 test_python() {
-    [[ $3 == pipeline/golden-run ]]
+    [[ $3 == pipeline/golden-run && $4 == "pipeline/assemblies/generic-$gg_build.json" ]]
     printf 'stage floor=%s\n' "$HAO_DISK_FLOOR_GB"
 }
 `
@@ -347,13 +350,13 @@ func TestMetadataReviewRequiresArrayInHostAndGuest(t *testing.T) {
 			}
 			defer root.Close()
 			invalid := review != "[]"
-			if err := validateGenerated(t.Context(), root, prov.Fingerprint, true); (err != nil) != invalid ||
+			if err := validateGenerated(t.Context(), root, prov.Fingerprint, DefaultBuild, true); (err != nil) != invalid ||
 				(err != nil && !strings.Contains(err.Error(), "metadata review")) {
 				t.Fatalf("host validation for %s: %v", review, err)
 			}
 			script := filepath.Join(dir, "generated.py")
 			putTestFile(t, script, guestGeneratedPython)
-			putTestFile(t, filepath.Join(dir, "fixed.json"), "{}")
+			putTestFile(t, filepath.Join(dir, "fixed.json"), `{"target_build":"26B131"}`)
 			putTestFile(t, filepath.Join(dir, "pins.json"), "{}")
 			putTestFile(t, filepath.Join(dir, "pipeline", "lock.py"), "")
 			putTestFile(t, filepath.Join(dir, "profile", "profile.json"), `{"pending":false,"definitions":{}}`)

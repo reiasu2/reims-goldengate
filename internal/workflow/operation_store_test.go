@@ -205,7 +205,7 @@ func TestOperationIDsAndStorageErrors(t *testing.T) {
 
 func TestOperationInitialPublishFailure(t *testing.T) {
 	store := operationStore{dir: filepath.Join(t.TempDir(), "unavailable")}
-	op, initial, err := beginOperation(t.Context(), store, "new-op", "import", "VM")
+	op, initial, err := beginOperation(t.Context(), store, "new-op", "import", hardwareArgs{Name: "VM"})
 	if err == nil || !strings.Contains(err.Error(), "publish operation snapshot") || op != nil || initial.OperationID != "" {
 		t.Fatalf("start accepted without an initial snapshot: %+v, %+v, %v", op, initial, err)
 	}

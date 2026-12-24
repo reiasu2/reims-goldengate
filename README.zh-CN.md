@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-27.2.1%20(26B131)-3b8cff?style=flat-square&logo=apple&logoColor=white&labelColor=1f2433" alt="macOS 27.2.1 (26B131)" />
+  <img src="https://img.shields.io/badge/macOS-27.2.1%20%7C%2027.3-3b8cff?style=flat-square&logo=apple&logoColor=white&labelColor=1f2433" alt="macOS 27.2.1 (26B131) / 27.3 (26C62)" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-3b8cff?style=flat-square&labelColor=1f2433" alt="Windows 10 | 11 x64" />
-  <a href="https://github.com/reiasu2/reims-goldengate/releases"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.9-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.9" /></a>
+  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.10-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.10" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b8cff?style=flat-square&labelColor=1f2433" alt="许可证 Apache-2.0" /></a>
 </p>
 
@@ -28,12 +28,14 @@
 
 > [!WARNING]
 > **实验测试版（Alpha）· 仅供尝鲜与测试，不建议用于日常主力环境。**<br>
-> 当前固定对应 macOS `27.2.1`（`26B131`）与 Tahoe `26.7.3`（`25G342`）供体；已知存在「系统设置」侧边栏部分图标缺失、少数应用不稳定等兼容问题。
+> **Alpha.10** 的「从供体构建」和「导入已有磁盘」均支持 macOS 27.2.1（`26B131`，默认）和 27.3（`26C62`，实验性）。
+>
+> 插件自动制备的 27.3 系统盘已启动到设置助手的语言选择页，vGPU 输出 1920×1080 画面，键盘有响应。另一块 27.3 实验盘进入过桌面，应用兼容性仍待验证。27.2.1 已知有「系统设置」侧边栏部分图标缺失、少数应用不稳定的问题。
 
 ## 主要特点
 
 - **不碰原机**：借用一台停机的 macOS 26 Tahoe 虚拟机装机，全程在只读快照和临时盘里运行，不扩容也不改供体原盘、引导和 SIP。
-- **开箱即用**：默认启用 NVMe 磁盘、Reims GPU 加速与日用安静模式，开机自动跳过 OpenCore 菜单直进 macOS；装好后关机也可随时一键切换。
+- **启动选项可调**。新建虚拟机默认使用 NVMe、关闭诊断日志并跳过 OpenCore 菜单。运行时具备所需驱动时，构建面板默认开启 Reims GPU 加速。
 - **省空间、好清理**：同盘构建采用零复制接管，省去额外拷盘；装完确认可用后，在面板里一键清理几十 GB 构建缓存。
 - **保护引导、支持导入**：通过面板「锁定启动」自动守护自定义 OpenCore 引导并按需同步 GPU 驱动；手头已有 macOS 27 磁盘和 EFI 也可以直接导入。
 
@@ -42,23 +44,23 @@
 - **系统环境**：Windows 10/11 x64 + 公版 Reims-Go，以及一台**已关机**的 macOS 26 Tahoe（`25G342`）虚拟机，机内已装好 Xcode Command Line Tools 并配好免密 SSH 与免密 `sudo`。
 - **手动准备 1 个文件**：从 Apple Developer 下载 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（约 1.1 GB）。直接导入已有磁盘则无需供体和此文件。
 - **硬盘空间**：按面板默认 128 GiB 目标盘算，同盘预留约 **200 GiB**；工作目录与目标盘分盘放则分别需约 **200 GiB** 和 **136 GiB**（最小 80 GiB 目标盘同盘需 **152 GiB**）。缓存目录在同一分区时，另加未下载的素材体积。
-- **下载量与时间**：首次自动下载全部素材约 **45 GB**（自备本地 IPSW 仅下约 **19 GB**），冷构建耗时约 **1.5–2 小时**。
+- **下载量与时间**。主要素材约 **45 GB**，自备本地 IPSW 时约 **19 GB**。使用预热的下载缓存、本地 IPSW 和 KDK，27.3 供体构建实测耗时 **1 小时 19 分 18 秒**。另一次空缓存预检中 Git 拉取曾中断，首次使用请另留下载时间。
 
 ## 快速开始
 
-1. **安装插件**：前往 [Releases](https://github.com/reiasu2/reims-goldengate/releases) 下载 **`reims.goldengate-<版本号>.zip`**（带点号的构建包，**不要**下源码包 `Source code (zip)`），在 Reims-Go「插件 → 已安装」导入并批准 L3 权限；也支持终端执行 `reims-go plugin install --alpha reims.goldengate` 安装后启用。
+1. **安装预览版**。前往 [v0.1.0-alpha.10](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10) 下载 **`reims.goldengate-0.1.0-alpha.10.zip`**。保留 ZIP 原样，在 Reims-Go「插件 → 已安装」中导入并批准 L3 权限。发布页中的源码压缩包不含已编译的插件。
 2. **准备供体和 KDK**：把 Tahoe（`25G342`）虚拟机配好免密环境后**正常关机**，并在本地放好下载的 KDK 文件。
-3. **填 4 项开始构建**：打开左侧边栏 **Golden Gate (macOS 27)**，在「从供体构建」选好供体虚拟机、SSH 用户名和本地 KDK，打开自动下载 IPSW（或选本地 IPSW），点击 **开始构建 macOS 27** 并保持窗口开着。
+3. **选择版本并构建**。在「从供体构建」页选择「构建系统版本」、供体虚拟机、SSH 用户名与本地 KDK，开启自动下载或选用匹配的本地 IPSW。27.3 只使用内置配方，只需 27.3 固件。点击 **开始构建 macOS 27** 后保持窗口开启。
 4. **启动与清理**：装完后**务必在插件面板里点「锁定启动」**开机，不要在 Reims-Go 主列表直接启动；确认能正常进桌面后，在面板底部一键清理构建缓存。
-
+已有系统盘时，直接在「导入已有磁盘」页选择盘内系统版本，并提供配套的 EFI 目录或 OpenCore 镜像。导入不会升级系统。27.3 的引导中须有已绑定到 26C62 内核的 x86_64 版 `HaoExec.kext`。
 👉 **需要复制即用的免密 SSH 配置和详细步骤指引？请直接阅读 [新手教程](./docs/guide.zh-CN.md)。**
 
 ```mermaid
 flowchart LR
     Start["打开 Golden Gate (macOS 27)"] --> Mode{"已有 macOS 27 磁盘？"}
     Mode -- "从零构建" --> Prep["关机 Tahoe 25G342 + 本地 KDK"]
-    Prep --> Build["从供体构建 → 开始构建 macOS 27"]
-    Mode -- "导入已有磁盘" --> Import["选好磁盘与 EFI → 导入 macOS 27 虚拟机"]
+    Prep --> Build["选择 27.2.1 或 27.3 → 开始构建"]
+    Mode -- "导入已有磁盘" --> Import["选择系统版本、磁盘和配套引导 → 导入"]
     Build --> Launch["在插件面板点击「锁定启动」"]
     Import --> Launch
 ```
@@ -84,6 +86,6 @@ flowchart LR
 
 - 本插件**不打包、不分发**任何 Apple 系统镜像、KDK 或专有文件，所需组件均由你在本机自行获取并留存于本地；仅供个人学习与技术研究。
 - 本仓库代码采用 [Apache-2.0](./LICENSE) 协议开源，按「现状」提供。
-- 感谢 [lythka/hao-patcher](https://github.com/lythka/hao-patcher)、[Nwflower/Reims-Go](https://github.com/Nwflower/Reims-Go)、[steelbrain/reims-vgpu](https://github.com/steelbrain/reims-vgpu)、[Dortania PatcherSupportPkg](https://github.com/dortania/PatcherSupportPkg) 与 [Acidanthera OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) 等上游项目。
+- 感谢 [GoldenGate-HAO](https://github.com/StefanAlMare/GoldenGate-HAO)、[lythka/hao](https://github.com/lythka/hao)、[lythka/hao-runtime](https://github.com/lythka/hao-runtime)、[Nwflower/Reims-Go](https://github.com/Nwflower/Reims-Go)、[steelbrain/reims-vgpu](https://github.com/steelbrain/reims-vgpu)、[Dortania PatcherSupportPkg](https://github.com/dortania/PatcherSupportPkg) 与 [Acidanthera OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) 等上游项目。
 
 <p align="center"><sub>本插件与 Apple Inc. 无隶属关系。macOS 是 Apple Inc. 的注册商标。</sub></p>

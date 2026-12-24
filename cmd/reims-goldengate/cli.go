@@ -20,6 +20,9 @@ import (
 
 const cliUsage = "Usage: reims-goldengate.exe [--data-dir <dir>] <command> [key=value ...]\n" +
 	"Commands: status, pick-path, inspect-ipsw, build, import, operation-status, cancel, launch-vm, repair-opencore, set-vm-disk-controller, set-vm-display-mode, set-vm-logging, set-vm-boot-menu, clear-cache\n" +
+	"IPSW verification: verify=true (inspect-ipsw, reads the full file)\n" +
+	"Target macOS build: targetBuild=26B131|26C62 (status, build, import). Defaults to the local IPSW build or 26B131.\n" +
+	"Import requires matching boot files. Custom releaseManifestPath is only available for 26B131.\n" +
 	"Display option: fixedDisplayMode=true|false (build, import, launch-vm, set-vm-display-mode)\n" +
 	"Logging option: logsEnabled=true|false (build, import, set-vm-logging)\n" +
 	"Boot menu option: showBootMenu=true|false (build, import, set-vm-boot-menu)"

@@ -19,6 +19,27 @@ import (
 	"github.com/reims-go/reims-goldengate/internal/sidecar"
 )
 
+func TestCacheAcrossTargets(t *testing.T) {
+	w, _, data := fixture(t)
+	cache := filepath.Join(data, "cache")
+	for _, name := range []string{"UniversalMac_27.2.1_26B131_Restore.ipsw", "UniversalMac_27.3_26C62_Restore.ipsw"} {
+		put(t, filepath.Join(cache, name), "pinned")
+	}
+	external := filepath.Join(cache, "my-backup.ipsw")
+	put(t, external, "preserve")
+	summary, err := w.cacheStatus(nil)
+	if err != nil || summary.Buckets[0].FileCount != 2 || summary.TotalBytes != 12 {
+		t.Fatalf("combined cache = %+v, %v", summary, err)
+	}
+	cleared, err := w.clearCache(t.Context(), []string{"downloads"})
+	if err != nil || cleared.RemovedCount != 2 || cleared.FreedBytes != 12 || cleared.CacheSummary.TotalBytes != 0 {
+		t.Fatalf("clear both restore images = %+v, %v", cleared, err)
+	}
+	if raw, err := os.ReadFile(external); err != nil || string(raw) != "preserve" {
+		t.Fatalf("unmanaged IPSW = %s, %v", raw, err)
+	}
+}
+
 func TestAlpha6Cache(t *testing.T) {
 	w, _, data := fixture(t)
 	outside := t.TempDir()
@@ -418,7 +439,7 @@ func TestAlpha6ProgressPersistsTerminalTimings(t *testing.T) {
 			if err := os.MkdirAll(store.dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			op, _, err := beginOperation(t.Context(), store, "test-stages", "build", "target")
+			op, _, err := beginOperation(t.Context(), store, "test-stages", "build", hardwareArgs{Name: "target"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -479,7 +500,7 @@ func TestAlpha6ColdDonorProgress(t *testing.T) {
 	if err := os.MkdirAll(store.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	op, _, err := beginOperation(t.Context(), store, "test-cold-donor", "build", "target")
+	op, _, err := beginOperation(t.Context(), store, "test-cold-donor", "build", hardwareArgs{Name: "target"})
 	if err != nil {
 		t.Fatal(err)
 	}

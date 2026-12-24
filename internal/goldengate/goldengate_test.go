@@ -149,7 +149,11 @@ func TestInspectIPSW(t *testing.T) {
 		supported, wantErr          bool
 	}{
 		{"restore", "Restore.plist", "27.2.1", "26B131", true, false},
-		{"manifest fallback", "BuildManifest.plist", "27.3", "26B131", true, false},
+		{"manifest fallback", "BuildManifest.plist", "27.2.1", "26B131", true, false},
+		{"27.3 restore", "Restore.plist", "27.3", "26C62", true, false},
+		{"27.3 manifest", "BuildManifest.plist", "27.3", "26C62", true, false},
+		{"old build with new version", "Restore.plist", "27.3", "26B131", false, false},
+		{"new build with old version", "Restore.plist", "27.2.1", "26C62", false, false},
 		{"wrong version", "Restore.plist", "26.7.3", "26B131", false, false},
 		{"wrong build", "Restore.plist", "27.2.1", "26B132", false, false},
 		{"missing plist", "Info.plist", "27.2.1", "26B131", false, true},
@@ -772,6 +776,10 @@ func TestValidateImportOptions(t *testing.T) {
 	if err := ValidateImportOptions(opts); err != nil {
 		t.Fatal(err)
 	}
+	opts.SourceIPSW = makeIPSW(t, "Restore.plist", "27.3", "26C62")
+	if err := ValidateImportOptions(opts); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		edit func(*ImportOptions)
@@ -799,6 +807,20 @@ func TestValidateBuildOptions(t *testing.T) {
 		DiskSize: "80G", DownloadIPSW: true, KDKPath: filepath.Join(dir, "kdk.dmg"),
 	}
 	putTestFile(t, opts.KDKPath, "KDK")
+	newer := opts
+	newer.DownloadIPSW = false
+	newer.IPSWPath = makeIPSW(t, "Restore.plist", "27.3", "26C62")
+	if err := ValidateBuildOptions(newer); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("expected IPSW conflict for default build, got %v", err)
+	}
+	newer.TargetBuild = Build273
+	if err := ValidateBuildOptions(newer); err != nil && !strings.Contains(err.Error(), "insufficient disk space") {
+		t.Fatalf("valid 26C62 build failed before space check: %v", err)
+	}
+	newer.ReleaseManifestPath = "release.json"
+	if err := ValidateBuildOptions(newer); err == nil || !strings.Contains(err.Error(), "built-in") {
+		t.Fatalf("expected 26C62 release rejection, got %v", err)
+	}
 	if err := ValidateBuildOptions(opts); err != nil && !strings.Contains(err.Error(), "insufficient disk space") {
 		t.Fatalf("valid options failed before free space check: %v", err)
 	}

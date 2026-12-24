@@ -15,6 +15,71 @@ import (
 	"testing"
 )
 
+func TestDonorBundleConnectivity(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	repo := filepath.Join(work, "source")
+	t.Cleanup(func() { removeDonorGitDir(repo) })
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := runDonorGit(t.Context(), git, dir, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run(work, "init", "--quiet", "--initial-branch=goldengate", repo)
+	for _, value := range []string{"parent", "pinned"} {
+		putTestFile(t, filepath.Join(repo, "input"), value)
+		run(repo, "add", "input")
+		run(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", value)
+	}
+	commit := run(repo, "rev-parse", "HEAD")
+	full := filepath.Join(work, "full.bundle")
+	run(repo, "bundle", "create", full, donorSourceRef)
+	if err := checkDonorBundle(t.Context(), git, work, full, commit); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDonorBundle(t.Context(), git, work, full, run(repo, "rev-parse", "HEAD^")); err == nil {
+		t.Fatal("accepted a different commit")
+	}
+
+	putTestFile(t, filepath.Join(repo, ".git", "shallow"), commit+"\n")
+	shallow := filepath.Join(work, "shallow.bundle")
+	run(repo, "bundle", "create", shallow, donorSourceRef)
+	info, err := os.Stat(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(full, info.Size()-10); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(work, "empty.git")
+	run(work, "init", "--bare", "--quiet", empty)
+	for _, file := range []string{shallow, full} {
+		run(empty, "bundle", "verify", file)
+		if err := checkDonorBundle(t.Context(), git, work, file, commit); err == nil {
+			t.Fatalf("accepted incomplete pack %s", file)
+		}
+	}
+}
+
+func TestInterruptedGitFetch(t *testing.T) {
+	for _, message := range []string{"error: RPC failed; curl 56 Recv failure", "curl 92 HTTP/2 stream reset", "fatal: early EOF", "Connection reset by peer"} {
+		if !interruptedGitFetch.MatchString(message) {
+			t.Errorf("missed interrupted transfer %q", message)
+		}
+	}
+	for _, message := range []string{"curl 60 SSL certificate problem", "curl 22 HTTP 403", "Authentication failed", "not our ref", "No space left on device", "invalid index-pack output"} {
+		if interruptedGitFetch.MatchString(message) {
+			t.Errorf("unexpected retry for %q", message)
+		}
+	}
+}
+
 func TestInspectInputsReadOnly(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "plugin data")
 	manifest := Manifest{SystemAssets: []UpstreamAsset{{ID: "kdk", Name: "fixture KDK.dmg", SHA256: strings.Repeat("a", 64)}}}

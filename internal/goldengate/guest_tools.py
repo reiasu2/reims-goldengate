@@ -26,6 +26,7 @@ locks = top / "pipeline/inputs"
 staged = work / "tool-staged"
 record_path = work / "tool-provenance.json"
 config = json.loads((work / "tool-pins.json").read_text())
+build_id = json.loads((work / "fixed.json").read_text())["target_build"]
 lock = runpy.run_path(str(top / "pipeline/lock.py"))
 
 # OCLP declares text=auto. Git archive must use LF even with the exact pinned tree.
@@ -104,6 +105,12 @@ def dylib_check(row, path):
         expected = ({"__CGXGetDisplaySystemState"} if row == "display_state_shim" else
                     {"_CARenderOGLRenderDisplayWithOptions", "_CARenderUpdateAddedAllContexts", "_CARenderUpdateClipBackdropInvalidations"})
         expect(expected <= imports, row + ": missing interposed entry points")
+        if build_id == "26C62":
+            data = path.read_bytes()
+            companion = ("A2C94904398531EABD430D9E7D358237" if row == "display_state_shim" else
+                         "37CE94F3C0D93B709B4FA3B4F9EA2EF3")
+            expect(b"26C62" in data and bytes.fromhex("8BA6BF92468B3D969B58A2590BF9ECD5") in data
+                   and bytes.fromhex(companion) in data, row + ": missing 26C62 display UUID pair")
     else:
         expect(any(section in commands for section in ("sectname __mod_init_func", "sectname __init_offsets")),
                row + ": missing initializer")
@@ -168,6 +175,15 @@ if action == "produce":
     subprocess.run(["tar", "-xzf", work / "patcher.tar.gz", "--strip-components", "1", "-C", patcher], check=True)
     expect((patcher / "pipeline/SOURCE_COMMIT").read_text().strip() == config["PatcherCommit"] and not (top / ".git").exists(),
            "wrong patcher source identity")
+    # Producers build in their own clean checkout. Include only the two ported
+    # display tables in its synthetic baseline, before computing SyntheticHEAD.
+    if build_id == "26C62":
+        for header, digest in (
+            ("tools/display-state-shim/src/dss_builds.h", "cbe51e61917b5a0c4392132612f4c84cc12bb093dc7346e45b40ac2681731dd9"),
+            ("patches/golden-gate-windowserver-filter/src/profiles.h", "a61a12137bc2db4cfb7e36f32083e51bc3956100661aeb1790c287e97d443ec4"),
+        ):
+            expect(sha(top / header) == digest, "unexpected 26C62 display table " + header)
+            shutil.copyfile(top / header, patcher / header)
     os.environ.update(GIT_AUTHOR_NAME="GoldenGate donor", GIT_AUTHOR_EMAIL="goldengate@invalid",
                       GIT_COMMITTER_NAME="GoldenGate donor", GIT_COMMITTER_EMAIL="goldengate@invalid",
                       GIT_AUTHOR_DATE="2026-12-01T00:00:00Z", GIT_COMMITTER_DATE="2026-12-01T00:00:00Z")
@@ -195,6 +211,8 @@ if action == "produce":
         src, tree, minos = config["PatcherCommit"], "", ""
         checks = dict(layout=True)
         command = f"tools/asset-build/asset-build ASSETS[{row!r}](tmp, out, args)"
+        if build_id == "26C62" and row in ("display_state_shim", "windowserver_filter_shim"):
+            command += " with 26C62 display tables"
         with tempfile.TemporaryDirectory(prefix="asset-build-") as tmp:
             if row == "fl":
                 tools = patcher / "pipeline/unpack/pristine-tools"

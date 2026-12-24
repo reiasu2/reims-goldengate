@@ -24,6 +24,7 @@ import (
 const maxEFIUploadBytes = 256 << 20
 
 type BridgeOptions struct {
+	TargetBuild      string
 	GeneratedCache   string
 	Files            map[string]string
 	PSP              *PreparedPSP
@@ -52,6 +53,12 @@ type LoopbackBridge struct {
 }
 
 func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBridge, error) {
+	if opts.TargetBuild == "" {
+		opts.TargetBuild = DefaultBuild
+	}
+	if _, ok := VersionForBuild(opts.TargetBuild); !ok {
+		return nil, fmt.Errorf("unsupported Golden Gate build %q", opts.TargetBuild)
+	}
 	if opts.EFIDestPath == "" {
 		return nil, errors.New("EFI destination path is required")
 	}
@@ -77,7 +84,7 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 	mux := http.NewServeMux()
 	var generated *generatedSession
 	if opts.GeneratedCache != "" && opts.ReleaseRoot == nil && files["hao-release"] == "" {
-		generated, err = startGeneratedSession(opts.GeneratedCache, files)
+		generated, err = startGeneratedSession(opts.GeneratedCache, opts.TargetBuild, files)
 		if err != nil {
 			listener.Close()
 			return nil, err
@@ -93,7 +100,7 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 					generatedHTTPError(w, err)
 					return
 				}
-				if err := record.validate(opts.OperationID); err != nil {
+				if err := record.validate(opts.OperationID, opts.TargetBuild); err != nil {
 					http.Error(w, "GG_TOOL_PIN: "+err.Error(), http.StatusBadRequest)
 					return
 				}
@@ -156,6 +163,10 @@ func StartLoopbackBridge(ctx context.Context, opts BridgeOptions) (*LoopbackBrid
 	}
 	mux.HandleFunc("GET /files/{key}", func(w http.ResponseWriter, r *http.Request) {
 		key := r.PathValue("key")
+		if opts.TargetBuild == Build273 && key == "hao-runtime" {
+			http.ServeContent(w, r, "guest_runtime273.tar.gz", time.Time{}, bytes.NewReader(runtime273Archive))
+			return
+		}
 		if asset, ok := donorAssets[key]; ok {
 			file, err := asset.open(opts.DonorCache)
 			if err != nil {

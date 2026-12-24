@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ type hardwareArgs struct {
 	OperationID      string     `json:"operationId"`
 	DataRoot         string     `json:"dataRoot"`
 	TargetDir        string     `json:"targetDir"`
+	TargetBuild      string     `json:"targetBuild"`
 	IPSWPath         string     `json:"ipswPath"`
 	CPUs             integerArg `json:"cpus"`
 	Memory           string     `json:"memory"`
@@ -38,7 +40,7 @@ type hardwareArgs struct {
 
 func (args hardwareArgs) importRequest() reimsenv.ImportRequest {
 	return reimsenv.ImportRequest{
-		Name: args.Name, TargetDir: args.TargetDir, IPSWPath: args.IPSWPath,
+		Name: args.Name, TargetDir: args.TargetDir, TargetBuild: args.TargetBuild, IPSWPath: args.IPSWPath,
 		CPUs: int(args.CPUs), Memory: args.Memory, Resolution: args.Resolution, GPU: args.GPU,
 		InjectReimsGPU: bool(args.InjectReimsGPU), Start: bool(args.Start), DiskController: args.DiskController,
 		FixedDisplayMode: bool(args.FixedDisplayMode), LogsEnabled: bool(args.LogsEnabled),
@@ -123,15 +125,23 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 	switch command {
 	case "status":
 		var args struct {
-			DataRoot string `json:"dataRoot"`
+			DataRoot    string `json:"dataRoot"`
+			TargetBuild string `json:"targetBuild"`
 		}
 		if err := commandArgs(raw, &args); err != nil {
 			return nil, err
 		}
-		result, protectedDirs := w.status(ctx, args.DataRoot)
+		if active := w.LocalOperation(""); args.TargetBuild == "" && active != nil && active.Mode == "build" {
+			args.TargetBuild = active.TargetBuild
+		}
+		manifest, err := w.manifest(args.TargetBuild)
+		if err != nil {
+			return nil, invalidArguments(err)
+		}
+		result, protectedDirs := w.status(ctx, args.DataRoot, manifest)
 		cache, err := w.cacheStatus(protectedDirs)
 		result.CacheSummary = cache
-		result.SpaceBudget = goldengate.DefaultSpaceBudget(cache.CacheDir, w.manifest)
+		result.SpaceBudget = goldengate.DefaultSpaceBudget(cache.CacheDir, manifest)
 		if err != nil && result.Reason == "" {
 			result.Reason = err.Error()
 		}
@@ -250,7 +260,8 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		return w.pick(ctx, args)
 	case "inspect-ipsw":
 		var args struct {
-			IPSWPath string `json:"ipswPath"`
+			IPSWPath string  `json:"ipswPath"`
+			Verify   boolArg `json:"verify"`
 		}
 		if err := commandArgs(raw, &args); err != nil {
 			return nil, err
@@ -262,6 +273,13 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err != nil {
 			return nil, err
 		}
+		var digest string
+		if args.Verify {
+			digest, err = info.Verify(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
 		return struct {
 			Name      string `json:"name"`
 			SizeBytes int64  `json:"sizeBytes"`
@@ -269,7 +287,12 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 			Build     string `json:"build"`
 			Supported bool   `json:"supported"`
 			Reason    string `json:"reason"`
-		}{filepath.Base(info.Path), info.SizeBytes, info.ProductVersion, info.ProductBuild, info.Supported, info.Reason}, nil
+			CanBuild  bool   `json:"canBuild"`
+			SHA256    string `json:"sha256,omitempty"`
+		}{
+			Name: filepath.Base(info.Path), SizeBytes: info.SizeBytes, Version: info.ProductVersion, Build: info.ProductBuild,
+			Supported: info.Supported, Reason: info.Reason, CanBuild: info.Supported, SHA256: digest,
+		}, nil
 	case "build":
 		var args buildArgs
 		if err := commandArgs(raw, &args); err != nil {
@@ -278,8 +301,12 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if err := args.validate(); err != nil {
 			return nil, invalidArguments(err)
 		}
+		manifest, err := w.manifest(args.TargetBuild)
+		if err != nil {
+			return nil, invalidArguments(err)
+		}
 		return w.run(ctx, "build", args.hardwareArgs, func(ctx context.Context, op *operation) (goldengate.BuildResult, error) {
-			return w.build(ctx, op, args)
+			return w.build(ctx, op, args, manifest)
 		})
 	case "import":
 		var args importArgs
@@ -403,12 +430,12 @@ func (w *Workflow) resolveRuntime(root string) (reimsenv.Runtime, error) {
 	return rt, err
 }
 
-func (w *Workflow) status(ctx context.Context, explicit string) (statusResult, []string) {
+func (w *Workflow) status(ctx context.Context, explicit string, manifest goldengate.Manifest) (statusResult, []string) {
 	host := make(chan reimsenv.Host, 1)
 	go func() { host <- reimsenv.InspectHost(ctx) }()
 	result := statusResult{
-		InputInspection: goldengate.InspectInputs(w.dataDir(), w.manifest),
-		TargetVersion:   goldengate.DefaultMacOSVersion, TargetBuild: goldengate.DefaultBuild, DonorBuild: goldengate.DefaultDonorBuild,
+		InputInspection: goldengate.InspectInputs(w.dataDir(), manifest),
+		TargetVersion:   manifest.MacOSVersion, TargetBuild: manifest.Build, DonorBuild: manifest.DonorBuild,
 		MinDiskSizeGiB: goldengate.MinTargetDiskGiB, MinFreeSpaceGiB: goldengate.MinBuildFreeGiB,
 		Donors: []donor{}, LockedVMs: []lockedVM{},
 	}
@@ -505,7 +532,7 @@ func (w *Workflow) runtimeStatus(ctx context.Context, root string, settings reim
 var memoryArg = regexp.MustCompile(`(?i)^[1-9][0-9]*[MG]$`)
 var resolutionArg = regexp.MustCompile(`^[1-9][0-9]*x[1-9][0-9]*$`)
 
-func (args hardwareArgs) validate() error {
+func (args *hardwareArgs) validate() error {
 	switch {
 	case args.DiskController != "" && !goldengate.ValidDiskController(args.DiskController):
 		return fmt.Errorf("invalid diskController %q", args.DiskController)
@@ -517,12 +544,32 @@ func (args hardwareArgs) validate() error {
 		return errors.New("memory must be expressed in MiB or GiB, e.g. 8G")
 	case args.Resolution != "" && !resolutionArg.MatchString(args.Resolution):
 		return errors.New("resolution must be WIDTHxHEIGHT")
-	default:
+	}
+	if args.IPSWPath != "" {
+		info, err := goldengate.InspectIPSW(args.IPSWPath)
+		if err != nil {
+			return fmt.Errorf("GG_IPSW_HASH: %w", err)
+		}
+		if !info.Supported {
+			return fmt.Errorf("GG_IPSW_HASH: %s", info.Reason)
+		}
+		if args.TargetBuild != "" && args.TargetBuild != info.ProductBuild {
+			return fmt.Errorf("GG_IPSW_HASH: targetBuild %q does not match IPSW build %q", args.TargetBuild, info.ProductBuild)
+		}
+		args.TargetBuild = info.ProductBuild
 		return nil
 	}
+	args.TargetBuild = cmp.Or(args.TargetBuild, goldengate.DefaultBuild)
+	if _, ok := goldengate.VersionForBuild(args.TargetBuild); !ok {
+		return fmt.Errorf("unsupported targetBuild %q", args.TargetBuild)
+	}
+	return nil
 }
 
-func (args buildArgs) validate() error {
+func (args *buildArgs) validate() error {
+	if args.DownloadIPSW && args.IPSWPath != "" {
+		return errors.New("choose a local IPSW or a download")
+	}
 	if err := args.hardwareArgs.validate(); err != nil {
 		return err
 	}
@@ -532,11 +579,11 @@ func (args buildArgs) validate() error {
 	if args.DiskSizeGiB != nil && (*args.DiskSizeGiB < goldengate.MinTargetDiskGiB || *args.DiskSizeGiB > (1<<63-1)>>30) {
 		return fmt.Errorf("target disk size must be at least %d GiB", goldengate.MinTargetDiskGiB)
 	}
+	if args.ReleaseManifestPath != "" && args.TargetBuild == goldengate.Build273 {
+		return errors.New("releaseManifestPath is only supported for macOS 27.2.1 (26B131)")
+	}
 	if args.ReleaseManifestPath != "" && !args.AllowUnsignedRelease && args.ReleaseSignaturePath == "" {
 		return errors.New("provide a release signature or explicitly allow an unsigned release manifest")
-	}
-	if args.DownloadIPSW && args.IPSWPath != "" {
-		return errors.New("choose a local IPSW or a download")
 	}
 	return nil
 }

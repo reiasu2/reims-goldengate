@@ -69,7 +69,7 @@
 
 - **现象**：在 Reims-Go「插件 → 已安装」点击「导入插件」时，被预安装安全检查直接拦截并报错 `Cannot read plugin.json manifest`。
 - **原因**：从 GitHub 的 **Tags** 页面下载了自动打包的源码压缩包 `Source code (zip)`（文件名形如 `reims-goldengate-<version>.zip`，带连字符），其中既不包含编译好的 `bin/reims-goldengate.exe` sidecar，还在最外层多套了一层目录。
-- **怎么修**：前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases) 页面，在对应版本的 **Assets** 下下载构建好的插件包 **`reims.goldengate-<version>.zip`**（**文件名带点号**，例如 `reims.goldengate-0.1.0-alpha.8.zip`），保持 `.zip` 不解压直接导入安装即可。
+- **怎么修**：前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10) 页面，在对应版本的 **Assets** 下下载构建好的插件包 **`reims.goldengate-<version>.zip`**（**文件名带点号**，例如 `reims.goldengate-0.1.0-alpha.10.zip`），保持 `.zip` 不解压直接导入安装即可。
 
 ### 2. 下拉框找不到供体虚拟机（显示「未找到停机的供体虚拟机」）
 
@@ -125,7 +125,7 @@
      | `100 GiB` | `172 GiB` / `120 GiB` | `172 GiB` |
      | `128 GiB`（**面板默认**） | `200 GiB` / `136 GiB` | `200 GiB` |
 
-  2. 上表同盘门槛基于对插件自产 `qcow2` 系统盘的同卷零复制原子接管（`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`）：若插件缓存目录（`<pluginDataDir>/cache/`）也在同一分区且首次尚未下载，还需额外加上未下载缓存体积（默认构建空缓存下：开启自动下载 IPSW 时 4 件核心下载项共 `41.78 GiB` / 约 `41.8 GiB`；选用外部本地 IPSW 时不拷入缓存，其余 3 件约 `17.95 GiB`；自定义 Release Manifest 模式跳过默认 PSP 与 Tahoe 安装包；独立缓存分区单独核查）；此外，通过「导入已有磁盘」导入外部磁盘（始终复制以保留原文件）或同卷接管条件不符回退为复制时，目标盘仍需额外预留实际磁盘文件复制空间。
+  2. 上表同盘门槛按插件可在同一卷直接接管自产 qcow2 系统盘估算。若缓存与虚拟机位于同一分区，还需预留未下载材料的空间。空缓存且自动下载 IPSW 时，内置配方的固定大小下载项合计约为 41.79 GiB（27.2.1）或 42.14 GiB（27.3），另计 Git 源码和其他归档。使用外部本地 IPSW 可将固定大小下载项降至约 18 GiB。缓存位于独立分区时单独核查。导入已有磁盘或无法直接接管时，还需预留完整复制磁盘文件的空间。
   3. 点击面板中 **临时工作目录** 或 **目标目录** 右侧的 **浏览**，把两者分别指向不同的大容量 SSD 分区（分盘放置可显著降低单盘空间门槛），或在 **缓存与临时文件** 卡片清理满足安全条件的插件内部 **残留临时工作目录**（注：卡片仅扫描 `<pluginDataDir>/goldengate-*` 顶层且含零字节 `.goldengate-workspace` 标记的目录；若你把 **临时工作目录** 改到了外部盘，或遇到注册清单不可读/路径受保护，卡片不会列出，详见[下方第 12 节完整清理条件](#12-构建完成后硬盘被占了几十-gb怎么安全回收空间)）。
 
 ### 6. 报错 `GG_KDK_HASH`、`GG_IPSW_HASH` 或 `GG_PSP_DOWNLOAD`（安装包版本不对或下载损坏）
@@ -135,8 +135,9 @@
 - **怎么修**：
   - **先看具体报错原文区分分支**：遇到 `GG_IPSW_HASH` 时，先看技术详情报错指向本地文件路径/元数据还是自动下载传输，再决定核对本地文件或重试网络。
   - **核对 KDK**：确认在 [developer.apple.com/download/all/?q=25G342](https://developer.apple.com/download/all/?q=25G342) 下载的文件名严格为 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（构建号 `25G342`，约 `1.10 GiB`），若损坏请重新下载并在 **本地 Tahoe KDK** 重新选中。
-  - **核对本地 IPSW**：选中本地文件后点击面板上的 **检查 IPSW**，确认显示 `受支持的 IPSW：macOS 27.2.1 (26B131) · <大小>`；若文件缺失或损坏，可删除损坏文件后重选完整 IPSW，或改开 **自动下载 macOS 27 IPSW**。
+  - **核对本地 IPSW**。点击「检查 IPSW」，确认版本与构建号为 27.2.1（`26B131`）或 27.3（`26C62`），且与所选目标一致。文件不完整时请重新选择或开启自动下载。
   - **断点续传重试**：自动下载支持 `.part` HTTP `Range` 断点续传，且会自动删除校验失败的损坏分片。确认网络可正常访问 Apple CDN / GitHub Releases 后，直接再次点击 **开始构建 macOS 27** 即可续传（若旧手工目录 `<pluginDataDir>/cache/source-inputs/` 中曾放过损坏的 `Universal-Binaries.dmg`，请将其移除）。
+  - **首次获取源代码**。若旧插件在 `hao-patcher` 处报 SHA-256 不匹配，升级至 `0.1.0-alpha.10` 后重试。上游改名为 `lythka/hao`，同一提交的归档顶层目录和整包摘要随之改变。若报 `GG_TOOL_SOURCE`，请查看具体 Git 错误。插件会针对识别到的传输中断使用 HTTP/1.1 重试一次。仍失败时检查 GitHub 网络连接和代理设置后再构建。
 
 ### 7. 报错 `GG_DISK_IDENTITY`、`GG_FIRMLINK_TOOL`、`GG_BOOTSTRAP_KC`、`GG_FINAL_BIND` 或 `GG_KEXT_SIGNATURE`
 
@@ -144,7 +145,7 @@
 - **原因与处理**：
   - **`GG_DISK_IDENTITY`**：格式化前每会话 256 位随机扇区标记核验未唯一命中（此时处于**零磁盘写入**状态安全退出）。请确认已停机的供体未额外挂载手工 SATA 盘（须保留至少两个空闲 ICH9 AHCI SATA 端口）、未挂载同名 `/Volumes/GGScratch` 卷、已弹出安装盘，并在构建期间切勿热插拔磁盘。
   - **`GG_FIRMLINK_TOOL`**：一次性隔离快照供体会话中的 APFS firmlink 工具 `common/fl` 编译/运行失败（常见如 `rc=137` / `amfid` 拒绝），或私有 `2 GiB` APFS System/Data 卷组 `set`/`get` 读写探针未通过（例如供体使用了非标准或开启 Vault 的 OpenCore，导致临时 `donor-opencore.qcow2` 注入的 NVRAM 参数未生效）。**切勿**去搜寻已 `404` 的旧 `lythka/hao-assets` 附件，也**无需**手工关闭供体原盘 SIP；请改用公版 Reims-Go 创建的标准 x86-64 Tahoe `25G342` 停机供体并确认已装好 Xcode Command Line Tools。
-  - **`GG_BOOTSTRAP_KC` / `GG_FINAL_BIND` / `GG_KEXT_SIGNATURE`**：引导/目标 `BootKernelExtensions.kc` 链接绑定或 `IntelCommpage.kext` / 导出 EFI 内 kext 签名校验未通过。请确认供体系统卷未经第三方内核补丁篡改、`25G342` KDK 与 `26B131` IPSW 完整无损、宿主机工作盘与目标盘空间充足且未被杀毒/清理软件实时改写暂存文件，清理残留后重试。
+  - **`GG_BOOTSTRAP_KC` / `GG_FINAL_BIND` / `GG_KEXT_SIGNATURE`**：引导/目标 `BootKernelExtensions.kc` 链接绑定或 `IntelCommpage.kext` / 导出 EFI 内 kext 签名校验未通过。请确认供体系统卷未经第三方内核补丁篡改、`25G342` KDK 与所选版本的 IPSW 完整无损、宿主机工作盘与目标盘空间充足且未被杀毒/清理软件实时改写暂存文件，清理残留后重试。
 
 ### 8. 构建中途断网、窗口被关或电脑休眠（显示「任务已中断」）
 
@@ -181,14 +182,14 @@
 ### 12. 构建完成后硬盘被占了几十 GB，怎么安全回收空间
 
 - **现象**：macOS 27 虚拟机已正常启动使用，希望释放构建期留下的几十 GB 缓存文件，但担心删坏虚拟机。
-- **原因**：在默认构建模式且初始缓存为空的前提下，开启 **自动下载 macOS 27 IPSW** 构建时，`<pluginDataDir>/cache/` 会缓存全部 4 件固定大小核心下载项（`UniversalMac_27.2.1_26B131_Restore.ipsw`、Tahoe `InstallAssistant.pkg`、`Universal-Binaries.dmg`、独立版 `CPython 3.14.10`，精确合计 `44,865,983,067` 字节 = `41.78 GiB`，约 `41.8 GiB` / `44.9 GB`）；若在默认构建模式下指定外部本地 IPSW，外部 IPSW 不会拷入默认缓存，其余 3 件核心下载项约 `17.95 GiB`（`19.27 GB`），外加小型固定开源归档与供体现场生成缓存（自定义 Release Manifest 模式则会跳过默认 PSP 与 Tahoe 安装包下载）。
+- **原因**。内置配方在空缓存且自动下载 IPSW 时，27.2.1 固定大小的下载项合计约 41.79 GiB，27.3 约 42.14 GiB。使用外部本地 IPSW 时，其余固定大小的下载项合计约 18 GiB。另有 Git 源码、其他归档和生成缓存。
 - **怎么修**：
   1. 确认当前没有正在运行的构建或导入任务。
-  2. 打开面板底部的 **缓存与临时文件** 卡片（`4` 件核心下载总量并非 `downloads` 或 `all` 的硬上限，实际可回收体积以卡片实时估算为准）：可勾选要释放的分项（**自动下载缓存**、**中断下载残留 (.part)**、**供体现场生成缓存**、**残留临时工作目录**）后点击 **清理所选**（或点单项右侧的 **清理**），也可直接点击 **一键清理全部缓存**，随后在弹出的确认栏点击 **确认清理** 执行删除。
+  2. 打开面板底部的 **缓存与临时文件** 卡片（实际可回收体积以卡片实时估算为准）：可勾选要释放的分项（**自动下载缓存**、**中断下载残留 (.part)**、**供体现场生成缓存**、**残留临时工作目录**）后点击 **清理所选**（或点单项右侧的 **清理**），也可直接点击 **一键清理全部缓存**，随后在弹出的确认栏点击 **确认清理** 执行删除。
   3. **安全边界说明**：清理严格限制在 `<pluginDataDir>` 内部（自定义到其他盘或目录的外部 **临时工作目录** 不会被扫描），其中 **残留临时工作目录** 仅列出并清理 `<pluginDataDir>/goldengate-*` 顶层且含零字节普通文件 `.goldengate-workspace` 的真实目录，且当无法读取 VM 注册清单、路径与已注册虚拟机重叠或目录树内含任意大小写 `vm.toml` 时，**供体现场生成缓存** 与 **残留临时工作目录** 均会自动跳过；清理**绝不会**删除已注册的虚拟机目录、OpenCore 引导镜像、手工 `cache/source-inputs/`、手工 KDK（无论在外部路径还是放在 `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`）或其他文件夹中的外部文件。
 
 > [!IMPORTANT]
-> 如果你曾手动把 `UniversalMac_27.2.1_26B131_Restore.ipsw` 复制进默认的 `<pluginDataDir>/cache/` 目录并保持同名，它与自动下载缓存文件名一致，清理 **自动下载缓存**（`downloads`）时也会一并删除该副本。若需长期备份原始 IPSW，请将其存放在你自己的其他目录中。
+> 清理「自动下载缓存」会同时处理两个版本，包括手动放进 `<pluginDataDir>/cache/`、文件名与自动下载一致的固件。需长期保留的 IPSW 请放到缓存外。
 
 ---
 
@@ -205,7 +206,7 @@
 | `GG_SPACE` | 宿主机工作卷、目标卷或缓存卷可用空间不足，运行期工作卷余量低于 `2 GiB`，客体临时卷不足或最终复制空间不足。 | 按空间预算表清理磁盘，或将 **临时工作目录** 与 **目标目录** 分盘改到大容量分区。 |
 | `GG_KDK_HASH` | 本地 Tahoe `25G342` KDK（`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`）SHA-256 校验未通过。 | 从 Apple Developer 重新下载构建号 `25G342` 的完整 KDK DMG 后重选。 |
 | `GG_KDK_PAYLOAD` | KDK DMG 挂载解包或内部内核调试载荷提取失败。 | 确认 KDK DMG 未损坏且宿主机/供体临时卷空间充足后重试。 |
-| `GG_IPSW_HASH` | 本地 IPSW 缺失/不可读/`BuildManifest` 元数据不受支持或 SHA-256 不符，或者自动下载 `UniversalMac_27.2.1_26B131_Restore.ipsw`（`26B131`）传输失败/SHA-256 未通过。 | 先看具体报错原文：本地输入分支用 **检查 IPSW** 核对并重选完整 `26B131` IPSW；自动下载分支检查 Apple CDN 网络后直接重试续传。 |
+| `GG_IPSW_HASH` | 固件不可读、与所选构建号不符、下载中断或 SHA-256 校验失败。 | 27.2.1 选 `26B131`，27.3 选 `26C62`。用「检查 IPSW」核对本地固件，或检查 Apple CDN 连接后重试自动下载。 |
 | `GG_PSP_DOWNLOAD` | 从 Dortania 下载 `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）中途断开或 HTTP 失败。 | 检查 GitHub Releases 网络连通性后直接重试（`.part` 会自动断点续传）。 |
 | `GG_PSP_HASH` | `Universal-Binaries.dmg` 大小（`853,972,480` 字节）或 SHA-256 校验未通过。 | 重试让插件自动重下规范缓存；若旧目录 `cache/source-inputs/` 有损坏副本请手动删除。 |
 | `GG_DISK_IDENTITY` | 格式化/分区前每会话 256 位随机扇区标记、QMP 绑定、客体物理整盘唯一性、`/Volumes/GGScratch` 冲突或排除供体 APFS 启动盘校验失败（零写入退出）。 | 确保停机供体至少留有两个空闲 ICH9 AHCI SATA 端口、弹出多余挂载盘与安装介质，换干净工作目录重试。 |
@@ -229,6 +230,6 @@
    - 在进度卡片或报错界面直接点击 **复制诊断摘要**（按钮变成 **已复制诊断摘要** 即已写入剪贴板；也可点开 **查看技术详情** 核对）。
    - 诊断摘要包含错误原文与 `GG_*` 错误码（若有）、最后停住的子步骤（`substep`）、各阶段耗时（`timings`）与有界工具输出；SSH 会话日志流已对**当次桥接 Bearer Token、显式传入的 `sshKeyPath` 路径、供体用户名（`<user>@` 与 `/Users/<user>/`）做自动脱敏并省略超过 `12 KiB` 的超长行，且绝不读取任何 SSH 私钥文件内容**（由于该清洗针对已知会话字段而非任意报错文本中的全部自定义路径或凭据，公开发布前仍建议快速浏览一遍）。
 2. **补充宿主机与虚拟机环境简况**：
-   - `Reims-Go` 客户端版本、你实际安装的插件版本（如 `0.1.0-alpha.8`）以及面板顶部显示的 `reims-vgpu` **运行时** commit；
+   - `Reims-Go` 客户端版本、你实际安装的插件版本（如 `0.1.0-alpha.10`）以及面板顶部显示的 `reims-vgpu` **运行时** commit；
    - Windows 版本、物理显卡型号及驱动版本、宿主机总内存与当时可用内存；
    - 虚拟机分配的 CPU 核心数、内存容量、磁盘控制器（`NVMe` / `VirtIO` / `AHCI`）、显示分辨率（及是否锁定固定像素）、是否开启诊断串口日志，以及工作目录所在磁盘类型（NVMe SSD / SATA SSD / HDD）；如反馈 UI 闪烁或启动/运行时异常，请一并附上 `<vmDir>/logs/qemu.log` 与现象录屏。

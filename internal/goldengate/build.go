@@ -30,6 +30,7 @@ type ImportOptions struct {
 }
 
 type BuildOptions struct {
+	TargetBuild                    string           `json:"targetBuild,omitempty"`
 	SSHUser                        string           `json:"sshUser,omitempty"`
 	ReleaseManifestPath            string           `json:"releaseManifestPath,omitempty"`
 	ReleaseSignaturePath           string           `json:"releaseSignaturePath,omitempty"`
@@ -86,6 +87,7 @@ func ValidDiskController(controller string) bool {
 
 type BuildResult struct {
 	VMHardware
+	Build                  string `json:"build,omitempty"`
 	DiskControllerFallback string `json:"diskControllerFallback,omitempty"`
 	ReimsGPUInjected       bool   `json:"reimsGPUInjected"`
 	FixedDisplayMode       bool   `json:"fixedDisplayMode"`
@@ -180,7 +182,7 @@ func ValidateImportOptions(opts ImportOptions) error {
 		return err
 	}
 	if opts.SourceIPSW != "" {
-		if err := requireSupportedIPSW(opts.SourceIPSW); err != nil {
+		if err := requireSupportedIPSW(opts.SourceIPSW, ""); err != nil {
 			return err
 		}
 	}
@@ -188,6 +190,13 @@ func ValidateImportOptions(opts ImportOptions) error {
 }
 
 func ValidateBuildOptions(opts BuildOptions) error {
+	manifest, err := ManifestForBuild(opts.TargetBuild)
+	if err != nil {
+		return err
+	}
+	if manifest.Build == Build273 && opts.ReleaseManifestPath != "" {
+		return errors.New("26C62 requires the built-in donor recipe")
+	}
 	if !ValidVMName(opts.Name) {
 		return fmt.Errorf("invalid VM name %q", opts.Name)
 	}
@@ -204,8 +213,8 @@ func ValidateBuildOptions(opts BuildOptions) error {
 		return errors.New("provide a local IPSW or select IPSW download")
 	}
 	if opts.IPSWPath != "" {
-		if err := requireSupportedIPSW(opts.IPSWPath); err != nil {
-			return fmt.Errorf("GG_IPSW_HASH: %s local IPSW: %w", DefaultBuild, err)
+		if err := requireSupportedIPSW(opts.IPSWPath, manifest.Build); err != nil {
+			return fmt.Errorf("GG_IPSW_HASH: %s local IPSW: %w", manifest.Build, err)
 		}
 	}
 	if _, err := requirePath(opts.KDKPath, false); err != nil {
@@ -232,13 +241,16 @@ func DiskSizeGiB(size string) int64 {
 	return int64(gib)
 }
 
-func requireSupportedIPSW(path string) error {
+func requireSupportedIPSW(path, donorTarget string) error {
 	info, err := InspectIPSW(path)
 	if err != nil {
 		return err
 	}
 	if !info.Supported {
 		return errors.New(info.Reason)
+	}
+	if donorTarget != "" && info.ProductBuild != donorTarget {
+		return fmt.Errorf("macOS %s (%s) does not match selected target %s", info.ProductVersion, info.ProductBuild, donorTarget)
 	}
 	return nil
 }
@@ -425,6 +437,17 @@ var guestToolsPython string
 //go:embed guest_final.py
 var guestFinalPython string
 
+//go:embed guest_port273.py
+var guestPort273 string
+
+//go:embed guest_runtime273.py
+var guestRuntime273 string
+
+//go:embed guest_runtime273.tar.gz
+var runtime273Archive []byte
+
+const runtime273SHA = "0c41f0214bf7c0e4a97fd23c55d7f608f8fa0549180366fd3fc5291c8083181d"
+
 func init() {
 	// Checkouts may use CRLF. The embedded shell runs on macOS.
 	guestGeneration = strings.ReplaceAll(guestGeneration, "\r\n", "\n")
@@ -432,6 +455,8 @@ func init() {
 	guestGeneratedPython = strings.ReplaceAll(guestGeneratedPython, "\r\n", "\n")
 	guestToolsPython = strings.ReplaceAll(guestToolsPython, "\r\n", "\n")
 	guestFinalPython = strings.ReplaceAll(guestFinalPython, "\r\n", "\n")
+	guestPort273 = strings.ReplaceAll(guestPort273, "\r\n", "\n")
+	guestRuntime273 = strings.ReplaceAll(guestRuntime273, "\r\n", "\n")
 }
 
 const (
@@ -441,7 +466,10 @@ const (
 
 func buildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, findTarget bool, releaseAssets []string) string {
 	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
-	manifest := DefaultManifest()
+	manifest, err := ManifestForBuild(opts.TargetBuild)
+	if err != nil || manifest.Build == Build273 && opts.ReleaseManifestPath != "" {
+		return "#!/bin/bash\necho 'Unsupported Golden Gate target or release manifest' >&2\nexit 1\n"
+	}
 	digests := make(map[string]string)
 	for _, assets := range [][]UpstreamAsset{manifest.Assets, manifest.SystemAssets} {
 		for _, asset := range assets {
@@ -450,12 +478,16 @@ func buildGuestAssemblyScript(guestBridgeURL, token string, opts BuildOptions, f
 	}
 	var script strings.Builder
 	script.WriteString("#!/bin/bash\nset -euo pipefail\nexport PYTHONDONTWRITEBYTECODE=1\n")
+	if manifest.Build == Build273 {
+		digests["hao-runtime"] = runtime273SHA
+	}
 	script.WriteString("export NO_PROXY=10.0.2.2,127.0.0.1,localhost\nexport no_proxy=\"$NO_PROXY\"\n")
 	fmt.Fprintf(&script, "bridge=%s\nauth=%s\ndonor_build=%s\npatcher_commit=%s\ntarget_gib=%d\n",
 		quote(strings.TrimRight(guestBridgeURL, "/")), quote("Authorization: Bearer "+token),
 		quote(DefaultDonorBuild), quote(haoPatcherCommit), DiskSizeGiB(opts.DiskSize))
 	fmt.Fprintf(&script, "patcher_hash=%s\nipsw_hash=%s\nruntime_hash=%s\nkdk_hash=%s\nrestore_hash=%s\nkit_gb=%d\nbefore_stage_gb=%d\n",
 		digests["hao-patcher"], digests["ipsw"], digests["hao-runtime"], digests["kdk"], digests["restore-ipsw"], donorKitGB, donorBeforeStageGB)
+	fmt.Fprintf(&script, "gg_build=%s\n", manifest.Build)
 	if findTarget {
 		fmt.Fprintf(&script, "scratch_marker=%s\ntarget_marker=%s\nscratch_gib=%d\npython_hash=%s\npython_size=%d\n",
 			quote(opts.DonorMarkers.Scratch), quote(opts.DonorMarkers.Target), DonorScratchGiB, digests[donorPythonID], donorPythonSize)
@@ -624,7 +656,9 @@ fetch_checked ipsw "$cache/sha256/$ipsw_hash" "$ipsw_hash"
 gg_stage='GG_KDK_HASH: verifying donor KDK 25G342'
 fetch_checked kdk "$cache/sha256/$kdk_hash" "$kdk_hash"
 gg_stage='GG_REPAIR_INPUT: preparing assembly sources'
-restore=store/inputs/ipsw-27.2.1-26B131/UniversalMac_27.2.1_26B131_Restore.ipsw
+`)
+	fmt.Fprintf(&script, "restore=store/inputs/ipsw-%s-%s/%s\n", manifest.MacOSVersion, manifest.Build, restoreImages[manifest.Build].Name)
+	script.WriteString(`
 mkdir -p "$(dirname "$restore")"
 mkdir -p store
 `)
@@ -678,17 +712,41 @@ fi
 		for _, id := range []string{"opencore", "lilu", "cryptexfixup", "virtualsmc", "hfsplus", "tahoe-installer"} {
 			fmt.Fprintf(&script, "fetch_checked %s \"$cache/sha256/%s\" %s\n", id, digests[id], digests[id])
 		}
-		fixed, _ := json.Marshal(generationFixed())
-		pins, _ := json.Marshal(generatedPins)
+		fixed, _ := json.Marshal(generationFixed(manifest.Build))
+		pins, _ := json.Marshal(kernelRecipes[manifest.Build].pins)
 		fmt.Fprintf(&script, "printf '%%s' %s > \"$work/fixed.json\"\nprintf '%%s' %s > \"$work/pins.json\"\n", quote(string(fixed)), quote(string(pins)))
 		fmt.Fprintf(&script, "cat > \"$work/generated.py\" <<'GG_GENERATED_PY'\n%s\nGG_GENERATED_PY\n", guestGeneratedPython)
 		fmt.Fprintf(&script, "cat > \"$work/final.py\" <<'GG_FINAL_PY'\n%s\nGG_FINAL_PY\n", guestFinalPython)
 		toolConfig, _ := json.Marshal(map[string]interface{}{
-			"Rows": donorToolPins, "OperationID": opts.OperationID, "PatcherCommit": haoPatcherCommit,
+			"Rows": toolPinsFor(manifest.Build), "OperationID": opts.OperationID, "PatcherCommit": haoPatcherCommit,
 			"OCLPCommit": oclpCommit, "OCLPTree": oclpTree, "RuntimeCommit": codeidRuntimeCommit,
 		})
 		fmt.Fprintf(&script, "printf '%%s' %s > \"$work/tool-pins.json\"\ncat > \"$work/tools.py\" <<'GG_TOOLS_PY'\n%s\nGG_TOOLS_PY\n",
 			quote(string(toolConfig)), guestToolsPython)
+		if manifest.Build == Build273 {
+			fmt.Fprintf(&script, `
+gg_stage='GG_REPAIR_INPUT: preparing the pinned 26C62 source changes'
+fetch_checked e3-port "$work/e2-to-e3.patch" %s
+fetch_checked compat-locators "$work/compat-locators.json" %s
+cat > "$work/guest_port273.py" <<'GG_PORT_273'
+%s
+GG_PORT_273
+cat > "$work/guest_runtime273.py" <<'GG_RUNTIME_273'
+%s
+GG_RUNTIME_273
+"$python" -I -B "$work/guest_port273.py" "$TOP" "$work/e2-to-e3.patch" "$work/compat-locators.json"
+`, digests["e3-port"], digests["compat-locators"], guestPort273, guestRuntime273)
+			// The public archive omits Apple executables. Rebuild and verify them before freezing the input tree.
+			script.WriteString(guestSourceInputs)
+			script.WriteString(`
+gg_stage='GG_RUNTIME_273: preparing the 26C62 kernel and userspace'
+progress prepare 8 'Preparing macOS 27.3 and its Intel runtime'
+"$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/prepare-273" \
+    --only golden_gate_userspace --only darwin27_kernel
+gg_release_userspace_aea "$("$python" -I -B pipeline/lock.py where pipeline/inputs/golden/26C62 golden_gate_userspace)"
+"$python" -I -B "$work/guest_runtime273.py" "$TOP" "$cache/sha256/$runtime_hash"
+`)
+		}
 		script.WriteString("cp -R pipeline/inputs \"$work/lock-baseline\"\n")
 		script.WriteString(guestGeneration)
 		fmt.Fprintf(&script, `
@@ -705,7 +763,9 @@ gg_stage='GG_TOOL_PIN: replaying and resealing the allowed tool rows'
 gg_repair check-locks tools-only
 `, quote(opts.oclpBundleSHA), quote(opts.codeidBundleSHA))
 		fmt.Fprintf(&script, "gg_stage='GG_PSP_HASH: verifying PatcherSupportPkg 2.0.5'\nfetch_checked psp_2.0.5 \"$work/Universal-Binaries.dmg\" %s\n", digests[pspID])
-		script.WriteString(guestSourceInputs)
+		if manifest.Build == DefaultBuild {
+			script.WriteString(guestSourceInputs)
+		}
 		script.WriteString(guestFrozenInputs)
 		script.WriteString(`
 fingerprint=
@@ -738,7 +798,7 @@ p.write_text(text.replace(anchor, anchor + strip_block, 1))
 GG_PATCH_DONOR_INPUTS
 printf 'GOLDENGATE_STAGE=final-make\n'
 "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/prepare"
-payload=$("$python" -I -B pipeline/lock.py where pipeline/inputs/golden/26B131 golden_gate_userspace)
+payload=$("$python" -I -B pipeline/lock.py where "pipeline/inputs/golden/$gg_build" golden_gate_userspace)
 gg_release_userspace_aea "$payload"
 `)
 	if opts.ReleaseManifestPath != "" {
@@ -777,7 +837,7 @@ printf 'GOLDENGATE_STAGE=stage-kit\n'
 if [[ -d "$work/kdk-stage" ]]; then
     gg_stage_kdk_input
 fi
-GG_KDK_SUBSET="$work/kdk-stage" HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run pipeline/assemblies/generic-26B131.json \
+GG_KDK_SUBSET="$work/kdk-stage" HAO_DISK_FLOOR_GB="${HAO_DISK_FLOOR_GB:-16}" "$python" -I -B pipeline/golden-run "pipeline/assemblies/generic-$gg_build.json" \
     --stage-kit --link-on-target --no-cryptex-cache --work "$work/stage" --record "$work/record"
 if [[ -d "$work/kdk-stage" ]]; then
     sudo -n rm -rf -- "$work/kdk-stage"
@@ -895,18 +955,19 @@ const ReleaseAssetKeyPrefix = "release-asset-"
 const PatcherSupportPkgFilename = "Universal-Binaries.dmg"
 
 const guestSourceInputs = `
-gg_stage='GG_IPSW_HASH: verifying the 26B131 restore IPSW'
+gg_stage="GG_IPSW_HASH: verifying the $gg_build restore IPSW"
 fetch_checked restore-ipsw "$restore" "$restore_hash"
 gg_stage='GG_REPAIR_INPUT: placing Apple inputs and preparing the bootstrap release'
-"$python" -I -B - "$cache" "$release" <<'PY'
+"$python" -I -B - "$cache" "$release" "$gg_build" <<'PY'
 import json
 import os
 import runpy
 import sys
 from pathlib import Path
 
-cache, release = map(Path, sys.argv[1:])
-locks = [Path("pipeline/inputs") / name for name in ("golden/26B131", "25G342", "common")]
+cache, release = map(Path, sys.argv[1:3])
+build = sys.argv[3]
+locks = [Path("pipeline/inputs") / name for name in ("golden/" + build, "25G342", "common")]
 lock = runpy.run_path("pipeline/lock.py")
 classes = json.loads(Path("pipeline/release-classes.json").read_text())["rows"]
 
@@ -924,14 +985,17 @@ tool.parent.mkdir(parents=True, exist_ok=True)
 os.link(cache / "sha256" / digest, tool)
 check("ipsw_tool")
 
-runtime = classes["hao_runtime"]
+assets = []
 made = ["golden_gate_userspace", "darwin27_kernel", "python_site", "qemu_reference_efi",
         "tahoe_kmutil", "tahoe_basesystem", "tahoe_os_cache_x86_64h", "tahoe_native_donors",
         "tahoe_extensions_donors", "tahoe_driverkit_donors", "tahoe_boot_donors",
-        "tahoe_recovery_donors", "tahoe_kc_builder", "hao_runtime"]
+        "tahoe_recovery_donors", "tahoe_kc_builder"]
+if build == "26B131":
+    assets.append({"row": "hao_runtime", "sha256": classes["hao_runtime"]["source_sha256"]})
+    made.append("hao_runtime")
 release.write_text(json.dumps({
-    "assembly": "generic-26B131",
-    "assets": [{"row": "hao_runtime", "sha256": runtime["source_sha256"]}],
+    "assembly": "generic-" + build,
+    "assets": assets,
     "made_on_mac": [{"row": row} for row in made],
 }))
 PY
@@ -939,7 +1003,7 @@ PY
 
 const guestFrozenInputs = `
 gg_stage='GG_REPAIR_INPUT: verifying frozen generic inputs'
-"$python" -I -B - "$work" "$cache" <<'PY'
+"$python" -I -B - "$work" "$cache" "$gg_build" <<'PY'
 import json
 import os
 import runpy
@@ -948,9 +1012,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-work, cache = map(Path, sys.argv[1:])
+work, cache = map(Path, sys.argv[1:3])
+build = sys.argv[3]
 classes = json.loads(Path("pipeline/release-classes.json").read_text())["rows"]
-locks = [Path("pipeline/inputs") / name for name in ("golden/26B131", "25G342", "common")]
+locks = [Path("pipeline/inputs") / name for name in ("golden/" + build, "25G342", "common")]
 lock = runpy.run_path("pipeline/lock.py")
 
 def location(row):
@@ -980,9 +1045,12 @@ for row in ("installer", "kdk", "opencore_release", "virtualsmc_release",
         subprocess.run(["curl", "-fsSL", "-o", str(dest), classes[row]["url"]], check=True)
     check(row)
 
-runtime = classes["hao_runtime"]
-_, _, payload = location("hao_runtime")
-unpack = runpy.run_path("pipeline/place")["unpack_archive"]
-unpack(cache / "sha256" / runtime["source_sha256"], payload, runtime["unpack"])
+if build == "26B131":
+    runtime = classes["hao_runtime"]
+    _, _, payload = location("hao_runtime")
+    unpack = runpy.run_path("pipeline/place")["unpack_archive"]
+    unpack(cache / "sha256" / runtime["source_sha256"], payload, runtime["unpack"])
+else:
+    check("hao_runtime")
 PY
 `

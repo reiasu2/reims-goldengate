@@ -20,7 +20,7 @@ import (
 type Workflow struct {
 	dataDir       func() string
 	resolve       func(string) (reimsenv.Runtime, error)
-	manifest      goldengate.Manifest
+	manifest      func(string) (goldengate.Manifest, error)
 	validateBuild func(goldengate.BuildOptions) error
 	assemble      func(context.Context, reimsenv.DonorSSH, string, string, func(string)) error
 	pick          func(context.Context, reimsenv.PickRequest) (reimsenv.PickResult, error)
@@ -35,7 +35,7 @@ type Workflow struct {
 
 func New(dataDir func() string) *Workflow {
 	return &Workflow{
-		dataDir: dataDir, resolve: reimsenv.Resolve, manifest: goldengate.DefaultManifest(),
+		dataDir: dataDir, resolve: reimsenv.Resolve, manifest: goldengate.ManifestForBuild,
 		validateBuild: goldengate.ValidateBuildOptions, assemble: assembleOverSSH, pick: reimsenv.PickPath,
 	}
 }
@@ -53,6 +53,7 @@ type operationState struct {
 	OperationID    string                        `json:"operationId"`
 	Mode           string                        `json:"mode"`
 	VMName         string                        `json:"vmName"`
+	TargetBuild    string                        `json:"targetBuild,omitempty"`
 	Status         string                        `json:"status"`
 	Step           goldengate.BuildStep          `json:"step"`
 	Progress       int                           `json:"progress"`
@@ -289,7 +290,7 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 	if err != nil {
 		return OperationResult{}, err
 	}
-	op, initial, err := beginOperation(parent, store, id, mode, args.Name)
+	op, initial, err := beginOperation(parent, store, id, mode, args)
 	if err != nil {
 		writer.Close()
 		return OperationResult{}, err
@@ -341,7 +342,7 @@ func (w *Workflow) run(parent context.Context, mode string, args hardwareArgs,
 	return receipt, nil
 }
 
-func beginOperation(parent context.Context, store operationStore, id, mode, name string) (*operation, operationState, error) {
+func beginOperation(parent context.Context, store operationStore, id, mode string, args hardwareArgs) (*operation, operationState, error) {
 	if err := goldengate.RecoverGeneratedInputs(filepath.Join(filepath.Dir(store.dir), "cache")); err != nil {
 		log.Printf("recover Golden Gate generated staging: %v", err)
 	}
@@ -362,7 +363,7 @@ func beginOperation(parent context.Context, store operationStore, id, mode, name
 	}
 	now := time.Now().UTC()
 	state := operationState{
-		OperationID: id, Mode: mode, VMName: name, Status: "running", Step: step,
+		OperationID: id, Mode: mode, VMName: args.Name, TargetBuild: args.TargetBuild, Status: "running", Step: step,
 		Message: "Preparing Golden Gate " + mode, Cancelable: true,
 		PID: os.Getpid(), StartedAt: now, UpdatedAt: now,
 	}

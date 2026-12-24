@@ -100,13 +100,17 @@ generate_repairs() {
     progress prepare 25 'Preparing Apple system, Rosetta and KDK inputs'
     gg_stage='GG_BOOTSTRAP_KC: preparing the target kernel and Rosetta'
     printf 'GOLDENGATE_STAGE=bootstrap-make\n'
-    "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/bootstrap-prepare"         --only golden_gate_userspace --only darwin27_kernel
-    local G=pipeline/inputs/golden/26B131
+    # For 26C62 the runtime producer already needed these rows before the lock baseline.
+    if [[ $gg_build == 26B131 ]]; then
+        "$python" -I -B pipeline/make-on-mac "$release" --cache "$cache" --work "$work/bootstrap-prepare" \
+            --only golden_gate_userspace --only darwin27_kernel
+    fi
+    local G="pipeline/inputs/golden/$gg_build" kernel_uuid
     local payload kernel fs dyld kdkroot rel prep SYS scratch_mib free_kib tree_kib B bootkc
     payload=$("$python" -I -B pipeline/lock.py path "$G" golden_gate_userspace)
     gg_release_userspace_aea "$payload"
     kernel=$("$python" -I -B pipeline/lock.py path "$G" darwin27_kernel)
-    pinned 3c9317518535791503970fbec322b9bba70e91f3a233536205ccd77b047ffc83 "$kernel"
+    kernel_uuid=$(gg_repair kernel "$gg_build" "$kernel")
     fs="$work/gg-system"
     attach_private "$fs" -readonly "$payload/filesystem.dmg"
     attach_private "$work/rosetta" -readonly "$payload/rosetta.dmg"
@@ -136,11 +140,11 @@ generate_repairs() {
     SYS="$work/bootstrap-system"
     hdiutil create -size "${scratch_mib}m" -fs APFS -volname GGBootstrap -type SPARSE "$work/bootstrap-root"
     attach_private "$SYS" "$work/bootstrap-root.sparseimage"
-    gg_stage='GG_BOOTSTRAP_KC: populating scratch System build 26B131'
+    gg_stage="GG_BOOTSTRAP_KC: populating scratch System build $gg_build"
     sudo -n diskutil enableOwnership "$SYS"
     sudo -n install -d -m 755 "$SYS/$sle" "$SYS/System/Library/CoreServices"         "$SYS/System/Library/Kernels" "$SYS/usr/standalone" "$SYS/.darwin27-kc-build"
     sudo -n ditto "$fs/System/Library/CoreServices/SystemVersion.plist" "$SYS/System/Library/CoreServices/SystemVersion.plist"
-    [[ $(plutil -extract ProductBuildVersion raw -o - "$SYS/System/Library/CoreServices/SystemVersion.plist") == 26B131 ]]
+    [[ $(plutil -extract ProductBuildVersion raw -o - "$SYS/System/Library/CoreServices/SystemVersion.plist") == "$gg_build" ]]
     if [[ -f $fs/usr/standalone/bootcaches.plist ]]; then
         sudo -n ditto "$fs/usr/standalone/bootcaches.plist" "$SYS/usr/standalone/bootcaches.plist"
     fi
@@ -152,19 +156,19 @@ generate_repairs() {
     pinned 8117f0996bd735792bac41c5a4233e41d12562a7e81170e5ef81e93a352179f9 /usr/bin/kmutil
     printf 'GOLDENGATE_STAGE=bootstrap-kc\n'
     progress prepare 40 'Linking the bootstrap BootKC with Tahoe kmutil'
-    gg_stage='GG_BOOTSTRAP_KC: kmutil create on scratch System build 26B131'
+    gg_stage="GG_BOOTSTRAP_KC: kmutil create on scratch System build $gg_build"
     B=/.darwin27-kc-build
     sudo -n /usr/bin/kmutil create -n boot -a x86_64 --allow-missing-kdk         -R "$SYS" -k "$SYS/System/Library/Kernels/kernel" -V release -B "$B/BootKernelExtensions.kc"
     bootkc="$SYS$B/BootKernelExtensions.kc"
     "$python" -I -B patches/darwin27-kernel/src/members.py "$bootkc" > "$work/bootstrap-members.txt"
-    "$python" -I -B - "$work" "$bootkc" "$kernel" <<'PY'
+    "$python" -I -B - "$work" "$bootkc" "$kernel" "$kernel_uuid" <<'PY'
 import json, runpy, sys
 from pathlib import Path
-work, bootkc, kernel = map(Path, sys.argv[1:])
+work, bootkc, kernel = map(Path, sys.argv[1:4])
 p = runpy.run_path("tools/kernel-fixes/port_profile.py")
 collection = p["Collection"](bootkc)
 collection.check(p["Kernel"](kernel))
-if collection.kernel_uuid != "037e7b860ac83c67afb87c2c86435e9a":
+if collection.kernel_uuid != sys.argv[4]:
     sys.exit("GG_BOOTSTRAP_KC: unexpected kernel UUID " + str(collection.kernel_uuid))
 ids = (work / "bootstrap-members.txt").read_text().splitlines()
 expected = {"com.apple.kernel", "com.apple.iokit.IOSurface", "com.apple.security.sandbox"}
@@ -184,9 +188,12 @@ PY
     progress prepare 50 'Extracting Intel KDK donors'
     gg_stage='GG_REPAIR_INPUT: kdk-donors'
     "$python" -I -B "$fix" kdk-donors "$kdkroot" "$donors" --build 25G342
-    progress prepare 60 'Completing the 26B131 kernel profile'
+    progress prepare 60 "Completing the $gg_build kernel profile"
     gg_stage='GG_REPAIR_INPUT: complete-profile'
-    "$python" -I -B "$fix" complete-profile         --profile tools/kernel-fixes/profiles/26B131 --kernel "$kernel" --boot-kc "$bootkc"         --dyld-cache "$dyld" --donor-sandbox "$donors/Sandbox"         --donor-iosurface "$donors/IOSurface" --out "$profile"
+    "$python" -I -B "$fix" complete-profile \
+        --profile "tools/kernel-fixes/profiles/$gg_build" --kernel "$kernel" --boot-kc "$bootkc" \
+        --dyld-cache "$dyld" --donor-sandbox "$donors/Sandbox" \
+        --donor-iosurface "$donors/IOSurface" --out "$profile"
     gg_repair profile
     progress prepare 70 'Compiling and verifying IntelCommpage'
     gg_stage='GG_REPAIR_INPUT: commpage-kext'
@@ -222,20 +229,22 @@ choose_repairs() {
     local group="$work/manual" stage="$work/select-manual" name manual=1 hit=0
     local names=(kernel_repair_efi.tar kernel_repair_binding.tar intel_commpage_abi.hpp)
     progress prepare 12 'Selecting a verified kernel repair input group'
-    mkdir "$group"
-    for name in "${names[@]}"; do
-        if ! fetch "$name" "$group/$name"; then
-            manual=0
-            break
+    if [[ $gg_build == 26B131 ]]; then
+        mkdir "$group"
+        for name in "${names[@]}"; do
+            if ! fetch "$name" "$group/$name"; then
+                manual=0
+                break
+            fi
+        done
+        if [[ $manual == 1 ]] && gg_repair verify "$group" "$work/verify-manual" manual-r44; then
+            gg_repair select "$group" "$stage" manual-r44
+            source_mode=manual-r44
+            progress prepare 90 'Reusing the verified r44 repair group'
+            return
         fi
-    done
-    if [[ $manual == 1 ]] && gg_repair verify "$group" "$work/verify-manual" manual-r44; then
-        gg_repair select "$group" "$stage" manual-r44
-        source_mode=manual-r44
-        progress prepare 90 'Reusing the verified r44 repair group'
-        return
+        rm -rf "$group" "$work/verify-manual"
     fi
-    rm -rf "$group" "$work/verify-manual"
     gg_stage='GG_DONOR_CLT: determining donor toolchain and input identity'
     donor_tools
     gg_repair identity

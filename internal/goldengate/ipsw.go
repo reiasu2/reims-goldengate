@@ -59,16 +59,35 @@ func InspectIPSW(path string) (*IPSWInfo, error) {
 			failures = append(failures, fmt.Errorf("%s: missing product version or build", name))
 			continue
 		}
+		expected, known := VersionForBuild(build.text)
 		info := &IPSWInfo{
 			Path: path, SizeBytes: stat.Size(), ProductVersion: version.text, ProductBuild: build.text,
-			Supported: build.text == DefaultBuild && strings.HasPrefix(version.text, "27."),
+			Supported: known && version.text == expected,
 		}
 		if !info.Supported {
-			info.Reason = fmt.Sprintf("expected macOS 27 build %s, got macOS %s build %s", DefaultBuild, version.text, build.text)
+			info.Reason = fmt.Sprintf("expected macOS %s (%s) or 27.3 (%s), got macOS %s (%s)", DefaultMacOSVersion, DefaultBuild, Build273, version.text, build.text)
 		}
 		return info, nil
 	}
 	return nil, fmt.Errorf("read IPSW product information: %w", errors.Join(failures...))
+}
+
+func (info IPSWInfo) Verify(ctx context.Context) (string, error) {
+	if !info.Supported {
+		return "", errors.New(info.Reason)
+	}
+	image := restoreImages[info.ProductBuild]
+	if info.SizeBytes != image.Size {
+		return "", fmt.Errorf("GG_IPSW_HASH: %s expected %d bytes, got %d", info.ProductBuild, image.Size, info.SizeBytes)
+	}
+	digest, err := fileSHA256(ctx, info.Path)
+	if err != nil {
+		return "", err
+	}
+	if digest != image.SHA256 {
+		return "", fmt.Errorf("GG_IPSW_HASH: %s expected=%s actual=%s", info.ProductBuild, image.SHA256, digest)
+	}
+	return digest, nil
 }
 
 var errDownloadSHA256Mismatch = errors.New("SHA-256 mismatch")

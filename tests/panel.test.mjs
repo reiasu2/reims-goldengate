@@ -515,6 +515,7 @@ test('async build returns immediately, polls operation-status to completion, and
   assert.deepEqual(buildArgs, {
     operationId: 'op-test-build-1',
     dataRoot: '',
+    targetBuild: '26B131',
     name: 'macos-goldengate',
     targetDir: 'D:\\VMs\\target',
     donorName: 'tahoe-donor',
@@ -559,6 +560,148 @@ test('async build returns immediately, polls operation-status to completion, and
   assert.equal(ctrl.getState().startedVM, true);
   assert.equal(ctrl.getState().operation.result.dir, 'D:\\VMs\\target\\macos-goldengate');
 
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('27.3 donor builds refresh inputs, keep legacy manifests separate and send the selected IPSW', async () => {
+  const builds = [];
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') {
+        return args.targetBuild === '26C62'
+          ? sampleStatus({
+            targetBuild: '26C62', targetVersion: '27.3', sourceInputsMode: 'on-donor',
+            sourceInputsDir: '', spaceBudget: { cacheMissingBytes: 25967679363 },
+          })
+          : sampleStatus();
+      }
+      if (command === 'inspect-ipsw') {
+        return { name: 'Restore.ipsw', version: '27.3', build: '26C62', sizeBytes: 25967679363, supported: true };
+      }
+      if (command === 'build') {
+        builds.push(args);
+        return { name: args.name, build: args.targetBuild };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+  const doc = createMinimalDoc([
+    'select-build-target', 'desc-build-target', 'kpi-target-val', 'btn-submit', 'desc-download-ipsw',
+    'toggle-download-ipsw', 'advanced-details', 'source-inputs-body', 'space-budget-note',
+    'ipsw-inspect-result', 'ipsw-inspect-title', 'guide-download-size',
+    'guide-time-label', 'guide-time-value', 'guide-time-sub',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  const select = doc.getElementById('select-build-target');
+  const submit = doc.getElementById('btn-submit');
+  assert.equal(select.value, '26B131');
+  ctrl.setPath('releaseManifestPath', 'D:\\26B131\\release.json');
+  ctrl.setPath('ipswPath', 'D:\\IPSW\\Restore.ipsw');
+  await ctrl.inspectIPSW();
+  assert.match(doc.getElementById('ipsw-inspect-title').textContent, /27\.3.*27\.2\.1/);
+  select.value = '26C62';
+  select.dispatchEvent('change');
+  assert.equal(submit.disabled, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(submit.disabled, false);
+  assert.equal(ctrl.getState().status.targetBuild, '26C62');
+  assert.equal(doc.getElementById('advanced-details').classList.contains('is-hidden'), true);
+  assert.match(doc.getElementById('desc-build-target').textContent, /一键制盘.*设置助手.*vGPU.*键盘.*另一块实验盘.*桌面.*应用兼容性尚未全面测试/);
+  assert.match(doc.getElementById('source-inputs-body').textContent, /25G342.*KDK.*27\.3/);
+  assert.match(doc.getElementById('desc-download-ipsw').textContent, /27\.3.*26C62/);
+  assert.match(doc.getElementById('space-budget-note').textContent, /25\.97 GB.*45 GB.*缓存.*79 分 18 秒/);
+  assert.equal(doc.getElementById('guide-time-label').textContent, '使用缓存制盘');
+  assert.equal(doc.getElementById('guide-time-value').textContent, '约 79 分钟');
+  assert.match(doc.getElementById('guide-time-sub').textContent, /不含首次下载/);
+  assert.equal(doc.getElementById('guide-download-size').textContent, '42.1 GiB');
+  await ctrl.submit();
+  assert.equal(builds[0].targetBuild, '26C62');
+  assert.equal(builds[0].ipswPath, 'D:\\IPSW\\Restore.ipsw');
+  assert.equal(builds[0].releaseManifestPath, '');
+  assert.equal(builds[0].releaseSigPath, '');
+  assert.equal(builds[0].allowUnsignedRelease, false);
+  ctrl.clearOperation();
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US' } });
+  assert.match(doc.getElementById('desc-build-target').textContent, /built by the plugin.*Setup Assistant.*vGPU.*keyboard.*separate test disk.*desktop.*testing is still limited/);
+  assert.equal(doc.getElementById('guide-time-label').textContent, 'Cached Build');
+  assert.match(doc.getElementById('space-budget-note').textContent, /79 min 18 s.*cached/);
+  const auto = doc.getElementById('toggle-download-ipsw');
+  auto.checked = true;
+  auto.dispatchEvent('change');
+  await ctrl.submit();
+  assert.equal(builds[1].targetBuild, '26C62');
+  assert.equal(builds[1].downloadIPSW, true);
+  assert.equal(builds[1].ipswPath, '');
+  select.value = '26B131';
+  select.dispatchEvent('change');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctrl.getState().status.targetBuild, '26B131');
+  assert.equal(doc.getElementById('advanced-details').classList.contains('is-hidden'), false);
+  assert.equal(panel.validateForm(ctrl.getState()).releaseSigError, 'required');
+  assert.equal(doc.getElementById('guide-download-size').textContent, '41.8 GiB');
+  assert.equal(doc.getElementById('guide-time-label').textContent, 'First Build');
+  assert.equal(doc.getElementById('guide-time-value').textContent, '1.5–2 hours');
+  assert.match(panel.buildDiagnosticSummary(ctrl.getState()), /macOS 27\.3 \(26C62\)/);
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('27.3 import checks the installed version independently of the donor build target', async () => {
+  const host = createMockHost({
+    hello: () => ({ bridgeApi: '1.0.0', locale: 'zh-CN' }),
+    'events.subscribe': () => ({ ok: true }),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus();
+      if (command === 'inspect-ipsw') {
+        return { name: 'Restore.ipsw', version: '27.3', build: '26C62', sizeBytes: 25967679363, supported: true };
+      }
+      if (command === 'import') {
+        assert.equal(args.targetBuild, '26C62');
+        return { name: args.name, build: args.targetBuild };
+      }
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+  const doc = createMinimalDoc([
+    'select-import-build', 'desc-import-build', 'kpi-target-val', 'btn-submit',
+    'ipsw-inspect-result', 'ipsw-inspect-title', 'import-ipsw-inspect-result', 'import-ipsw-inspect-title',
+  ]);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  const select = doc.getElementById('select-import-build');
+  const submit = doc.getElementById('btn-submit');
+  assert.equal(select.value, '26B131');
+  ctrl.setPath('ipswPath', 'D:\\IPSW\\Restore.ipsw');
+  await ctrl.inspectIPSW();
+  assert.equal(submit.disabled, true);
+  assert.match(doc.getElementById('ipsw-inspect-title').textContent, /27\.3.*27\.2\.1.*更换固件/);
+
+  ctrl.setMode('import');
+  ctrl.setPath('diskPath', 'D:\\Disks\\27.3.qcow2');
+  ctrl.setPath('efiDir', 'D:\\Boot\\27.3');
+  assert.equal(submit.disabled, true);
+  assert.match(doc.getElementById('import-ipsw-inspect-title').textContent, /磁盘版本/);
+  select.value = '26C62';
+  select.dispatchEvent('change');
+  assert.equal(submit.disabled, false);
+  assert.equal(doc.getElementById('kpi-target-val').textContent, '27.3');
+  assert.match(doc.getElementById('desc-import-build').textContent, /设置助手.*vGPU.*键盘.*另一块实验盘.*桌面.*尚未全面测试/);
+  host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US' } });
+  ctrl.setMode('build');
+  assert.equal(doc.getElementById('kpi-target-val').textContent, '27.2.1');
+  assert.match(doc.getElementById('ipsw-inspect-title').textContent, /27\.3.*27\.2\.1.*build version/);
+  assert.equal(submit.disabled, true);
+  ctrl.setMode('import');
+  assert.equal(select.value, '26C62');
+  await ctrl.submit();
+  assert.equal(ctrl.getState().operation.result.build, '26C62');
+  select.value = '26B131';
+  select.dispatchEvent('change');
+  assert.match(panel.buildDiagnosticSummary(ctrl.getState()), /macOS 27\.3 \(26C62\)/);
   ctrl.destroy();
   host.bridge.destroy();
 });
@@ -695,6 +838,7 @@ test('async import supports optional IPSW, submits exact path args, polls to don
     dataRoot: '',
     name: 'imported-ipsw',
     targetDir: '',
+    targetBuild: '26B131',
     diskPath: 'D:\\Disks\\macos27.qcow2',
     openCorePath: 'D:\\Boot\\OpenCore.img',
     efiDir: 'D:\\Boot\\EFI',
@@ -801,9 +945,13 @@ test('reopening panel restores status.activeOperation automatically and syncs op
     'command.invoke': ({ command, args }) => {
       if (command === 'status') {
         return sampleStatus({
+          targetBuild: '26C62',
+          targetVersion: '27.3',
+          sourceInputsMode: 'on-donor',
           activeOperation: {
             operationId: 'op-resumed-1',
             mode: 'build',
+            targetBuild: '26C62',
             vmName: 'macos-resumed',
             status: 'running',
             step: 'prepare',
@@ -839,15 +987,20 @@ test('reopening panel restores status.activeOperation automatically and syncs op
     },
   });
 
-  const ctrl = panel.createPanelController({ bridge: host.bridge, pollIntervalMs: 0 });
+  const doc = createMinimalDoc(['select-build-target', 'kpi-target-val']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
   await ctrl.init();
 
   assert.equal(ctrl.getState().operation.operationId, 'op-resumed-1');
+  assert.equal(doc.getElementById('select-build-target').value, '26C62');
+  assert.equal(doc.getElementById('select-build-target').disabled, true);
+  assert.equal(doc.getElementById('kpi-target-val').textContent, '27.3');
   assert.equal(ctrl.getState().operation.step, 'prepare');
   assert.equal(ctrl.getState().operation.progress, 35);
 
   await ctrl.pollOperationStatus();
   assert.equal(pollCount, 1);
+  assert.equal(ctrl.getState().operation.targetBuild, '26C62');
   assert.equal(ctrl.getState().operation.step, 'upload');
   assert.equal(ctrl.getState().operation.progress, 82);
   assert.equal(ctrl.getState().operation.cancelable, false);
@@ -4403,7 +4556,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   assert.equal(uiCopyCalls.length, 1);
   assert.equal(uiCopyCalls[0].text, diagRes.text);
   assert.equal(fallbackCopiedText, '', 'must prefer ui.copy over fallback clipboard');
-  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.9'), 'diagnostics must include plugin version');
+  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.10'), 'diagnostics must include plugin version');
   assert.ok(uiCopyCalls[0].text.includes('Sealing Cryptex & linking Preboot KC'));
   assert.ok(uiCopyCalls[0].text.includes('14m 22s'));
   assert.ok(uiCopyCalls[0].text.includes('diskController=nvme'));
@@ -4429,7 +4582,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   const fallbackRes = await ctrl.copyDiagnosticSummary();
   assert.equal(fallbackRes.ok, true);
   assert.equal(fallbackCopiedText, fallbackRes.text, 'must fall back to clipboard when ui.copy rejects');
-  assert.ok(fallbackRes.text.includes('0.1.0-alpha.9'));
+  assert.ok(fallbackRes.text.includes('0.1.0-alpha.10'));
   assert.ok(fallbackRes.text.includes('graphics=reims-vgpu'));
   assert.ok(fallbackRes.text.includes('gpu=NVIDIA GeForce RTX 4080'));
   assert.equal(fallbackRes.text.includes('Sealing Cryptex'), false, 'cleared substep must not appear in summary');
@@ -5673,7 +5826,7 @@ test('alpha.7: zero-copy same-volume spaceBudget formula (80->152, 128->200, 256
   ctrl.setLogsEnabled(true);
   const diag = await ctrl.copyDiagnosticSummary();
   assert.equal(diag.ok, true);
-  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.9'));
+  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.10'));
   assert.ok(diag.text.includes('fixedDisplayMode=true'));
   assert.ok(diag.text.includes('logsEnabled=false'));
   assert.ok(diag.text.includes('zeroCopyTakeover=true'));

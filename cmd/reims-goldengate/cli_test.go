@@ -36,7 +36,7 @@ func TestCLIAndManifest(t *testing.T) {
 		Version     string
 		Contributes struct{ Commands []map[string]json.RawMessage }
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.9" {
+	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Version != "0.1.0-alpha.10" {
 		t.Fatalf("plugin version = %q, %v", manifest.Version, err)
 	}
 	for command, flag := range map[string]string{"set-vm-display-mode": "fixedDisplayMode", "set-vm-logging": "logsEnabled", "set-vm-boot-menu": "showBootMenu"} {
@@ -52,6 +52,23 @@ func TestCLIAndManifest(t *testing.T) {
 			err != nil || args.command != command || args.params[strings.ToLower(flag)] != "false" {
 			t.Fatalf("%s contribution or CLI arguments: %+v, %v", command, args, err)
 		}
+	}
+}
+
+func TestCLIStatusTargetBuild(t *testing.T) {
+	root := t.TempDir()
+	var out, stderr bytes.Buffer
+	args := []string{"--data-dir", root, "status", "dataRoot=" + root, "targetBuild=26C62"}
+	if code := runCLI(t.Context(), args, "", &out, &stderr); code != 0 {
+		t.Fatalf("status exited %d: %s", code, stderr.String())
+	}
+	var status struct{ TargetBuild, TargetVersion string }
+	if err := json.Unmarshal(out.Bytes(), &status); err != nil || status.TargetBuild != "26C62" || status.TargetVersion != "27.3" {
+		t.Fatalf("unexpected target %+v, %v", status, err)
+	}
+	args[len(args)-1] = "targetBuild=invalid"
+	if code := runCLI(t.Context(), args, "", &out, &stderr); code != 2 {
+		t.Fatalf("invalid target exited %d: %s", code, stderr.String())
 	}
 }
 

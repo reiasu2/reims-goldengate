@@ -267,7 +267,7 @@ func TestAlpha8LegacyBootMenuUsesLockedEFI(t *testing.T) {
 	metaPath := filepath.Join(dir, ".reims-go-custom-opencore.json")
 	efi := filepath.Join(dir, ".reims-go-efi")
 	configPath := filepath.Join(efi, "EFI/OC/config.plist")
-	lockedFAT := openCoreFATFixtureWithDriver(efiConfig, driver, label)
+	lockedFAT := openCoreFATFixtureWithFiles(efiConfig, driver, label, nil)
 	lockedImage := append(qcowFixture(), lockedFAT...)
 	put(t, current, string(append(qcowFixture(), openCoreFATFixture(efiConfig)...)))
 	put(t, configPath, efiConfig)

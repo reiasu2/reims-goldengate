@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) Beginner Guide
 
-This guide is written for everyday **Reims-Go** users who want to try **macOS 27.2.1 (build `26B131`)** on Windows. Even if you have never touched SSH or OpenCore before, just follow **Steps 1–6** below with copy-paste commands and simple clicks.
+This guide covers **Golden Gate 0.1.0-alpha.10** on Windows. Choose macOS **27.2.1 (`26B131`)** by default or try **27.3 (`26C62`)** as an experimental target. Both can be built from a donor or imported with matching boot files.
 
 > [!NOTE]
 > **Already have a prebuilt macOS 27 disk image and boot files?** You do not need a Tahoe donor VM or a KDK—finish [Step 1](#step-1-install-and-enable-the-plugin) and jump straight to [Appendix: Import an Existing Disk](#appendix-already-have-a-macos-27-disk-and-efi-use-import-existing-disk) at the bottom.
@@ -41,11 +41,11 @@ Check free space on your **Windows host** drive(s) against this table:
 | `100 GiB` | `172 GiB` / `120 GiB` | `172 GiB` |
 | **`128 GiB` (Panel default · Recommended)** | **`200 GiB` / `136 GiB`** | **`200 GiB`** |
 
-- **Cache add-on & copy fallback note**: The same-drive figures above use same-volume zero-copy atomic takeover for plugin-built `qcow2` system disks (`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`). If the plugin cache folder (`<pluginDataDir>/cache/`) shares that same drive and is not downloaded yet, add any uncached download size on the first run (`~41.8 GiB` for full default auto-downloads; a separate cache drive is budgeted independently); importing an external disk via **Import Existing Disk** (which always copies to preserve your source image) or falling back to copy when same-volume takeover conditions are not met still requires extra space for the copied disk file.
+- **Cache add-on & copy fallback note**: The same-drive figures above use same-volume zero-copy atomic takeover for plugin-built `qcow2` system disks (`max(diskSizeGiB + 72, diskSizeGiB + 8, 120) GiB`). If the plugin cache folder (`<pluginDataDir>/cache/`) shares that same drive and is not downloaded yet, add any uncached download size on the first run (`41.79 GiB` for 27.2.1 or `42.14 GiB` for 27.3 with automatic IPSW download, plus small archives and Git transfers; a separate cache drive is budgeted independently); importing an external disk via **Import Existing Disk** (which always copies to preserve your source image) or falling back to copy when same-volume takeover conditions are not met still requires extra space for the copied disk file.
 - **Downloads, build time & reclaimable space (keep these three numbers distinct)**:
-  - **First online download `~44 GB` (`~18 GiB` with an external IPSW)**: With **Download macOS 27 IPSW Automatically** enabled and an empty cache, the 4 pinned auto-downloaded large files total `41.78 GiB` (`~41.8 GiB` / `44.9 GB`: `26B131` IPSW `23.84 GiB`, Tahoe `InstallAssistant.pkg` `17.13 GiB`, Dortania `PatcherSupportPkg 2.0.5` `0.80 GiB`, and standalone `CPython 3.14.10` `26 MiB`) plus small open-source archives, for **`~44 GB`** total. Note: **the IPSW is not auto-downloaded by default**—if you select an existing local external IPSW instead (keeping the toggle off), only **`~18 GiB` (`19.3 GB`)** is downloaded and the external IPSW is not copied into the default cache; you also manually supply 1 local Tahoe KDK (`~1.10 GiB`).
-  - **First cold build `~1.5–2 hours`**: Once downloads are cached, building kernel repairs on the donor and assembling the disk takes `~1.5–2 hours` on the first run (measured at ~2 hours 11 minutes, excluding download transfer time). Later builds on the same donor reuse the local cache and finish much faster.
-  - **Reclaim cache space per the card estimate afterward**: Once your new VM boots cleanly, clean up caches from **Cache & Temp Storage** per the card estimate (`~41.8 GiB` / `44.9 GB` from auto-downloads alone after a full download run, plus more when other buckets are selected).
+  - **Download size.** Allow about 45 GB for the main downloads or 19 GB with a local IPSW, which is checked in place. Both targets require a separate Tahoe `25G342` KDK (about 1.10 GiB).
+  - **Build time.** A 27.3 build took 1 h 19 min 18 s with a warm cache and local IPSW and KDK files. One 27.2.1 cold build took about 2 h 11 min after the downloads finished. A Git fetch was interrupted during an empty-cache check. Allow extra time for first-time downloads and possible retries.
+  - **Cache cleanup.** After testing the new VM, check **Cache & Temp Storage** for the amount you can reclaim.
 
 > [!TIP]
 > **Turn off Windows sleep before starting**: Open Windows **Settings → System → Power & battery → Screen and sleep** and set sleep to **Never** temporarily so your PC does not go to sleep mid-build.
@@ -54,10 +54,10 @@ Check free space on your **Windows host** drive(s) against this table:
 
 ## Step 1: Install and Enable the Plugin
 
-Install the plugin according to what your Reims-Go client shows: newer stock **Plugins → Market** builds may list **Golden Gate** directly with an `alpha` badge (if you see it, just search, click **Install**, and approve enabling); if it does not show up in your client's market (older releases or some branches hide `alpha` by default—no need to look for a channel switch in the market), use local `.zip` import or the terminal CLI below:
+For macOS 27.3, check that you have plugin version `0.1.0-alpha.10`. If **Plugins → Market** or the alpha channel offers an earlier version, use the preview ZIP below.
 
 - **Option A (Recommended · Local `.zip` Import from GitHub Releases)**:
-  1. Download the latest built plugin package **`reims.goldengate-0.1.0-alpha.8.zip`** (`reims.goldengate-<version>.zip`, **with a dot**) from [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases) (**keep it as a `.zip` file—do not unzip it**).
+  1. Under **Assets** on the [GitHub preview release](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10), download **`reims.goldengate-0.1.0-alpha.10.zip`**. Keep the ZIP intact.
   2. Open **Plugins → Installed** in Reims-Go, click **Import plugin** at the top right, pick the downloaded `.zip`, and click **Proceed with install**.
   3. Click **Enable**, check the approval box to approve **L3 native executable** execution, and click **Confirm enable**.
 
@@ -145,20 +145,21 @@ Because Apple requires developer sign-in, the plugin never auto-downloads the KD
 2. Search for `Kernel Debug Kit 26.7.3`, verify the build number is **`25G342`**, and download **`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`** (`~1.10 GiB`).
 3. Keep the `.dmg` file in any easy-to-find folder (such as `D:\Downloads`)—no need to open or extract it on Windows.
 
-**Good to know**: You **do not** need to hunt down a link for the `23.84 GiB` macOS 27 IPSW (`UniversalMac_27.2.1_26B131_Restore.ipsw`)—flipping the auto-download switch in the next step fetches it straight from Apple with automatic resume support.
+The panel can download the selected restore image from Apple. For a local file, use `UniversalMac_27.2.1_26B131_Restore.ipsw` for 27.2.1 or `UniversalMac_27.3_26C62_Restore.ipsw` for 27.3. Only the selected IPSW is needed.
 
 ---
 
-## Step 4: Fill In 4 Fields in the Panel and Start Building
+## Step 4. Choose a macOS version and start the build
 
 Open **Golden Gate (macOS 27)** in the Reims-Go sidebar and stay on the default **Build from Donor** tab (if you just shut down the donor, click **Refresh** at the top right first).
 
-### 1. Focus on These 4 Core Fields
+### 1. Select the target and inputs
 
-1. **Donor VM**: Select the powered-off Tahoe `25G342` VM from the dropdown.
-2. **SSH User (Optional Override)**: Leave blank if the saved username hint below the box already matches; otherwise enter the macOS short username `whoami` printed on the first line of the Step 2.3 precheck. If you use a custom unencrypted key file, click **Browse** under **Local SSH Private Key Path (Optional)** to pick the paired private key; leave blank for the default `id_ed25519`.
-3. **Local Tahoe KDK**: Click **Browse** and select `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` from Step 3 (if a cached KDK is already detected, leave it blank to reuse it).
-4. **Download macOS 27 IPSW Automatically**: **Turn this toggle ON** (it is off by default); or, if you already have `UniversalMac_27.2.1_26B131_Restore.ipsw` locally, keep the toggle off and click **Browse** under **Local IPSW Firmware** (you can click **Inspect IPSW** to verify it beforehand).
+1. **macOS version to build.** Keep 27.2.1 or select 27.3 (`26C62`). Version 27.3 uses the built-in recipe only. Leave the custom release manifest blank.
+2. **Donor VM**: Select the powered-off Tahoe `25G342` VM from the dropdown.
+3. **SSH User (Optional Override)**: Leave blank if the saved username hint below the box already matches; otherwise enter the macOS short username `whoami` printed on the first line of the Step 2.3 precheck. If you use a custom unencrypted key file, click **Browse** under **Local SSH Private Key Path (Optional)** to pick the paired private key; leave blank for the default `id_ed25519`.
+4. **Local Tahoe KDK**: Click **Browse** and select `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` from Step 3 (if a cached KDK is already detected, leave it blank to reuse it).
+5. **Choose the IPSW source.** Turn on **Download macOS 27 IPSW Automatically** or leave it off and select the matching local file. Click **Inspect IPSW** to confirm the build number.
 
 ### 2. Leave Everything Else at Default
 
@@ -176,7 +177,7 @@ Click **Build macOS 27 VM** at the bottom. The progress card walks through 4 sta
 | Panel Stage | Progress | What Happens Behind the Scenes |
 | :--- | :--- | :--- |
 | **Download** | `0% – 20%` | Checks free disk space, verifies your local KDK, and downloads/resumes the IPSW, Tahoe installer, PSP, and standalone Python with SHA-256 verification. |
-| **Prepare** | `25% – 50%` | Boots a headless, read-only isolated snapshot of your Tahoe donor, attaches temporary scratch disks, and (on cold builds) compiles helpers and `26B131` kernel repairs on the donor. |
+| **Prepare** | `25% – 50%` | Start the isolated donor snapshot and attach temporary storage. Verify the tools and repairs for the chosen build. For 27.3, reconstruct and verify the HAO runtime components from the target IPSW. |
 | **Assemble** | `50% – 75%` | **The longest core stage**: partitions and formats the target APFS volume group, copies macOS 27 System files, sets up firmlinks, links kernel collections, seals Cryptexes, creates the System snapshot, and runs final signature binding. |
 | **Import** | `75% – 95%` | Transfers and verifies the boot EFI, shuts down the temporary donor and removes scratch disks, saves the reusable repair cache, and registers the VM in Reims-Go with locked OpenCore backup protection (finishing at `100%` **Complete**). |
 
@@ -186,14 +187,16 @@ Click **Build macOS 27 VM** at the bottom. The progress card walks through 4 sta
 <details>
 <summary>Prefer running unattended in a terminal window instead of keeping the panel open?</summary>
 
+This example builds 27.3. For 27.2.1, use `targetBuild=26B131`.
+
 You can invoke the plugin binary directly in the foreground. **Run in Windows PowerShell** (replace `$root`, donor name `Tahoe`, SSH user `admin`, and the KDK path with your own; omitting `injectReimsGPU` in the direct CLI defaults to off, and passing `injectReimsGPU=true` below requires prebuilt runtime GPU kexts to be ready):
 
 ```powershell
 $root = 'D:\Data\reims-go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.8\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.10\bin\reims-goldengate.exe'
 
-& $gg --data-dir $dir build name=macos-goldengate donorName=Tahoe sshUser=admin `
+& $gg --data-dir $dir build targetBuild=26C62 name=macos-goldengate donorName=Tahoe sshUser=admin `
   downloadIPSW=true 'kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' `
   diskSizeGiB=128 diskController=nvme resolution=1920x1080 injectReimsGPU=true
 ```
@@ -232,7 +235,7 @@ Once you confirm your macOS 27 VM boots to the desktop and runs well (with no ac
 2. Review the 4 cache buckets: **Auto-downloaded files**, **Partial downloads (.part)**, **Generated repair cache**, and **Stale temp workspaces**.
 3. Click **Clean All Cache** (or select only **Auto-downloaded files** and click **Clean Selected**—or **Clean** on a single row—to keep the small **Generated repair cache** for faster future rebuilds), then click **Confirm Clean**.
 
-- **How much space you get back**: Actual space freed follows the **Cache & Temp Storage** card estimate (after a full auto-download run, **Auto-downloaded files** alone reclaims **`~41.8 GiB` / `44.9 GB`**; if you built with an external local IPSW, auto-downloads are **`~18 GiB` / `19.3 GB`**; selecting additional buckets reclaims even more).
+- **Cleanup scope.** The download cache covers both targets. Review the estimate before clearing it. Local IPSWs outside the cache stay in place.
 - **What stays untouched**: Cleanup **never** deletes your registered VM disks, OpenCore images, or your local Tahoe KDK (whether stored externally or placed inside `cache/`). The only caveat: if you manually copied an identically named IPSW into the default `<pluginDataDir>/cache/` folder, cleaning **Auto-downloaded files** removes that cached copy too; external IPSW files in your own folders are never touched.
 
 ---
@@ -241,7 +244,7 @@ Once you confirm your macOS 27 VM boots to the desktop and runs well (with no ac
 
 If you already have a built macOS 27 disk image and boot files, skip the donor VM, SSH setup, and KDK completely in 3 steps:
 
-1. Open **Golden Gate (macOS 27)**, switch to the **Import Existing Disk** tab at the top, and enter a **VM Name**.
+1. Open **Golden Gate (macOS 27) → Import Existing Disk**. Enter the **VM Name** and select the **Installed macOS version** on the disk. For 27.3 the boot files must include the x86_64 `HaoExec.kext` bound to the 26C62 kernel. Import preserves the installed OS.
 2. Click **Browse** under **System Disk Image (Required)** to select your disk (`.qcow2` / `.img` / `.vmdk` / `.raw`), then supply boot files below (at least one; you may also pick a matching IPSW under **Source IPSW Firmware (Optional)**):
    - **Option 1 (Recommended · Parent folder containing `EFI`)**: Click **Browse** under **EFI Directory** and select the **parent folder that contains the `EFI` subfolder**—for example, pick `D:\VM\boot` when your files live at `D:\VM\boot\EFI\...` (the selected folder must contain `EFI\BOOT\BOOTx64.efi`, `EFI\OC\OpenCore.efi`, `EFI\OC\config.plist`, and—for import—`EFI\OC\Kexts\HaoExec.kext`; **never select the inner `D:\VM\boot\EFI` folder itself**, or the plugin will look for another nested `EFI` and fail; **EFI Directory** in **Repair Boot** follows this same parent-folder rule). Driver injection defaults to off on import—enable **Inject Reims GPU Kexts** if desired.
    - **Option 2 (Existing OpenCore image)**: Pick a `.qcow2` / `.img` / `.raw` file under **OpenCore Image** and select its firmware folder under **Companion OVMF Directory (Required)**.

@@ -43,7 +43,19 @@ type ToolProvenanceFile struct {
 
 var gitObjectID = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
-func (p ToolProvenance) validate(operationID string) error {
+func toolPinsFor(build string) map[string]donorToolPin {
+	if build == DefaultBuild {
+		return donorToolPins
+	}
+	pins := make(map[string]donorToolPin, len(donorToolPins))
+	for row, pin := range donorToolPins {
+		pins[strings.Replace(row, "golden/"+DefaultBuild+"/", "golden/"+build+"/", 1)] = pin
+	}
+	return pins
+}
+
+func (p ToolProvenance) validate(operationID, build string) error {
+	pins := toolPinsFor(build)
 	if operationID == "" || p.OperationID != operationID || p.PatcherCommit != haoPatcherCommit ||
 		p.PatcherSHA256 != haoPatcherSHA || p.SourceKind != "verified-archive-with-synthetic-git-baseline" ||
 		!gitObjectID.MatchString(p.SyntheticHEAD) || p.SyntheticHEAD == haoPatcherCommit ||
@@ -53,7 +65,7 @@ func (p ToolProvenance) validate(operationID string) error {
 	}
 	seen := make(map[string]bool, len(p.Rows))
 	for _, row := range p.Rows {
-		pin, ok := donorToolPins[row.Path]
+		pin, ok := pins[row.Path]
 		if !ok || seen[row.Path] || row.OldSHA256 != pin.SHA || !isSHA(row.NewSHA256) ||
 			len(row.Files) != len(pin.Files) || row.Command == "" || !row.Checks["replay"] || !row.Checks["layout"] {
 			return fmt.Errorf("invalid tool provenance row %q", row.Path)

@@ -21,8 +21,6 @@ kext = Path("EFI/OC/Kexts/IntelCommpage.kext")
 binary = kext / "Contents/MacOS/IntelCommpage"
 proof = work / "final-proof.json"
 kc_rel = Path("System/Library/KernelCollections/BootKernelExtensions.kc")
-recipe = "tools/kc-binder/recipes/26B131.json"
-kernel_uuid = "037e7b860ac83c67afb87c2c86435e9a"
 
 
 def require(test, message, code="GG_FINAL_BIND"):
@@ -86,7 +84,7 @@ def table_digest(data, table):
 def unsigned_content(data, foundation):
     # codesign owns LC_CODE_SIGNATURE and the tail of __LINKEDIT. Compare
     # all other commands and every non-linkedit byte with the binder output.
-    require(len(data) >= 32, "short IntelCommpage Mach-O", "GG_KEXT_SIGNATURE")
+    require(len(data) >= 32, "short kext Mach-O", "GG_KEXT_SIGNATURE")
     commands, signature = [], None
     end_commands = 32 + struct.unpack_from("<I", data, 20)[0]
     linkedit = None
@@ -107,6 +105,25 @@ def unsigned_content(data, foundation):
     require(end_commands <= linkedit <= start and start + size == len(data),
             "invalid signature extent", "GG_KEXT_SIGNATURE")
     return data[:16] + data[24:32], commands, data[end_commands:start].rstrip(b"\0")
+
+
+def sign_haoexec(runtime, collection, payload, delivery, foundation):
+    # The 26C62 runtime stamps the executable after signing it. Reproduce that
+    # operation on APFS and compare the full bundle before replacing its signature.
+    bundle = Path("EFI/OC/Kexts/HaoExec.kext")
+    executable = bundle / "Contents/MacOS/HaoExec"
+    stamp = runtime / "stamp_identity.py"
+    require(sha(stamp) == "d5a8bc843a5aab90a3cf52ab1baa9dfb331dab620b9d71581e80d64ab7fbb8a4",
+            "unexpected 26C62 HaoExec identity tool")
+    shutil.copytree(runtime / bundle.name, delivery / bundle)
+    run(sys.executable, "-I", "-B", stamp, collection, delivery / bundle)
+    require(hashes(delivery, bundle) == hashes(payload, bundle), "HaoExec does not match this BootKC")
+    run("codesign", "--force", "--sign", "-", "--timestamp=none", delivery / bundle)
+    run("codesign", "--verify", "--strict", delivery / bundle)
+    require(unsigned_content((payload / executable).read_bytes(), foundation) ==
+            unsigned_content((delivery / executable).read_bytes(), foundation),
+            "codesign changed the bound HaoExec contents", "GG_KEXT_SIGNATURE")
+    return bundle
 
 
 def efi_manifest(raw, files):
@@ -170,15 +187,23 @@ def assemble_record():
     upstream = read(export / "manifest.json")
     if action == "record":
         record = read(proof)
+        require(record["upstream_manifest"] == efi_manifest(upstream, upstream["files"])
+                and record["boot_kc_sha256"] == upstream["kernel_collection_sha256"],
+                "EFI manifest changed since final verification")
         record["delivery_manifest"] = efi_manifest(upstream, archive_delivery(export / "payload"))
         (work / "final-binder.json").write_text(json.dumps(record, separators=(",", ":")))
         return
 
+    fixed = read(work / "fixed.json")
+    build_id = fixed["target_build"]
+    kernel_uuid = {"26B131": "037e7b860ac83c67afb87c2c86435e9a",
+                   "26C62": "a1aa6c155137356b87959a135d3e8a0a"}[build_id]
+    recipe = f"tools/kc-binder/recipes/{build_id}.json"
     rec = read(out / "post/hao-opencore/kc-binder.json")
     collection = out / "BootKernelExtensions.kc"
     kc = collection.read_bytes()
     kc_hash = hashlib.sha256(kc).hexdigest()
-    require(upstream["os_build"] == "26B131" and upstream["kernel_collection_sha256"] == rec["boot_kc_sha256"] == kc_hash
+    require(upstream["os_build"] == build_id and upstream["kernel_collection_sha256"] == rec["boot_kc_sha256"] == kc_hash
             and rec["kernel_uuid"] == kernel_uuid and rec["recipe"] == recipe
             and rec["mode"] in ("binder", "binder-only") and len(rec["patches"]) == 4,
             "inconsistent final BootKC or binder: copy=%s export=%s binder=%s mode=%s" %
@@ -188,6 +213,7 @@ def assemble_record():
         # The staged configuration is the authority on the post's folder.
         config = read(out / "build.json")["configuration"]
         post = Path(next(item["folder"] for item in config["posts"] if item["name"] == "hao-opencore"))
+    require(sha(post / "build" / recipe) == fixed["binder_recipe"], "unexpected staged binder recipe SHA")
     require(rec["profile_sha256"] == sha(post / "inputs/kernel_repair_binding/profile.json")
             and rec["abi_header_sha256"] == sha(post / "inputs/intel_commpage_abi")
             and rec["row_record_sha256"] == sha(post / "inputs/kernel_repair_efi/build.json"),
@@ -302,12 +328,17 @@ def assemble_record():
     else:
         require(hashes(delivery, kext) == hashes(payload, kext), "original kext bytes changed", "GG_KEXT_SIGNATURE")
 
+    bundles = [kext]
+    if build_id == "26C62":
+        bundles.append(sign_haoexec(post / "inputs/hao_runtime", collection, payload, delivery, foundation))
     with mount(target + "s1", "esp", esp=True) as esp:
-        require(hashes(esp, kext) == hashes(payload, kext), "target ESP does not hold binder output")
-        if table["restamped"]:
+        for bundle in bundles:
+            require(hashes(esp, bundle) == hashes(payload, bundle), "unexpected target ESP bundle " + bundle.name)
+            if bundle == kext and not table["restamped"]:
+                continue
             for folder in (esp, payload):
-                run("ditto", "--norsrc", "--noextattr", "--noacl", delivery / kext, folder / kext)
-                require(hashes(folder, kext) == hashes(delivery, kext), "signed kext copy did not verify",
+                run("ditto", "--norsrc", "--noextattr", "--noacl", delivery / bundle, folder / bundle)
+                require(hashes(folder, bundle) == hashes(delivery, bundle), "signed kext copy did not verify",
                         "GG_KEXT_SIGNATURE")
     record = dict(schema=1, source_mode=mode, fingerprint=fingerprint, boot_kc_sha256=kc_hash,
                   boot_kc_uuid=boot_uuid, kernel_uuid=kernel_uuid, reference_mode=reference_mode,
@@ -324,8 +355,8 @@ def assemble_record():
 
 try:
     if action == "failure":
-        rel = "store/artifacts/kernel-binding-26B131-r44/profile.json"
-        reference = read(Path(rel))["reference_collection_sha256"]
+        rel = read(work / "pins.json")["kernel_repair_binding"]["path"]
+        reference = read(work / "patcher" / rel / "profile.json")["reference_collection_sha256"]
         collection = out / "BootKernelExtensions.kc"
         final = sha(collection) if collection.is_file() else "unavailable"
         print("GG_FINAL_BIND: reference BootKC=%s final BootKC=%s mode=failed" % (reference, final), file=sys.stderr)

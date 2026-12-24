@@ -51,10 +51,11 @@ type FinalBinderRecord struct {
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-func (rec FinalBinderRecord) validate() error {
-	if rec.Schema != 1 || !isSHA(rec.BootKCSHA) || rec.KernelUUID != kernelUUID ||
+func (rec FinalBinderRecord) validate(build string) error {
+	recipe := kernelRecipes[build]
+	if rec.Schema != 1 || !isSHA(rec.BootKCSHA) || rec.KernelUUID != recipe.uuid ||
 		len(rec.BootKCUUID) != 32 || !isSHA(rec.BootKCUUID+rec.BootKCUUID) ||
-		rec.Recipe != recipePath || !isSHA(rec.UnsignedKextSHA) || !isSHA(rec.SignedKextSHA) ||
+		rec.Recipe != recipe.path || !isSHA(rec.UnsignedKextSHA) || !isSHA(rec.SignedKextSHA) ||
 		(rec.Restamped && (rec.Mode != "binder-only" || !isSHA(rec.TableSHA))) ||
 		(!rec.Restamped && rec.UnsignedKextSHA != rec.SignedKextSHA) {
 		return errors.New("invalid final BootKC, recipe or kext signature record")
@@ -74,10 +75,10 @@ func (rec FinalBinderRecord) validate() error {
 			return errors.New("missing reference binding refusal")
 		}
 	default:
-		return errors.New("expected binder or binder-only for 26B131")
+		return errors.New("expected binder or binder-only for " + build)
 	}
 	for _, manifest := range []finalEFIManifest{rec.UpstreamManifest, rec.DeliveryManifest} {
-		if manifest.Build != DefaultBuild || manifest.KernelCollectionSHA != rec.BootKCSHA ||
+		if manifest.Build != build || manifest.KernelCollectionSHA != rec.BootKCSHA ||
 			!isSHA(manifest.Files["EFI/OC/config.plist"]) {
 			return errors.New("EFI manifest does not describe the final collection")
 		}
@@ -109,7 +110,7 @@ func (s *generatedSession) finalBinder(w http.ResponseWriter, r *http.Request) {
 		generatedHTTPError(w, err)
 		return
 	}
-	if err := record.validate(); err != nil {
+	if err := record.validate(s.build); err != nil {
 		generatedHTTPError(w, fmt.Errorf("GG_FINAL_BIND: %w", err))
 		return
 	}
@@ -122,7 +123,7 @@ func (s *generatedSession) finalBinder(w http.ResponseWriter, r *http.Request) {
 	valid := false
 	switch record.SourceMode {
 	case "manual-r44":
-		valid = s.key == "" && record.Fingerprint == "" && len(s.manual) == len(generatedPins)
+		valid = s.build == DefaultBuild && s.key == "" && record.Fingerprint == "" && len(s.manual) == len(generatedPins)
 	case "generated-candidate":
 		valid = s.hit && s.staged == "" && record.Fingerprint == s.key
 	case "on-donor":
@@ -214,7 +215,7 @@ func (b *LoopbackBridge) VerifyAndCommit(ctx context.Context, efi string) error 
 	if !rejectedCandidate {
 		if checkBase, err := os.OpenRoot(basePath); err == nil {
 			if groupRoot, err := openGeneratedDir(checkBase, key); err == nil {
-				existingValid = validateGenerated(ctx, groupRoot, key, true) == nil
+				existingValid = validateGenerated(ctx, groupRoot, key, s.build, true) == nil
 				_ = groupRoot.Close()
 			}
 			_ = checkBase.Close()

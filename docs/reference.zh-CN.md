@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) 完整技术参考与命令行手册
 
-本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate`（`0.1.0-alpha.8`）的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
+本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.10` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
 
 ---
 
@@ -12,7 +12,7 @@
 
 ### 1. 插件身份与宿主接口契约
 
-- **清单标识**：`schema: 1`，插件 ID `reims.goldengate`，版本 `0.1.0-alpha.8`，目标平台 `windows-x64`。
+- **清单标识**：`schema: 1`，插件 ID `reims.goldengate`，版本见 [plugin.json](../plugin.json)，目标平台 `windows-x64`。
 - **宿主兼容性（零主仓 PR 依赖）**：直接兼容公版 `Reims-Go`（`pluginApi ^1.2.0`、`uiApi ^2.1.0`、`bridgeApi ^1.0.0`），无需等待上游主仓库合入额外 PR。
 - **双组件结构**：
   - 原生 L3 可执行文件 `bin/reims-goldengate.exe`：同时承担 Reims-Go 标准 JSON-RPC Sidecar 与终端前台直连 CLI。
@@ -23,7 +23,10 @@
 
 ### 2. 固定系统目标与实验性局限
 
-- **目标系统**：macOS `27.2.1`（构建号 `26B131`）。
+- **供体构建与导入**均可选择 macOS 27.2.1（`targetBuild=26B131`，默认）或 27.3（`targetBuild=26C62`，实验性）。若省略构建号，CLI 和 RPC 优先读取 `ipswPath` 指向的本地固件。未传本地固件时默认使用 `26B131`，自动下载 27.3 时请显式指定 `26C62`。构建号与本地固件不一致时会报错。
+- **导入**需要已制好的 x86_64 系统盘及配套引导。插件登记所选版本，不读取盘内系统版本，也不会原地升级。
+- 导入 27.3 时会从 EFI 目录或 OpenCore 镜像中检查 `HaoExec.kext` 的内核绑定。需要使用已绑定到 `26C62` 内核的 x86_64 版本（HAOI v3）。27.2.1 的引导和刚编译、尚未绑定的驱动都无法通过这一步。
+- **27.3 验证范围**。插件使用独立的 Intel Tahoe `25G342` 供体副本完成制盘。新虚拟机使用 Reims 运行时 `65fd933`、NVMe、4 个虚拟 CPU 和 6 GiB 内存。执行 `launch-vm` 后进入设置助手的语言选择页，vGPU 输出 1920×1080 画面，键盘有响应。另一块 27.3 实验盘进入过桌面，当时在本机未复现 Dock 闪烁。应用兼容性仍待验证。
 - **供体系统**：x86-64 macOS 26 Tahoe `26.7.3`（构建号 `25G342`）。
 - **实验测试版边界**：x86-64 Golden Gate 混合架构环境属于实验预览路线，存在已知系统级兼容性瑕疵（例如「系统设置」侧边栏部分 SF Symbols 矢量图标缺失、部分应用不稳定），仅供尝鲜、测试与开发研究。
 
@@ -33,7 +36,7 @@
 - **不打包任何 Apple 专有资产**：插件发布归档中不包含任何 Apple 系统镜像、KDK、Apple kext、`BootKernelExtensions.kc`、Rosetta/dyld 缓存或专有密钥字面量；所有 Apple 输入与本机生成的修补缓存严格留存在用户本机。
 - **许可证归属**：
   - 本插件仓库基于 [Apache-2.0](../LICENSE) 开源；
-  - `lythka/hao-patcher` 与 `lythka/hao-runtime` 原创脚本遵循 MIT 许可，同时保留 OpenCore、Lilu、CryptexFixup、VirtualSMC 与 MacKernelSDK 原始许可声明；
+  - `lythka/hao` 与 `lythka/hao-runtime` 原创脚本遵循 MIT 许可，同时保留 OpenCore、Lilu、CryptexFixup、VirtualSMC 与 MacKernelSDK 原始许可声明；
   - `IntelCommpage` 改编自 Apple XNU 并在供体本机编译；完整 APSL 2.0 声明与说明位于上游 `hao-patcher` 源码文件（`tools/kernel-fixes/vendor/XNU/APPLE_LICENSE` 与 `tools/kernel-fixes/NOTICE.md`），本地生成缓存 `provenance.json` 记录 `APPLE_LICENSE` 的 SHA-256 摘要及来源指针（`hao-patcher/tools/kernel-fixes/NOTICE.md`、`hao-patcher/tools/kernel-fixes/vendor/XNU/APPLE_LICENSE (APSL 2.0)`）；
   - `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）直接从 Dortania 官方发布源下载至本地 `<pluginDataDir>/cache/` 并遵循其原始发行许可；
   - Tahoe `25G342` KDK 仅由用户手动从 Apple Developer Downloads 获取并留存在本机。
@@ -80,27 +83,27 @@
 
 ### 1. 三模式输入契约对照表
 
-| 模式 | 内核修补材料与 `PatcherSupportPkg 2.0.5` | Tahoe `25G342` KDK | 停机供体（`25G342`）与 `26B131` IPSW | 模式专属输入与引导/固件规则 |
+| 模式 | 内核修补材料与 `PatcherSupportPkg 2.0.5` | Tahoe `25G342` KDK | 停机供体（`25G342`）与目标版本 IPSW | 模式专属输入与引导/固件规则 |
 | :--- | :--- | :--- | :--- | :--- |
-| **从供体构建（默认模式，不传 `releaseManifestPath`）** | 自动准备（无需手工准备 `cache/source-inputs/`）：自动从 Dortania 获取 `Universal-Binaries.dmg`，在供体编译核验 7 项开源辅助工具与 3 项内核修补材料，并原子缓存至 `cache/generated-source-inputs/<fingerprint>/` | **必需**（显式 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**：停机 `25G342` 供体 + 本地/缓存 `26B131` IPSW，或显式开启自动下载 IPSW（`downloadIPSW=true`） | 其余固定公开归档、独立版 `CPython 3.14.10` 与 Tahoe `InstallAssistant.pkg` 自动缓存至 `<pluginDataDir>/cache/` |
-| **从供体构建（自定义 Release Manifest 模式）** | 按发布清单合同执行（跳过 `cache/source-inputs/` 与 `generated-source-inputs/`；若 `downloads` 含 `row == "psp_2.0.5"`，须在清单同目录提供匹配本地文件） | **必需**（显式 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**：停机 `25G342` 供体 + 本地/缓存 `26B131` IPSW，或 `downloadIPSW=true` | 匹配固定 `hao-patcher` 提交的 `generic-26B131` 清单（`releaseManifestPath`）+ SSH 签名（`releaseSigPath`，或显式 `allowUnsignedRelease=true`）+ 清单同目录常规附件 |
+| **供体构建（内置配方）** | 自动准备 PSP、7 项辅助工具和 3 项内核修补材料。修补材料按构建号及供体指纹缓存 | **必需**，通过 `kdkPath` 或规范缓存提供 | 停机的 `25G342` 供体及所选版本的 IPSW。可使用本地文件、规范缓存或 `downloadIPSW=true` | 两个目标共用 Tahoe 安装包与独立版 CPython。27.3 只需 `26C62` 固件，不需要 27.2.1 的 IPSW 或手工修补组 |
+| **从供体构建（自定义 Release Manifest，仅 27.2.1）** | 按发布清单合同执行（跳过 `cache/source-inputs/` 与 `generated-source-inputs/`；若 `downloads` 含 `row == "psp_2.0.5"`，须在清单同目录提供匹配本地文件） | **必需**（显式 `kdkPath` 或 `cachedKDKPresent == true`） | **必需**：停机 `25G342` 供体 + 本地/缓存 `26B131` IPSW，或 `downloadIPSW=true` | 匹配固定 `hao-patcher` 提交的 `generic-26B131` 清单（`releaseManifestPath`）+ SSH 签名（`releaseSigPath`，或显式 `allowUnsignedRelease=true`）+ 清单同目录常规附件 |
 | **导入已有磁盘（`import`）** | **不需要** | **不需要** | **不需要**供体；`ipswPath` 可选（传入时校验受支持版本并记录来源文件名） | 已有磁盘 `diskPath`（`qcow2`/`img`/`vmdk`/`raw`）+ `openCorePath`（`qcow2`/`img`/`raw`）或 `efiDir`（包含 `EFI/` 子目录的**上一级父目录**）至少一项；可选 `ovmfDir` 与 `injectReimsGPU`（见下方注记） |
 
 > [!IMPORTANT]
 > **空缓存 IPSW 下载与 `import` 注入/固件差异说明**
-> 1. **自动下载 IPSW 默认关闭**：当 `<pluginDataDir>/cache/` 中尚无 `UniversalMac_27.2.1_26B131_Restore.ipsw` 时，必须在面板开启 **自动下载 macOS 27 IPSW** 或在 CLI 显式传 `downloadIPSW=true`，否则必须通过 `ipswPath` 提供本地 `26B131` IPSW。
+> 1. **自动下载 IPSW 默认关闭**。若缓存中尚无目标版本的固件，请提供本地 `ipswPath`，或在面板开启下载、在 CLI 指定 `downloadIPSW=true`。两种来源互斥。27.3 只支持内置配方，传入 `releaseManifestPath` 会报错。
 > 2. **`import` 的 `injectReimsGPU` 双输入支持与 `efiDir` 层级约定**：`efiDir` 必须指向**包含 `EFI` 子目录的上一级目录**（其下须存在 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist`，`import` 另要求 `EFI/OC/Kexts/HaoExec.kext`；切勿直接传 `EFI` 子目录本身，否则会多拼一层 `EFI/` 导致查找失败；`repair-opencore` 共用同一父目录层级约定）。只要当前激活的 `reims-vgpu` 运行时已具备预编译 Reims GPU kext，导入模式既支持从 `efiDir` 注入驱动，也支持从**可提取 EFI 的 `OpenCore` 镜像**（`openCorePath`）提取并重建注入。
 > 3. **GUI 面板与直连 CLI 的 `import` OVMF 规则差异**：直连 CLI 后端导入 `openCorePath` 时，可从显式 `ovmfDir` 或镜像同目录读取 `OVMF_CODE.fd` / `OVMF_VARS.fd`（开启 `injectReimsGPU` 重建且镜像同目录固件不全时可回退使用运行时固件）；而当前 GUI 面板只要选择了 **OpenCore 引导镜像** 且未同时选择 **EFI 目录** 配合开启 **注入 Reims GPU 驱动（kext）**（需运行时 kext 就绪）重建，字段即变为 **配套 OVMF 目录（必选）** 并要求显式指定（其余情况下显示为 **配套 OVMF 目录（可选）**）。
 
 ### 2. 固定资产清单（`manifest.go`）
 
-以下下载条目、版本/提交与 SHA-256 为本地硬编码冻结契约（其中 `kdk` 链接为 Apple Developer 搜索页，需用户手动登录下载）：
+每次构建只选择一行 `restore-ipsw`。27.2.1 下载 `hao-runtime`，27.3 使用插件内嵌的运行时材料并另取 `e3-port` 和 `compat-locators`。两个版本的 KDK 都须手动从 Apple Developer 获取。
 
 | ID | 文件名或项目 | 固定版本 / 提交 | 精确字节数 | SHA-256 | 官方来源 |
 | :--- | :--- | :--- | ---: | :--- | :--- |
 | `donor-python` | `cpython-3.14.10+20261201-x86_64-apple-darwin-install_only.tar.gz` | `3.14.10+20261201` | `27,186,538` | `a64526ad7a225fc47b48b299f537f9abccbc615709c6fa4eb0c4d97d4543af03` | [GitHub Release](https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.14.10%2B20261201-x86_64-apple-darwin-install_only.tar.gz) |
-| `hao-patcher` | `lythka/hao-patcher` | `dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc` | 清单未固定 | `c2115965f3933a8ec0b4775d4beaac52564188ae98b1251dac571776b6e88e64` | [GitHub Archive](https://github.com/lythka/hao-patcher/archive/dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc.tar.gz) |
-| `hao-runtime` | `lythka/hao-runtime` | `v0.0.1-beta.1 (497f12609b76)` | 清单未固定 | `d5b3f8dddb30cb289810624240411ae6d6a28448ed3597404fb92edfaacfbdc2` | [GitHub Release](https://github.com/lythka/hao-runtime/releases/download/v0.0.1-beta.1/hao-runtime-26B131-497f12609b76-public.tar.gz) |
+| `hao-patcher` | `lythka/hao` | `dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc` | `7,303,031` | `0b85711eadfb0ccdb796d34ac2457c03e9f523121b29793e2c2cd9b8e7b074e4` | [GitHub Archive](https://github.com/lythka/hao/archive/dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc.tar.gz) |
+| `hao-runtime` | `lythka/hao-runtime` (仅 27.2.1) | `v0.0.1-beta.1 (497f12609b76)` | 清单未固定 | `d5b3f8dddb30cb289810624240411ae6d6a28448ed3597404fb92edfaacfbdc2` | [GitHub Release](https://github.com/lythka/hao-runtime/releases/download/v0.0.1-beta.1/hao-runtime-26B131-497f12609b76-public.tar.gz) |
 | `opencore` | `OpenCorePkg` | `1.0.5` | 清单未固定 | `2608743afe81001114a85b6fba6555edbc43813b82538e1f70220aeb0662d8be` | [GitHub Release](https://github.com/acidanthera/OpenCorePkg/releases/download/1.0.5/OpenCore-1.0.5-RELEASE.zip) |
 | `lilu` | `Lilu` | `1.7.2` | 清单未固定 | `53967d7dcfaab01023a33df2e969a89522f13d6654a6a56ac4711b62dabf3ab8` | [GitHub Release](https://github.com/acidanthera/Lilu/releases/download/1.7.2/Lilu-1.7.2-RELEASE.zip) |
 | `cryptexfixup` | `CryptexFixup` | `1.0.5` | 清单未固定 | `25041d94a0fe9a0261caf0ba89b36dfcb21682bf3c697a34bcaddc839576ab30` | [GitHub Release](https://github.com/acidanthera/CryptexFixup/releases/download/1.0.5/CryptexFixup-1.0.5-RELEASE.zip) |
@@ -108,26 +111,34 @@
 | `ipsw` | `blacktop/ipsw` | `3.1.737` | 清单未固定 | `a871dfbd55fef19dd433bb46964460c97fa9eeb4ee7ec8c5c29934209dc79c6e` | [GitHub Release](https://github.com/blacktop/ipsw/releases/download/v3.1.737/ipsw_3.1.737_macOS_universal.tar.gz) |
 | `psp_2.0.5` | `Universal-Binaries.dmg` | `2.0.5` | `853,972,480` | `1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3` | [GitHub Release](https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg) |
 | `restore-ipsw` | `UniversalMac_27.2.1_26B131_Restore.ipsw` | `26B131` | `25,595,954,706` | `233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f` | [Apple CDN](https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw) |
+| `restore-ipsw` | `UniversalMac_27.3_26C62_Restore.ipsw` | `26C62` | `25,967,679,363` | `4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87` | [Apple CDN](https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84/UniversalMac_27.3_26C62_Restore.ipsw) |
+| `e3-port` | `e2-to-e3.patch` | `155bb806981836525619c5c60e607b96ad487b95` | `1,817,542` | `37840e65064652e9ceb4ef1332017b8280f22d4451d2cb06e5693e27b7a33026` | [固定源码](https://raw.githubusercontent.com/StefanAlMare/GoldenGate-HAO/155bb806981836525619c5c60e607b96ad487b95/golden-gate/installer/e3-source/sources/e2-to-e3.patch) |
+| `compat-locators` | `compat-locators.json` | `63b057bdd84307c0dba9582d0945977cafe4d1f2` | `7,722` | `087f7f338b61b42f42f43ceca004a7a59cd3975f16eeb801481f6fd6653c27b8` | [固定源码](https://raw.githubusercontent.com/lythka/hao/63b057bdd84307c0dba9582d0945977cafe4d1f2/cryptex/seal/cachefix/data/compat-locators.json) |
+| `guest_runtime273.tar.gz` | 插件内嵌的 HAO 运行时材料 | `26C62` | `3,304,937` | `0c41f0214bf7c0e4a97fd23c55d7f608f8fa0549180366fd3fc5291c8083181d` | [guest_runtime273.py](../internal/goldengate/guest_runtime273.py) |
 | `kdk` | `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` | `25G342` | 清单未固定（约 `1.10 GiB`） | `219f27c7e039b6ab3426496e0d5852d55a31d00b3d3984d855cba04377c5dba0` | [Apple Developer](https://developer.apple.com/download/all/?q=25G342) |
 | `tahoe-installer` | `InstallAssistant.pkg` | `25G342` | `18,388,869,343` | `3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3` | [Apple CDN](https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg) |
 | `hfsplus` | `OcBinaryData HfsPlus.efi` | `c2a98980d30e39a571a2843ab26aa8d2b9188094` | 清单未固定 | `a55b5fff36578864ba6792c4c6369c71f6f35b61dd5a853ddf8583cd36c31d8f` | [GitHub Raw](https://raw.githubusercontent.com/acidanthera/OcBinaryData/c2a98980d30e39a571a2843ab26aa8d2b9188094/Drivers/HfsPlus.efi) |
 
-此外，默认源码构建还严格冻结 `hao-runtime` 配套 `codeid` 提交 `33a0a0404d3f5c3008c79e295026ea99bee563eb` 以及确定性源码归档 `common/oclp_source`（SHA-256 `ff509df01f179a2d4281372115d6e637a11fa76e2fb7cdb1c643b30f9fc91e08`）。所有 HTTP/HTTPS 自动下载均支持 `.part` HTTP `Range` 断点续传并在落盘前严格核验 SHA-256（校验失败的 `.part` 自动清理）；其中 `psp_2.0.5`（`Universal-Binaries.dmg`）与 `donor-python`（独立版 `CPython 3.14.10`）在落盘前还额外强制校验固定字节数，其余清单中的精确字节数（如 `restore-ipsw`、`tahoe-installer`）用于磁盘空间预算。
+27.3 在隔离供体中从所选 IPSW 还原运行时所需的 Apple 组件，检查目标系统构建号及 x86_64 共享缓存 UUID，再核验重建产物。运行时清单 SHA-256 为 `759c92ccf1385d5f74e0f96cd5270237c3818af932da7f428351e32aa8926d5d`，完整目录按 `pipeline/lock.py` 计算的 SHA-256 为 `029f0b896aa40b9049c9268c6004feb615444da8acd24abc00153b59a2168ba7`。
+
+此外，默认源码构建还严格冻结 `hao-runtime` 配套 `codeid` 提交 `33a0a0404d3f5c3008c79e295026ea99bee563eb` 以及确定性源码归档 `common/oclp_source`（SHA-256 `ff509df01f179a2d4281372115d6e637a11fa76e2fb7cdb1c643b30f9fc91e08`）。插件按固定的 SHA-256 校验下载归档。资产 ID `hao-patcher` 现在指向 `lythka/hao`。仓库改名使归档顶层目录和整包摘要发生变化，Git 提交相同，剥去顶层目录后逐项核对的 2,784 个条目均一致。
+
+HTTP 下载支持 `.part` 文件与 `Range` 断点续传。Git 源码拉取单独进行。空缓存预检中曾发生 Git 传输中断。Alpha.10 遇到可识别的 Git 传输中断时，会改用 HTTP/1.1 重试一次。若仍失败，请检查 GitHub 连通性与代理设置后重新构建。
 
 ### 3. 白名单受控重封、指纹缓存与整组复用优先级
 
 - **`PatcherSupportPkg 2.0.5` 解析顺序**：优先校验规范路径 `<pluginDataDir>/cache/Universal-Binaries.dmg`（大小与 SHA-256 匹配即直接复用）→ 未命中时检查旧路径 `<pluginDataDir>/cache/source-inputs/Universal-Binaries.dmg`（若大小与 SHA-256 匹配，验证后原子复制到规范路径，原 `cache/source-inputs/` 目录保持只读不变）→ 仍缺失或无效时从 Dortania 官方源下载。
-- **`14/14` 冻结锁与白名单受控重封**：由于供体本机 CLT SDK 编译产出的 Mach-O 字节随工具链版本存在预期差异，默认构建**仅在 `/Volumes/GGScratch` 临时构建树内**，对以下严格白名单执行受控锁行重封：
-  - **7 项同源编译开源辅助工具**：`common/ripatch`、`golden/26B131/display_state_shim`、`golden/26B131/corewifi_compat`、`golden/26B131/windowserver_filter_shim`、`25G342/corespotlight_compat_shim`、`common/codeid_carrier`、`common/fl`。
+- **供体编译产物的校验**。编译器或 SDK 版本可能影响生成文件的字节。内置配方只允许在临时构建目录内，核验后更新以下材料的锁定摘要。
+  - **7 项同源编译开源辅助工具**：`common/ripatch`、`golden/<targetBuild>/display_state_shim`、`golden/<targetBuild>/corewifi_compat`、`golden/<targetBuild>/windowserver_filter_shim`、`25G342/corespotlight_compat_shim`、`common/codeid_carrier`、`common/fl`。
   - **3 项供体现场内核修补材料**：`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`。
   各白名单产物按其实际产物类型执行对应校验：可执行程序与动态库核验文件类型、Mach-O 架构/切片与 ad-hoc `codesign --verify --strict --all-architectures`，动态库另核验安装名、链接依赖与 interpose/初始化段（**导出符号校验仅针对配置了目标符号清单的动态库**，即 `display_state_shim` 与 `corewifi_compat`），并执行适用功能探针（其中 `common/fl` 核验 `minos 26.0` 与 entitlements，并单独执行私有 `2048 MiB` / `2 GiB` APFS System/Data 卷组的真实 `set`/`get` firmlink 读写探针）；`common/codeid_carrier` 核验固定源码、`carrier.o`、静态归档 `libhao_codeid.a` 成员对象与 `build.json` 摘要，并记录各对象可读出的 Mach-O 部署版本加载命令（缺失时记为 `unspecified`）；3 项内核修补材料分别核验 C++ 头文件摘要（`intel_commpage_abi.hpp`）、绑定 tar 载荷与 profile 核对（`kernel_repair_binding.tar`）以及 `IntelCommpage.kext` Mach-O/签名/`__DATA,__ic_table` 完整性（`kernel_repair_efi.tar`），全部通过后才经 `pipeline/lock.py` 更新对应锁行摘要并在宿主记录 provenance。宿主外部下载锁与已签名发布清单绝不修改；任何非白名单锁差异立即中止构建并丢弃临时树。
 - **原子 `<fingerprint>` 生成缓存**：首次冷构建在供体离线链接引导 `BootKernelExtensions.kc` 并编译交叉核验 3 项修补材料；在本轮目标盘最终 `BootKernelExtensions.kc` 绑定与导出 EFI 归档/kext 签名全部通过后，宿主将整组文件（`provenance.json`、`kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`）原子提交至 `<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/`（`<fingerprint>` 为宿主+供体系统/工具链固定身份的 64 字符小写十六进制 SHA-256）。
 - **整组候选复用优先级（严禁跨组混用单文件）**：
-  1. **`manual-r44`**：`<pluginDataDir>/cache/source-inputs/` 下 `kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`、`Universal-Binaries.dmg` 四件齐全且通过校验（全程只读；缺件或不合锁时记录原因并降级至下一候选）。
-  2. **`generated-candidate`**：`<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/` 精确匹配当前供体指纹（跳过引导 KC 链接与修补编译，但目标盘装配、目标 KC 绑定、kext 签名与 EFI 校验在每次构建时照常执行）。
+  1. **`manual-r44` (仅 27.2.1)**：`<pluginDataDir>/cache/source-inputs/` 下 `kernel_repair_efi.tar`、`kernel_repair_binding.tar`、`intel_commpage_abi.hpp`、`Universal-Binaries.dmg` 四件齐全且通过校验（全程只读；缺件或不合锁时记录原因并降级至下一候选）。
+  2. **`generated-candidate`**：`<pluginDataDir>/cache/generated-source-inputs/<fingerprint>/` 精确匹配所选构建号和当前供体指纹（跳过引导 KC 链接与修补编译，但目标盘装配、目标 KC 绑定、kext 签名与 EFI 校验在每次构建时照常执行）。
   3. **`on-donor`**：在 Tahoe `25G342` 供体现场编译生成。
 
-### 4. 自定义 Release Manifest 合同
+### 4. 自定义 Release Manifest 合同（仅 27.2.1）
 
 - 传入与固定 `hao-patcher` 提交（`dde50c388e6e87c9dc7d1c97c12ddd36e74bc3fc`）匹配的 `generic-26B131` 清单（`releaseManifestPath`）。
 - **签名要求**：默认强制校验配套 SSH 签名文件（`releaseSigPath`）；除非显式传 `allowUnsignedRelease=true`，未签名清单一律拒绝。
@@ -136,13 +147,13 @@
 
 ### 5. 四个构建工作阶段与进度映射
 
-在下载缓存就绪且无修补缓存的条件下，首次端到端冷构建通常耗时 **约 1.5–2 小时**（实测约 **2 小时 11 分** / `7,859.5s`，未计首次网络下载时间）：
+使用预热的下载缓存、本地 IPSW 和 KDK，27.3 的一次 `build` 实测耗时 **4,758 秒（1 小时 19 分 18 秒）**。此前 27.2.1 在已有下载缓存、没有可复用修补组时实测耗时 7,859.5 秒。两次记录均未计入首次从零下载所有材料的时间。
 
 | 阶段 | 宿主进度区间 | 核心执行动作与里程碑 |
 | :--- | :--- | :--- |
 | `download` | `0% – 20%` | 预检各卷可用空间与本地 KDK/IPSW，在 Windows 宿主端下载/HTTP `Range` 续传缺失缓存并校验 SHA-256（PSP 与独立 CPython 额外核验固定字节数；单文件进度按 `1/5` 折算并受全局单调递增保护）。 |
-| `prepare` | `25% – 50%` | `25%` 拉起只读快照供体，`30%` 等候 SSH 就绪；供体 download/prepare 事件按 `30 + percent/5` 映射（日志里程碑：`35` 开源工具编译重封、`36` firmlink 探针、`37` bootstrap 输入、`38` userspace/内核、`39` bootstrap KC 链接、`49` `make-on-mac` 14/14 核验、`50` `stage-kit` 暂存；命中已验证缓存时跳过现场生成）。 |
-| `assemble` | `50% – 75%` | 供体事件按 `50 + percent/4` 映射（日志里程碑：`51` 开始、`52` GPT+APFS 分区、`54` System 写入、`56` APFS 卷组、`58` firmlink 与 Intel 驱动、`59` Preboot/Recovery/OpenCore、`60` 硬件覆盖、`61` KC/Cryptex、`63` cache 构建、`65` cache 安装、`67` Preboot 更新与快照封存、`68` 后置补丁与 `finalBinder`、`69` 导出 EFI 并核验 `IntelCommpage` 签名）。 |
+| `prepare` | `25% – 50%` | 启动供体快照并连接 SSH。27.3 先准备目标内核及用户空间，重建并校验 HAO 运行时。随后核验工具、firmlink 与修补材料。命中已验证的生成缓存时跳过修补组编译。最后由 `make-on-mac` 核对材料并暂存工具包。 |
+| `assemble` | `50% – 75%` | 供体事件按 `50 + percent/4` 映射（日志里程碑：`51` 开始、`52` GPT+APFS 分区、`54` System 写入、`56` APFS 卷组、`58` firmlink 与 Intel 驱动、`59` Preboot/Recovery/OpenCore、`60` 硬件覆盖、`61` KC/Cryptex、`63` cache 构建、`65` cache 安装、`67` Preboot 更新与快照封存、`68` 后置补丁与 `finalBinder`、`69` 导出 EFI 并核验 `IntelCommpage` 签名，27.3 另验 `HaoExec` 绑定）。 |
 | `upload` | `75% – 95%` | 回传事件按 `75 + percent/10` 映射（常见 EFI 回传 `84%`、`85%`）；`90%` 收尾供体盘与 EFI 并关停销毁临时供体、`92%` 校验 EFI 归档与内部 kext 签名并原子提交生成缓存、`95%` 在 Reims-Go 导入注册锁定虚拟机；注册成功后到达终态 `complete`（`100%`）。 |
 
 ---
@@ -169,15 +180,23 @@
 
 ### 2. 下载体积、手工 KDK 与可回收缓存体积区分
 
-1. **核心自动下载项（默认构建模式、空缓存前提下：全量 4 件 vs 本地外部 IPSW 3 件）**：在默认构建模式（未传 `releaseManifestPath`）且初始缓存为空时，开启 `downloadIPSW=true` 会自动下载并缓存全部 4 件固定大小核心项——`UniversalMac_27.2.1_26B131_Restore.ipsw`（`23.84 GiB`）+ Tahoe `InstallAssistant.pkg`（`17.13 GiB`）+ Dortania `Universal-Binaries.dmg`（`0.80 GiB`）+ 独立版 `CPython 3.14.10`（`26 MiB`）——精确合计 **`44,865,983,067` 字节（`41.78 GiB`，约 `41.8 GiB` / `44.9 GB`）**（加上小型固定开源归档首次全网下载约 **44 GB**）；若在默认构建模式下通过 `ipswPath` 指定外部本地 IPSW，该 IPSW 原地校验而不拷入 `<pluginDataDir>/cache/`，其余 3 件核心下载项合计 **`19,270,028,361` 字节（约 `17.95 GiB` / `19.27 GB`）**（注：自定义 Release Manifest 模式即便开启 `downloadIPSW=true`，也会跳过默认 PSP 与 Tahoe 安装包下载）。
-2. **手工本地 KDK**：`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（约 **`1.10 GiB`**），必须由用户手动下载，插件绝不自动下载，且**不在 `downloads` 清理范围内**。
-3. **清理可回收体积**：`downloads` 除上述缓存在 `<pluginDataDir>/cache/` 的大体积项外还包含其余小型固定开源归档，而 `all` 同时汇总 `downloads`、`partial`、`generated` 与 `staleWorkspaces` 四桶——因此 4 件核心下载总量（`41.78 GiB` / 约 `41.8 GiB`）**不是** `downloads` 或 `all` 的硬上限，实际可回收字节数以 `status.cacheSummary`（及面板缓存卡片实时估算）为准。
+下表统计内置配方在空缓存时具有固定字节数的下载项。两个目标版本共用 Tahoe 安装包、PSP、独立 CPython 和 `lythka/hao` 源码归档，27.3 还包含 E3 补丁与兼容性数据。未固定大小的归档及 Git 拉取流量另计。
+
+| 目标系统 | 自动下载 IPSW | 使用外部本地 IPSW |
+| :--- | ---: | ---: |
+| 27.2.1 (`26B131`) | 44,873,286,098 B (41.79 GiB) | 19,277,331,392 B (17.95 GiB) |
+| 27.3 (`26C62`) | 45,246,836,019 B (42.14 GiB) | 19,279,156,656 B (17.96 GiB) |
+
+外部本地 IPSW 原地校验，不复制进缓存。27.2.1 的自定义清单模式跳过默认 PSP 与 Tahoe 安装包下载。
+
+- **手工本地 KDK**：`Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（约 **`1.10 GiB`**），必须由用户手动下载，插件绝不自动下载，且**不在 `downloads` 清理范围内**。
+- **实际可清理容量**以 `status.cacheSummary` 为准，包含两个版本的下载、部分下载、生成缓存与过期工作区。
 
 ### 3. `clear-cache` 五种 `scopes` 与 `os.Root` 安全边界
 
 | `scopes` 值 | 扫描路径与命中规则 |
 | :--- | :--- |
-| `downloads` | `<pluginDataDir>/cache/` 顶层普通文件，文件名匹配 `manifest.go` 固定资产名或下载 URL 末段，**显式排除 `kdk`**。注意：**若用户手动将 `UniversalMac_27.2.1_26B131_Restore.ipsw` 复制到 `<pluginDataDir>/cache/` 并保持同名，同样在 `downloads` 清理范围内**；存放在其他目录的外部文件绝不触碰。 |
+| `downloads` | 匹配两个构建版本清单的顶层缓存文件，排除 KDK。手动复制到缓存并使用规范文件名的两版 IPSW 也在清理范围内。其他目录中的外部 IPSW 不受影响。 |
 | `partial` | `<pluginDataDir>/cache/` 顶层后缀匹配 `*.part` 的普通文件。 |
 | `generated` | `<pluginDataDir>/cache/generated-source-inputs/` 真实目录整棵树（手工只读目录 `cache/source-inputs/` 不在任何扫描桶内）。 |
 | `staleWorkspaces` | `<pluginDataDir>/goldengate-*` 顶层真实目录，且顶层必须包含**大小为 `0` 字节的普通文件 `.goldengate-workspace`**（仅有 `donor` 或 `EFI.tar.gz` 而无该零字节标记的目录不归入此桶；自定义外部 `workDir` 不遍历）。 |
@@ -222,17 +241,18 @@
 ### 3. 全部 14 条命令完整规范
 
 `build` 与 `import` 共用参数规则：
+- `targetBuild`（可选）支持 `26B131` 和 `26C62`。有本地 IPSW 时可以省略，由固件推断。没有本地 IPSW 时默认使用 `26B131`。
 - `name`（必填）：以字母或数字开头，长度 `1–64`，允许字母、数字、`.`、`_`、`-`，不能以句点结尾，禁止 Windows 保留设备名（`CON`、`PRN`、`AUX`、`NUL`、`COM1–9`、`LPT1–9`）。
 - `operationId`（可选）：语法规则同上，大小写不敏感判重且绝不覆盖已有记录；省略时自动生成 `op-…`。
 - 硬件与运行参数：`dataRoot`、`targetDir`（默认 `<dataRoot>/data/reims-ctl/vms/<name>`，支持 `REIMS_CTL_DATA_DIR` 覆盖，显式指定 `targetDir` 时可保存在其他路径）、`ipswPath`、`cpus`（整数 `0–65535`，`0` 或省略交由运行时决定）、`memory`（如 `8G`、`8192M`，省略交由运行时决定）、`resolution`（如 `1920x1080`，省略交由运行时决定）、`gpu`（如 `auto` 或物理显卡名，空串不传给运行时）、`diskController`（`nvme` / `virtio` / `ahci`，空串默认 `nvme`；旧版不支持 `--disk-controller` 的运行时保留其创建的实际控制器，与请求不同时写入 `operation.result.diskControllerFallback`）、`injectReimsGPU`（布尔，CLI 与 `import` 省略默认 `false` 即 `vmware-svga`，面板「从供体构建」在预编译驱动就绪时默认 `true` 即 `reims-vgpu`）、`fixedDisplayMode`（布尔，默认 `false`；将固定客体像素开关持久化到 `.reims-go-custom-opencore.json`，仅对 `reims-vgpu` 虚拟机在支持 `display-fixed-mode` 的运行时经 `launch-vm` 启动时生效）、`logsEnabled`（布尔，默认 `false`；默认关闭客体诊断串口日志以启用日用安静模式，旧版不支持 `--logs` 的运行时在构建/导入时忽略该开关并回报实际值）、`showBootMenu`（可选布尔或 `"true"`/`"false"`；`build` 省略时默认 `false`，在最终目标成品 OpenCore 打包阶段写入 `Misc.Boot.ShowPicker = false` 与 `Misc.Boot.Timeout = 3` 自动跳过菜单，且绝不修改 Tahoe 供体快照 EFI；`import` 省略时保持导入 EFI 原有的 `ShowPicker` / `Timeout` 不变，显式传入 `false` 或 `true` 时分别写入 `ShowPicker=false, Timeout=3` 或 `ShowPicker=true, Timeout=15`）、`start`（布尔，默认 `false`）、`wait`（布尔，RPC 默认 `false`，直连 CLI 默认 `true`）。
-- `operation.result`（`BuildResult` / `ImportResult`）结果字段：`name`、`dir`、`diskPath`、`openCorePath`、`efiPath`、`reimsGPUInjected`、`fixedDisplayMode`、`logsEnabled`、`showBootMenu`（`*bool`，`omitempty`，反映实际打包后的启动菜单状态）、`zeroCopyTakeover`（同卷 `build` 成功零复制接管自产 `qcow2` 时为 `true`，外部 `import` 或回退复制时为 `false`）、`startError`、`diskControllerFallback`（`omitempty`），以及硬件概况 `diskController`、`cpus`、`memory`、`resolution`、`gpu`、`graphics`。
+- `operation.result`（`BuildResult` / `ImportResult`）结果字段：`build`、`name`、`dir`、`diskPath`、`openCorePath`、`efiPath`、`reimsGPUInjected`、`fixedDisplayMode`、`logsEnabled`、`showBootMenu`（`*bool`，`omitempty`，反映实际打包后的启动菜单状态）、`zeroCopyTakeover`（同卷 `build` 成功零复制接管自产 `qcow2` 时为 `true`，外部 `import` 或回退复制时为 `false`）、`startError`、`diskControllerFallback`（`omitempty`），以及硬件概况 `diskController`、`cpus`、`memory`、`resolution`、`gpu`、`graphics`。
 
 | 命令 ID | 清单标题（中文 / 英文） | 模式 | 参数、默认值与返回字段 |
 | :--- | :--- | :--- | :--- |
-| `status` | Golden Gate 状态 / Golden Gate status | 同步 | 可选 `dataRoot`。返回运行时兼容性、`displayFixedModeSupported`、`prebuiltKextsReady`、输入预检 7 字段、`spaceBudget`（含 `sameVolumeUsesZeroCopy: true`）、`cacheSummary`、`host`、`donors`、`lockedVMs`（含显示、日志与启动菜单状态及停机可改标志）及当前进程 `activeOperation`。 |
+| `status` | Golden Gate 状态 / Golden Gate status | 同步 | 可选 `dataRoot`、`targetBuild`。返回运行时兼容性、`displayFixedModeSupported`、`prebuiltKextsReady`、输入预检 7 字段、`spaceBudget`（含 `sameVolumeUsesZeroCopy: true`）、`cacheSummary`、`host`、`donors`、`lockedVMs`（含显示、日志与启动菜单状态及停机可改标志）及当前进程 `activeOperation`。 |
 | `pick-path` | 选择文件或目录 / Choose a file or directory | 同步 | 必填 `kind`（`file` 或 `dir`）；可选 `title`、`filter`、`initialPath`（默认 `""`）。打开原生 Windows 对话框，返回 `path`、`name`、`canceled`。 |
-| `inspect-ipsw` | 检查 IPSW / Inspect IPSW | 同步 | 必填 `ipswPath`。读取本地 Restore IPSW 的 `BuildManifest` 元数据，返回 `name`、`sizeBytes`、`version`、`build`、`supported`、`reason`（完整 SHA-256 在实际构建阶段核验）。 |
-| `build` | 构建 Golden Gate 虚拟机 / Build Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、默认 `false` 的 `showBootMenu`、`diskController`）。必填 `name`、`donorName`（大小写不敏感且不可与 `name` 相同）；可选 `sshUser`、`sshKeyPath`、`downloadIPSW`（默认 `false`）、`ipswPath`（与 `downloadIPSW=true` 互斥，均省略时读规范缓存）、`kdkPath`（省略读规范缓存）、`releaseManifestPath`、`releaseSigPath`、`allowUnsignedRelease`（默认 `false`）、`diskSizeGiB`（整数 `>= 80`，**CLI 省略默认 `80`，GUI 面板默认 `128`**）、`workDir`（省略默认 `<pluginDataDir>`）。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`、`zeroCopyTakeover`）。 |
+| `inspect-ipsw` | 检查 IPSW / Inspect IPSW | 同步 | 必填 `ipswPath`。读取 `Restore.plist` 或 `BuildManifest.plist`，返回 `name`、`sizeBytes`、`version`、`build`、`supported`（能识别该版本和构建号）、`canBuild`（支持供体构建）和 `reason`。独立 CLI 可加 `verify=true` 校验文件大小和完整 SHA-256，成功后返回 `sha256`。 |
+| `build` | 构建 Golden Gate 虚拟机 / Build Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、默认 `false` 的 `showBootMenu`、`diskController`）。必填 `name`、`donorName`（大小写不敏感且不可与 `name` 相同）；可选 `sshUser`、`sshKeyPath`、`downloadIPSW`（默认 `false`）、`ipswPath`（与 `downloadIPSW=true` 互斥，均省略时读规范缓存）、`kdkPath`（省略读规范缓存）、`releaseManifestPath`（仅 27.2.1）、`releaseSigPath`、`allowUnsignedRelease`（默认 `false`）、`diskSizeGiB`（整数 `>= 80`，**CLI 省略默认 `80`，GUI 面板默认 `128`**）、`workDir`（省略默认 `<pluginDataDir>`）。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`、`zeroCopyTakeover`）。 |
 | `import` | 导入 Golden Gate 虚拟机 / Import Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、省略时保留导入 EFI 原菜单设置的 `showBootMenu`、`diskController`）。必填 `name`、`diskPath`（`qcow2`/`img`/`vmdk`/`raw`）；`openCorePath`（`qcow2`/`img`/`raw`）与 `efiDir` **至少提供一项**（`efiDir` 须为包含 `EFI/` 子目录的**上一级目录**，其下含 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist` 与 `EFI/OC/Kexts/HaoExec.kext`）；可选 `ovmfDir`、`ipswPath`。`injectReimsGPU`（默认 `false`）在运行时预编译 kext 就绪时，**既支持 `efiDir` 也支持可提取 EFI 的 `openCorePath`**。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`，且外部磁盘固定复制 `zeroCopyTakeover: false`）。 |
 | `operation-status` | 操作进度 / Operation status | 同步 | 可选 `operationId`。省略或传空仅返回当前进程自身的 `running`/`canceling` 任务（封装为 `{"operation": <state\|null>}`，并刷新宿主 5 分钟空闲计时器）；显式传 `operationId` 可跨进程读取 `<pluginDataDir>/operations/<id>.json` 并返回 `{"operation": <state>}`（他进程活跃持有时 `cancelable: false`；不存在报 `-32004 GG_OPERATION_NOT_FOUND`，非法 ID 报 `-32602`）。 |
 | `cancel` | 取消操作 / Cancel operation | 同步（仅持有者） | **命令名固定为 `cancel`**（不存在 `cancel-operation`）。必填 `operationId`。仅发起该任务的进程可执行协作取消；其他进程调用会收到前往原面板或原终端按 `Ctrl+C` 的提示。 |
@@ -250,14 +270,18 @@
 
 **在 Windows PowerShell 中执行**（请将示例路径与名称替换为实际值；下例 `efiDir=E:\VM Files` 为包含 `EFI` 子目录的上一级目录，对应 `E:\VM Files\EFI\BOOT\BOOTx64.efi`、`E:\VM Files\EFI\OC\OpenCore.efi`、`E:\VM Files\EFI\OC\config.plist` 与 `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`）：
 
+以下示例使用插件 `0.1.0-alpha.10` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
+
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.8\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.10\bin\reims-goldengate.exe'
 
-& $gg --data-dir $dir status
-& $gg --data-dir $dir build operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=admin 'sshKeyPath=C:\Users\<user>\.ssh\id_ed25519' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' diskSizeGiB=128 diskController=nvme resolution=1920x1080 fixedDisplayMode=true logsEnabled=false showBootMenu=false injectReimsGPU=true
-& $gg --data-dir $dir import operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files' diskController=nvme fixedDisplayMode=true logsEnabled=false injectReimsGPU=true
+& $gg --data-dir $dir status targetBuild=26C62
+# 可选，校验本地固件的完整摘要
+& $gg --data-dir $dir inspect-ipsw 'ipswPath=D:\Downloads\UniversalMac_27.3_26C62_Restore.ipsw' verify=true
+& $gg --data-dir $dir build targetBuild=26C62 operationId=build-01 name=GoldenGate donorName=Tahoe sshUser=admin 'sshKeyPath=C:\Users\<user>\.ssh\id_ed25519' downloadIPSW=true 'kdkPath=E:\KDK\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' diskSizeGiB=128 diskController=nvme resolution=1920x1080 fixedDisplayMode=true logsEnabled=false showBootMenu=false injectReimsGPU=true
+& $gg --data-dir $dir import targetBuild=26C62 operationId=import-01 name=ImportedGG 'diskPath=E:\VM Files\disk.qcow2' 'efiDir=E:\VM Files' diskController=nvme fixedDisplayMode=true logsEnabled=false injectReimsGPU=true
 & $gg --data-dir $dir operation-status operationId=build-01
 & $gg --data-dir $dir launch-vm name=GoldenGate fixedDisplayMode=true
 & $gg --data-dir $dir set-vm-boot-menu name=GoldenGate showBootMenu=false
@@ -273,8 +297,8 @@ $gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.8\bin\reims-gol
 **在 Windows PowerShell 中执行**（`PATH` 已配置时可直接用下方的 `reims-go ...`；若 `reims-go` 不在 `PATH` 中，切到 Reims-Go 安装目录后须使用 `.\reims-go.exe ...`，或在任意目录使用 `& "C:\Path\To\Reims-Go\reims-go.exe" ...`）：
 
 ```powershell
-reims-go plugin run reims.goldengate status
-reims-go plugin run reims.goldengate inspect-ipsw ipswPath=D:\Downloads\UniversalMac_27.2.1_26B131_Restore.ipsw
+reims-go plugin run reims.goldengate status targetBuild=26C62
+reims-go plugin run reims.goldengate inspect-ipsw ipswPath=D:\Downloads\UniversalMac_27.3_26C62_Restore.ipsw
 reims-go plugin run reims.goldengate operation-status operationId=build-01
 reims-go plugin run reims.goldengate launch-vm name=GoldenGate
 reims-go plugin run reims.goldengate set-vm-boot-menu name=GoldenGate showBootMenu=false
@@ -297,9 +321,13 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 
 ## 六、`status` 预检与环境摘要字段
 
+`status targetBuild=26C62` 按 27.3 检查输入与空间预算。省略 `targetBuild` 时优先采用同一进程中正在运行的构建目标，否则使用 `26B131`。缓存汇总与清理覆盖两个目标版本。
+
 `status` 对全部输入材料与插件缓存目录保持纯只读无副作用（不创建 `<pluginDataDir>/cache/`、不启动供体、不解包归档、不发起网络请求，也不重复哈希 854 MB 的 PSP DMG）；唯一的宿主机目录副作用例外是：当解析到当前激活运行时且其运行时临时目录（`rt.TempDir`）尚不存在时，`status` 会尝试创建该目录（若创建失败，兼容性检查会将 `supported` 置为 `false` 并在 `reason` 返回对应错误）：
 
 ### 1. 输入材料预检 7 字段（兼容基线 + `alpha.4` 扩展）
+
+27.3 跳过旧 `manual-r44` 修补组检查。`sourceInputsDir` 为空字符串，`sourceInputsMissing` 为空数组。PSP 仍按独立规则查找与校验。
 
 | 字段名 | 类型 | 含义说明 |
 | :--- | :--- | :--- |
@@ -308,14 +336,14 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 | `sourceInputsError` | `string` | 检查旧 `source-inputs` 目录时的文件系统/权限诊断或缺少 `pluginDataDir` 提示（正常为 `""`；KDK 检查不写入此字段）。 |
 | `cachedKDKPresent` | `bool` | 仅当 `cachedKDKPath` 存在且为普通文件时为 `true`（构建阶段核验 SHA-256）。 |
 | `cachedKDKPath` | `string` | 规范 KDK 缓存路径 `<pluginDataDir>/cache/Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（无 `pluginDataDir` 时为 `""`）。 |
-| `sourceInputsMode` | `string` | `"manual-r44"`（旧目录完整验证通过）、`"generated-candidate"`（`cache/generated-source-inputs/` 存在至少一组完整本机生成缓存，构建时核对供体指纹）、`"on-donor"`（本地无可复用集，构建时将在供体现场生成）或 `"unknown"`。 |
+| `sourceInputsMode` | `string` | `"manual-r44"`（仅 27.2.1，旧目录完整验证通过）、`"generated-candidate"`（`cache/generated-source-inputs/` 存在至少一组匹配目标版本的完整缓存，构建时核对供体指纹）、`"on-donor"`（本地无可复用集，构建时将在供体现场生成）或 `"unknown"`。 |
 | `cachedPSPReady` | `bool` | 规范路径 `cache/Universal-Binaries.dmg` 或旧路径 `cache/source-inputs/Universal-Binaries.dmg` 具备有效本地大小与 SHA-256 验证证据时为 `true`。 |
 
 ### 2. 运行时、硬件、空间预算、缓存摘要与锁定 VM 字段（含 `0.1.0-alpha.8` 新增）
 
 | 字段组 / 字段名 | 内容说明 |
 | :--- | :--- |
-| 运行时与目标基线 | `supported`、`reason`、`dataRoot`、`runtimeCommit`、`displayFixedModeSupported`（激活运行时的 `manifest.json` 在 `capabilities` 声明 `display-fixed-mode` 或旧无 `capabilities` 清单含对应补丁时为 `true`；顶层无独立 `loggingControlSupported` 字段，串口日志能力通过单机 `lockedVMs[].canChangeLogging` 与执行期 `reims-ctl set --logs` 判定）、`prebuiltKextsReady`、`prebuiltKextsReason`、`targetVersion: "27.2.1"`、`targetBuild: "26B131"`、`donorBuild: "25G342"`、`minDiskSizeGiB: 80`、`minFreeSpaceGiB: 120`。 |
+| 运行时与目标基线 | `supported`、`reason`、`dataRoot`、`runtimeCommit`、`displayFixedModeSupported`（激活运行时的 `manifest.json` 在 `capabilities` 声明 `display-fixed-mode` 或旧无 `capabilities` 清单含对应补丁时为 `true`；顶层无独立 `loggingControlSupported` 字段，串口日志能力通过单机 `lockedVMs[].canChangeLogging` 与执行期 `reims-ctl set --logs` 判定）、`prebuiltKextsReady`、`prebuiltKextsReason`、`targetVersion` 与 `targetBuild`（`27.2.1` / `26B131` 或 `27.3` / `26C62`）、`donorBuild: "25G342"`、`minDiskSizeGiB: 80`、`minFreeSpaceGiB: 120`。 |
 | `host` | 宿主机 `os`、`arch`、逻辑线程数 `logicalCPUs`、总内存 `totalRAMGB`、非虚拟物理 GPU 列表 `gpus`，以及 `availableRAMGB`（Windows 当前可用物理内存 GiB，无法探测时为 `0`）。 |
 | `spaceBudget` | 报告 `targetMinFreeGiB: 120`、`targetOverheadGiB: 8`、`sameVolumeDiskMultiplier: 1`、`sameVolumeExtraGiB: 72`、`sameVolumeUsesZeroCopy: true`、`workSeparateOverheadGiB: 72`、`workSameVolumeOverheadGiB: 72`（`80 GiB` 基准差值）、`defaultWorkSeparateGiB: 152`、`defaultWorkSameVolumeGiB: 152` 与 `cacheMissingBytes`。任意容量请按第四章实算公式计算。 |
 | `cacheSummary` | 报告 `cacheDir`、`workDir`、`totalBytes`、`activeOperation`，以及 `downloads`、`partial`、`generated`、`staleWorkspaces` 四桶各自的字节数与 `fileCount`。 |
@@ -381,13 +409,15 @@ Copy-Item -Recurse panel $stage
 Copy-Item bin/reims-goldengate.exe (Join-Path $stage "bin")
 
 reims-go plugin doctor $stage
-reims-go plugin pack --out .\reims.goldengate-0.1.0-alpha.8.zip $stage
+$version = (Get-Content -Raw -Encoding UTF8 -LiteralPath .\plugin.json | ConvertFrom-Json).version
+$package = ".\reims.goldengate-$version.zip"
+reims-go plugin pack --out $package $stage
 ```
 
 将打包产物安装到公版 Reims-Go（注意：从 GitHub 下载现成包时务必前往 **Releases** 下载带点号的构建包 `reims.goldengate-<version>.zip`，切勿从 **Tags** 下载 `Source code (zip)` 即 `reims-goldengate-<version>.zip`；本地联调也可使用 `reims-go plugin link .`）并批准 L3 原生执行，**在 Windows PowerShell 中执行**（`PATH` 已配置时可直接用 `reims-go ...`；若 `reims-go` 不在 `PATH` 中，切到 Reims-Go 安装目录后须使用 `.\reims-go.exe ...` 并传入 `.zip` 完整路径，或直接使用 `& "C:\Path\To\Reims-Go\reims-go.exe" ...`）：
 
 ```powershell
-reims-go plugin install .\reims.goldengate-0.1.0-alpha.8.zip
+reims-go plugin install $package
 reims-go plugin enable --approve-high-risk reims.goldengate
 ```
 

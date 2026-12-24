@@ -39,6 +39,7 @@ TOP=$(pwd -P)
 export TOP
 work="$TOP/work"
 donor_build=25G342
+gg_build=26B131
 ` + guestStorage + `
 artifact="$TOP/store/artifacts/golden-gate-userspace-26B131-fixture"
 mkdir -p "$artifact/payload" "$artifact/sources/nested" "$work" "$TOP/outside/sources" "$TOP/outside/payload"

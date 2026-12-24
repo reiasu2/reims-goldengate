@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"debug/macho"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -28,9 +29,7 @@ import (
 	"github.com/reims-go/reims-goldengate/internal/reimsenv"
 )
 
-const goldenIPSWPlist = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>ProductVersion</key><string>27.2.1</string><key>ProductBuildVersion</key><string>26B131</string></dict></plist>`
-
-func ipswFixture(t *testing.T, dir string) string {
+func ipswFixture(t *testing.T, dir, version, build string) string {
 	t.Helper()
 	file := filepath.Join(dir, "test.ipsw")
 	f, err := os.Create(file)
@@ -42,7 +41,7 @@ func ipswFixture(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = io.WriteString(plist, goldenIPSWPlist)
+	_, err = fmt.Fprintf(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>ProductVersion</key><string>%s</string><key>ProductBuildVersion</key><string>%s</string></dict></plist>`, version, build)
 	if err := errors.Join(err, zipFile.Close(), f.Close()); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +257,84 @@ func waitOperation(t *testing.T, w *Workflow, id, status string) *operationState
 	return nil
 }
 
+func TestBuildTargets(t *testing.T) {
+	w, _, data := fixture(t)
+	ipsw := ipswFixture(t, t.TempDir(), "27.3", "26C62")
+	inspected, err := json.Marshal(invoke(t, w, "inspect-ipsw", map[string]interface{}{"ipswPath": ipsw}))
+	if err != nil || !bytes.Contains(inspected, []byte(`"canBuild":true`)) || !bytes.Contains(inspected, []byte(`"build":"26C62"`)) {
+		t.Fatalf("27.3 inspection = %s, %v", inspected, err)
+	}
+	for _, tc := range []struct {
+		name, target, path, build, version, cacheName string
+		download                                      bool
+	}{
+		{"27.3-download", "26C62", "", "26C62", "27.3", "", true},
+		{"27.3-cache", "26C62", "", "26C62", "27.3", "UniversalMac_27.3_26C62_Restore.ipsw", false},
+		{"27.3-local", "", ipsw, "26C62", "27.3", "", false},
+		{"default", "", "", "26B131", "27.2.1", "UniversalMac_27.2.1_26B131_Restore.ipsw", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var checked goldengate.BuildOptions
+			w.validateBuild = func(opts goldengate.BuildOptions) error {
+				checked = opts
+				return errors.New("stopped before downloading inputs")
+			}
+			receipt := startOperation(t, w, "build", map[string]interface{}{
+				"name": "golden", "donorName": "tahoe", "targetBuild": tc.target, "ipswPath": tc.path, "downloadIPSW": tc.download,
+			})
+			final, err := receipt.Wait()
+			want := tc.path
+			if tc.cacheName != "" {
+				want = filepath.Join(data, "cache", tc.cacheName)
+			}
+			if err == nil || !strings.Contains(final.Operation.ErrorDetail, "stopped before downloading inputs") ||
+				checked.TargetBuild != tc.build || checked.IPSWPath != want || checked.DownloadIPSW != tc.download ||
+				receipt.Operation.TargetBuild != tc.build || final.Operation.TargetBuild != tc.build {
+				t.Fatalf("selected build %s, IPSW %q, receipt %+v, final %+v, %v", checked.TargetBuild, checked.IPSWPath, receipt.Operation, final.Operation, err)
+			}
+			status := invoke(t, w, "status", map[string]interface{}{"targetBuild": tc.build}).(statusResult)
+			manifest, err := goldengate.ManifestForBuild(tc.build)
+			if err != nil || status.TargetBuild != tc.build || status.TargetVersion != tc.version || status.DonorBuild != "25G342" ||
+				status.SpaceBudget != goldengate.DefaultSpaceBudget(filepath.Join(data, "cache"), manifest) ||
+				checked.CacheMissingBytes != goldengate.MissingBuildCacheBytes(checked, manifest) {
+				t.Fatalf("target %s status = %+v, %v", tc.build, status, err)
+			}
+		})
+	}
+	for _, tc := range []struct{ target, path, release, reason string }{
+		{"26C999", "", "", "unsupported targetBuild"},
+		{"26B131", ipsw, "", "does not match IPSW build"},
+		{"26C62", "", "release.json", "releaseManifestPath"},
+		{"", ipsw, "release.json", "releaseManifestPath"},
+	} {
+		raw, err := json.Marshal(map[string]string{
+			"name": "golden", "donorName": "tahoe", "targetBuild": tc.target, "ipswPath": tc.path, "releaseManifestPath": tc.release,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Invoke(t.Context(), "build", raw); err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Fatalf("build %q expected %s: %v", tc.target, tc.reason, err)
+		}
+	}
+}
+
+func TestImportRejectsInvalidTargetBuild(t *testing.T) {
+	root := t.TempDir()
+	ipsw := ipswFixture(t, root, "27.2.1", "26B131")
+	for _, tc := range []struct{ build, ipsw, reason string }{
+		{"26C999", "", "unsupported targetBuild"},
+		{"26C62", ipsw, "does not match IPSW build"},
+	} {
+		_, err := (reimsenv.Runtime{}).Import(t.Context(), reimsenv.ImportRequest{
+			TargetBuild: tc.build, IPSWPath: tc.ipsw, TargetDir: filepath.Join(root, "target"),
+		})
+		if err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Fatalf("targetBuild %s: %v", tc.build, err)
+		}
+	}
+}
+
 func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 	w, root, _ := fixture(t)
 	status := invoke(t, w, "status", nil).(statusResult)
@@ -269,7 +346,7 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 	inputs := filepath.Join(root, "inputs")
 	disk := filepath.Join(inputs, "disk.qcow2")
 	put(t, disk, string(qcowFixture()))
-	ipsw := ipswFixture(t, inputs)
+	ipsw := ipswFixture(t, inputs, "27.2.1", "26B131")
 	if result := invoke(t, w, "inspect-ipsw", map[string]interface{}{"ipswPath": ipsw}); !strings.Contains(fmt.Sprintf("%+v", result), goldengate.DefaultBuild) {
 		t.Fatalf("inspect: %+v", result)
 	}
@@ -308,7 +385,7 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 		"cpus": "4", "memory": "8G", "resolution": "1920x1080",
 	})
 	imported := waitOperation(t, w, op.OperationID, "done").Result
-	if imported.Dir != target || imported.StartError != "" || imported.Name != "golden" {
+	if imported.Dir != target || imported.StartError != "" || imported.Name != "golden" || imported.Build != "26B131" {
 		t.Fatalf("import result %+v", imported)
 	}
 	config, err := os.ReadFile(filepath.Join(imported.EFIPath, "EFI", "OC", "config.plist"))
@@ -321,8 +398,12 @@ func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 		!status.LockedVMs[0].BackupReady || status.LockedVMs[0].OpenCoreTampered {
 		t.Fatalf("locked VMs: %+v", status.LockedVMs)
 	}
-	meta, err := (reimsenv.VM{Name: imported.Name, Dir: imported.Dir}).LockMeta()
-	if err != nil || meta.BackupFile != ".reims-go-custom-opencore.backup.qcow2" {
+	vm := reimsenv.VM{Name: imported.Name, Dir: imported.Dir}
+	if version, err := vm.MacOSVersion(); err != nil || version != "27.2.1" {
+		t.Fatalf("default import version = %q, %v", version, err)
+	}
+	meta, err := vm.LockMeta()
+	if err != nil || meta.Kind != "goldengate-26B131" || meta.BackupFile != ".reims-go-custom-opencore.backup.qcow2" {
 		t.Fatalf("OpenCore metadata: %+v, %v", meta, err)
 	}
 	boot, err := os.ReadFile(imported.OpenCorePath)
@@ -486,6 +567,97 @@ func TestRepairOpenCore(t *testing.T) {
 	})
 }
 
+func TestImport273HaoExec(t *testing.T) {
+	w, root, _ := fixture(t)
+	input := filepath.Join(root, "inputs")
+	disk := filepath.Join(input, "disk.qcow2")
+	image := filepath.Join(input, "opencore.qcow2")
+	put(t, disk, string(qcowFixture()))
+	put(t, filepath.Join(input, "OVMF_CODE.fd"), "code")
+	put(t, filepath.Join(input, "OVMF_VARS.fd"), "vars")
+	config := strings.Replace(efiConfig, "<key>APFS</key>", "<key>Drivers</key><array/><key>APFS</key>", 1)
+	const uuid = "\xa1\xaa\x6c\x15\x51\x37\x35\x6b\x87\x95\x9a\x13\x5d\x3e\x8a\x0a"
+	for _, tc := range []struct {
+		name          string
+		version       uint32
+		kernel, issue string
+		inject        bool
+	}{
+		{"old", 2, uuid, "HAOI v3", false},
+		{"unbound", 3, "", "not bound", false},
+		{"wrong", 3, "wrong-kernel", "does not match 26C62", true},
+		{"image", 3, uuid, "", false},
+		{"gpu", 3, uuid, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kext := haoExecFixture(t, tc.version, tc.kernel)
+			wrapped := append(qcowFixture(), openCoreFATFixtureWithFiles(config, "apfs", "", kext)...)
+			put(t, image, string(wrapped))
+			args := map[string]interface{}{"name": tc.name, "diskPath": disk, "openCorePath": image, "injectReimsGPU": tc.inject}
+			if tc.name == "image" {
+				args["ipswPath"] = ipswFixture(t, input, "27.3", "26C62")
+			} else {
+				args["targetBuild"] = "26C62"
+			}
+			op := startOperation(t, w, "import", args)
+			if op.Operation.TargetBuild != "26C62" {
+				t.Fatalf("import target = %s", op.Operation.TargetBuild)
+			}
+			if tc.issue != "" {
+				state := waitOperation(t, w, op.OperationID, "error")
+				if !strings.Contains(state.Error, tc.issue) {
+					t.Fatalf("unexpected import error: %s", state.Error)
+				}
+				return
+			}
+			imported := waitOperation(t, w, op.OperationID, "done").Result
+			if imported.Build != "26C62" || (imported.EFIPath != "") != tc.inject {
+				t.Fatalf("27.3 import result = %+v", imported)
+			}
+			vm := reimsenv.VM{Name: imported.Name, Dir: imported.Dir}
+			if version, err := vm.MacOSVersion(); err != nil || version != "27.3" {
+				t.Fatalf("27.3 import version = %q, %v", version, err)
+			}
+			if meta, err := vm.LockMeta(); err != nil || meta.Build != "26C62" || meta.Kind != "goldengate-26C62" {
+				t.Fatalf("27.3 OpenCore metadata = %+v, %v", meta, err)
+			}
+			if raw, err := os.ReadFile(image); err != nil || !bytes.Equal(raw, wrapped) {
+				t.Fatalf("import changed original OpenCore image: %v", err)
+			}
+		})
+	}
+}
+
+func haoExecFixture(t *testing.T, version uint32, uuid string) []byte {
+	t.Helper()
+	var kext struct {
+		Header  macho.FileHeader
+		_       uint32
+		Segment macho.Segment64
+		Section macho.Section64
+		Stamp   [176]byte
+	}
+	size := uint32(binary.Size(kext.Segment) + binary.Size(kext.Section))
+	kext.Header = macho.FileHeader{Magic: macho.Magic64, Cpu: macho.CpuAmd64, Type: 0xb, Ncmd: 1, Cmdsz: size}
+	kext.Segment = macho.Segment64{Cmd: macho.LoadCmdSegment64, Len: size, Nsect: 1, Offset: uint64(32 + size), Filesz: 176, Memsz: 176}
+	copy(kext.Segment.Name[:], "__DATA")
+	kext.Section = macho.Section64{Seg: kext.Segment.Name, Offset: 32 + size, Size: 176}
+	copy(kext.Section.Name[:], "__hao_identity")
+	copy(kext.Stamp[:], "HAOI")
+	binary.LittleEndian.PutUint32(kext.Stamp[4:], version)
+	copy(kext.Stamp[8:24], uuid)
+	if uuid != "" {
+		for i := range 9 {
+			binary.LittleEndian.PutUint64(kext.Stamp[24+i*8:], uint64(i+1))
+		}
+	}
+	var buf bytes.Buffer
+	if err := binary.Write(&buf, binary.LittleEndian, &kext); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
 func TestOpenCoreImageGPUSync(t *testing.T) {
 	w, root, _ := fixture(t)
 	bundle := filepath.Join(root, "runtimes", "fixture")
@@ -630,7 +802,7 @@ func TestOpenCoreImageGPUSync(t *testing.T) {
 }
 
 func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
-	for _, scenario := range []string{"done", "show-menu", "cancel", "shutdown", "ssh-error", "failed-media-check"} {
+	for _, scenario := range []string{"done", "show-menu", "cancel", "shutdown", "ssh-error", "failed-media-check", "27.3-runtime"} {
 		t.Run(scenario, func(t *testing.T) {
 			w, root, data := fixture(t)
 			donor := filepath.Join(root, "existing", "tahoe")
@@ -661,7 +833,11 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			inputs := filepath.Join(root, "inputs")
 			kdk := filepath.Join(inputs, "donor.dmg")
 			put(t, kdk, "donor")
-			ipsw := ipswFixture(t, inputs)
+			version, target := "27.2.1", "26B131"
+			if scenario == "27.3-runtime" {
+				version, target = "27.3", "26C62"
+			}
+			ipsw := ipswFixture(t, inputs, version, target)
 			restore, err := os.ReadFile(ipsw)
 			if err != nil {
 				t.Fatal(err)
@@ -670,10 +846,12 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 				_, _ = out.Write(restore)
 			}))
 			t.Cleanup(server.Close)
-			w.manifest = goldengate.Manifest{SystemAssets: []goldengate.UpstreamAsset{
-				{ID: "kdk", Name: "donor.dmg", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("donor")))},
-				{ID: "restore-ipsw", Name: "fixture.ipsw", URL: server.URL + "/fixture.ipsw", SHA256: fmt.Sprintf("%x", sha256.Sum256(restore))},
-			}}
+			w.manifest = func(build string) (goldengate.Manifest, error) {
+				return goldengate.Manifest{Build: build, MacOSVersion: version, SystemAssets: []goldengate.UpstreamAsset{
+					{ID: "kdk", Name: "donor.dmg", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("donor")))},
+					{ID: "restore-ipsw", Name: "fixture.ipsw", URL: server.URL + "/fixture.ipsw", SHA256: fmt.Sprintf("%x", sha256.Sum256(restore))},
+				}}, nil
+			}
 			w.validateBuild = func(opts goldengate.BuildOptions) error {
 				if err := goldengate.ValidateBuildOptions(opts); err != nil && !strings.Contains(err.Error(), "insufficient disk space") {
 					return err
@@ -702,6 +880,27 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 				url, auth := donorBridge(t, script)
 				// The guest uses separate curl invocations, so the bridge should not see pooled test connections.
 				client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+				if scenario == "27.3-runtime" {
+					req, err := http.NewRequestWithContext(ctx, "GET", url+"/files/hao-runtime", nil)
+					if err != nil {
+						return err
+					}
+					req.Header.Set("Authorization", auth)
+					resp, err := client.Do(req)
+					if err != nil {
+						return err
+					}
+					defer resp.Body.Close()
+					digest := sha256.New()
+					if _, err := io.Copy(digest, resp.Body); err != nil {
+						return err
+					}
+					if resp.StatusCode != 200 || !strings.Contains(script, "gg_build=26C62\n") ||
+						!strings.Contains(script, fmt.Sprintf("runtime_hash=%x\n", digest.Sum(nil))) {
+						return fmt.Errorf("unexpected 26C62 guest runtime: HTTP %d, digest %x", resp.StatusCode, digest.Sum(nil))
+					}
+					return errors.New("stopped after verifying the 26C62 runtime")
+				}
 				for name, want := range map[string]int{"listed.tar": 200, "unrelated.txt": 404} {
 					req, err := http.NewRequestWithContext(ctx, "GET", url+"/files/"+goldengate.ReleaseAssetKeyPrefix+name, nil)
 					if err != nil {
@@ -721,7 +920,12 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			}
 			args := map[string]interface{}{
 				"name": "golden", "donorName": "tahoe", "downloadIPSW": true, "kdkPath": kdk,
-				"releaseManifestPath": release, "allowUnsignedRelease": true, "sshKeyPath": identity,
+				"sshKeyPath": identity,
+			}
+			if scenario == "27.3-runtime" {
+				args["targetBuild"] = target
+			} else {
+				args["releaseManifestPath"], args["allowUnsignedRelease"] = release, true
 			}
 			if scenario == "show-menu" {
 				args["showBootMenu"] = "true"
@@ -746,12 +950,18 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			case "shutdown":
 				w.Close()
 				want = "interrupted"
-			case "ssh-error", "failed-media-check":
+			case "ssh-error", "failed-media-check", "27.3-runtime":
 				want = "error"
 			}
 			finished := waitOperation(t, w, op.OperationID, want)
 			if (finished.Result != nil) != (want == "done") {
 				t.Fatalf("operation result: %+v", finished)
+			}
+			if finished.TargetBuild != target || finished.Result != nil && finished.Result.Build != finished.TargetBuild {
+				t.Fatalf("unexpected donor build metadata: %+v", finished)
+			}
+			if scenario == "27.3-runtime" && !strings.Contains(finished.ErrorDetail, "stopped after verifying the 26C62 runtime") {
+				t.Fatalf("27.3 donor runtime handoff failed: %s", finished.ErrorDetail)
 			}
 			if finished.Result != nil && !finished.Result.ZeroCopyTakeover {
 				t.Fatalf("the completed donor disk was not taken over: %+v", finished.Result)
@@ -831,10 +1041,10 @@ func qcowFixture() []byte {
 const donorFixturePlist = `<plist><dict><key>Misc</key><dict><key>Boot</key><dict><key>ShowPicker</key><true/><key>Timeout</key><integer>7</integer></dict><key>Security</key><dict><key>Vault</key><string>Optional</string></dict></dict><key>NVRAM</key><dict><key>Add</key><dict/><key>Delete</key><dict/></dict></dict></plist>`
 
 func openCoreFATFixture(config string) []byte {
-	return openCoreFATFixtureWithDriver(config, "apfs", "")
+	return openCoreFATFixtureWithFiles(config, "apfs", "", nil)
 }
 
-func openCoreFATFixtureWithDriver(config, driver, shortLabel string) []byte {
+func openCoreFATFixtureWithFiles(config, driver, shortLabel string, haoExec []byte) []byte {
 	const sector = 512
 	image := make([]byte, 128*sector)
 	binary.LittleEndian.PutUint16(image[11:], sector)
@@ -899,7 +1109,14 @@ func openCoreFATFixtureWithDriver(config, driver, shortLabel string) []byte {
 	entry(image[6*sector:], "apfs.efi", "APFS    EFI", 12, driver)
 	entry(image[7*sector:], "HaoExec.kext", "HAOEXE~1KEX", 8, "")
 	entry(image[8*sector:], "Contents", "CONTENTS   ", 13, "")
-	entry(image[13*sector:], "Info.plist", "INFO~1  PLI", 14, "hao")
+	dir = entry(image[13*sector:], "Info.plist", "INFO~1  PLI", 14, "hao")
+	if len(haoExec) > 0 {
+		entry(dir, "MacOS", "MACOS      ", 19, "")
+		entry(image[19*sector:], "HaoExec", "HAOEXEC    ", 20, string(haoExec))
+		for cluster := 19; cluster <= 20; cluster++ {
+			binary.LittleEndian.PutUint32(image[sector+cluster*4:], 0x0fffffff)
+		}
+	}
 	return image
 }
 

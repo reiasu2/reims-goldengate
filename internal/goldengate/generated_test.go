@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,7 +30,7 @@ func fixtureInput() generatedInputs {
 	}
 	donor["kmutil"], donor["extensions"], donor["system_cache"], donor["python"] =
 		kmutilSHA, shaString("extensions"), shaString("cache"), "Python 3.14.1"
-	return generatedInputs{1, generationFixed(), donor}
+	return generatedInputs{1, generationFixed(DefaultBuild), donor}
 }
 
 func TestGeneratedFingerprint(t *testing.T) {
@@ -91,7 +92,7 @@ func fixtureGroup(t *testing.T, input generatedInputs) (map[string][]byte, gener
 
 func fixtureGroupWithReview(t *testing.T, input generatedInputs, review string) (map[string][]byte, generatedProvenance) {
 	t.Helper()
-	t.Helper()
+	recipe := kernelRecipes[input.Fixed["target_build"]]
 	toJSON := func(value interface{}) []byte {
 		data, err := json.Marshal(value)
 		if err != nil {
@@ -99,9 +100,13 @@ func fixtureGroupWithReview(t *testing.T, input generatedInputs, review string) 
 		}
 		return data
 	}
-	header := "static const unsigned char target_uuid[] = {3,126,123,134,10,200,60,103,175,184,124,44,134,67,94,154};\n"
+	id, err := hex.DecodeString(recipe.uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := "static const unsigned char target_uuid[] = {" + strings.ReplaceAll(strings.Trim(fmt.Sprint(id), "[]"), " ", ",") + "};\n"
 	bootSHA, captureSHA, headerSHA := shaString("boot"), shaString("capture"), shaString(header)
-	capture := repairCapture{bootSHA, kernelUUID}
+	capture := repairCapture{bootSHA, recipe.uuid}
 	var config strings.Builder
 	var patches []map[string]string
 	config.WriteString(`<plist><dict><key>Kernel</key><dict><key>Patch</key><array>`)
@@ -137,7 +142,7 @@ func fixtureGroupWithReview(t *testing.T, input generatedInputs, review string) 
 	}
 	profile := toJSON(map[string]interface{}{"schema": 2, "abi_header_sha256": headerSHA, "reference_collection_sha256": bootSHA,
 		"metadata_collection_sha256": bootSHA, "reference_capture_sha256": captureSHA, "reference_capture": capture,
-		"payload_files": payload, "patches": patches, "members": map[string]map[string]string{"com.apple.kernel": {"uuid": kernelUUID}}})
+		"payload_files": payload, "patches": patches, "members": map[string]map[string]string{"com.apple.kernel": {"uuid": recipe.uuid}}})
 	binding := repairTree{
 		"profile.json":         {mode: 0o644, sha: shaString(string(profile)), data: profile},
 		"metadata-review.json": {mode: 0o644, sha: shaString(review), data: []byte(review)},
@@ -145,16 +150,16 @@ func fixtureGroupWithReview(t *testing.T, input generatedInputs, review string) 
 	group := map[string][]byte{"kernel_repair_efi.tar": fixtureTar(t, efi), "kernel_repair_binding.tar": fixtureTar(t, binding), "intel_commpage_abi.hpp": []byte(header)}
 	p := generatedProvenance{Schema: 1, Fingerprint: fingerprint(input), Inputs: input,
 		Rows: map[string]generatedRow{
-			"kernel_repair_efi":     {generatedPins["kernel_repair_efi"], efi.rowSHA256()},
-			"kernel_repair_binding": {generatedPins["kernel_repair_binding"], binding.rowSHA256()},
-			"intel_commpage_abi":    {generatedPins["intel_commpage_abi"], headerSHA},
+			"kernel_repair_efi":     {recipe.pins["kernel_repair_efi"], efi.rowSHA256()},
+			"kernel_repair_binding": {recipe.pins["kernel_repair_binding"], binding.rowSHA256()},
+			"intel_commpage_abi":    {recipe.pins["intel_commpage_abi"], headerSHA},
 		},
 		Files: map[string]generatedTransfer{},
-		Proof: generatedProof{GeneratorSHA: input.Fixed["revision"], KernelSHA: kernelSHA, KernelUUID: kernelUUID,
+		Proof: generatedProof{GeneratorSHA: input.Fixed["revision"], KernelSHA: recipe.kernelSHA, KernelUUID: recipe.uuid,
 			BootstrapSHA: bootSHA, MetadataSHA: bootSHA, MembersSHA: shaString("members"), HeaderSHA: headerSHA, CaptureSHA: captureSHA,
 			RosettaUUID: kernelUUID, RosettaFamily: "x86_64", ProfileSHA: binding["profile.json"].sha,
 			MetadataReviewSHA: binding["metadata-review.json"].sha, BindingMode: "exact-reference", BinderMode: "binder",
-			BinderRecipe: recipePath, BinderSHA: shaString("binder"), Kext: kext, Definitions: map[string]string{"layout": shaString("definition")},
+			BinderRecipe: recipe.path, BinderSHA: shaString("binder"), Kext: kext, Definitions: map[string]string{"layout": shaString("definition")},
 			Vendored: map[string]string{"XNU": shaString("source")}, Sources: map[string]string{"PSP": "Dortania"}, Donors: map[string]string{}},
 	}
 	for _, name := range []string{"AppleMobileFileIntegrity", "Sandbox", "EndpointSecurity", "IOSurface"} {
@@ -234,10 +239,11 @@ func postFinalFixture(t *testing.T, b *LoopbackBridge, efi, key, mode string) {
 		putTestFile(t, filepath.Join(efi, filepath.FromSlash(name)), data)
 		files[name] = shaString(data)
 	}
-	final := finalEFIManifest{shaString("boot"), DefaultBuild, files}
+	recipe := kernelRecipes[b.generated.build]
+	final := finalEFIManifest{shaString("boot"), b.generated.build, files}
 	rec := FinalBinderRecord{Schema: 1, SourceMode: mode, Fingerprint: key, BootKCSHA: final.KernelCollectionSHA,
-		BootKCUUID: kernelUUID, KernelUUID: kernelUUID, ReferenceMode: "exact-reference", Mode: "binder",
-		Recipe: recipePath, UnsignedKextSHA: files[commpageBinary], SignedKextSHA: files[commpageBinary],
+		BootKCUUID: recipe.uuid, KernelUUID: recipe.uuid, ReferenceMode: "exact-reference", Mode: "binder",
+		Recipe: recipe.path, UnsignedKextSHA: files[commpageBinary], SignedKextSHA: files[commpageBinary],
 		UpstreamManifest: final, DeliveryManifest: final}
 	raw, err := json.Marshal(rec)
 	if err != nil {
@@ -248,6 +254,44 @@ func postFinalFixture(t *testing.T, b *LoopbackBridge, efi, key, mode string) {
 	}
 	if status, body := requestBridge(t, b, "POST", "/upload-efi", strings.NewReader("archive fixture"), true); status != 204 {
 		t.Fatalf("EFI upload: %d %s", status, body)
+	}
+}
+
+func TestGenerated273Isolation(t *testing.T) {
+	data := t.TempDir()
+	cache := filepath.Join(data, "cache")
+	b, err := StartLoopbackBridge(t.Context(), BridgeOptions{
+		TargetBuild: Build273, GeneratedCache: cache, EFIDestPath: filepath.Join(data, "EFI.tar.gz"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close(context.Background())
+	if status, runtime := requestBridge(t, b, "GET", "/files/hao-runtime", nil, true); status != 200 || shaString(string(runtime)) != runtime273SHA {
+		t.Fatalf("incorrect embedded runtime, status=%d", status)
+	}
+	input := fixtureInput()
+	old, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := requestBridge(t, b, "POST", "/generated-inputs/resolve", bytes.NewReader(old), true); status != http.StatusBadRequest {
+		t.Fatalf("26C62 accepted 26B131 inputs: %d", status)
+	}
+	input.Fixed = generationFixed(Build273)
+	group, prov := fixtureGroup(t, input)
+	resolveFixture(t, b, input, false)
+	if status, msg := requestBridge(t, b, "POST", "/generated-inputs", bytes.NewReader(uploadFixture(t, group)), true); status != 204 {
+		t.Fatalf("upload failed: %d %s", status, msg)
+	}
+	efi := t.TempDir()
+	postFinalFixture(t, b, efi, prov.Fingerprint, "on-donor")
+	if err := b.VerifyAndCommit(t.Context(), efi); err != nil {
+		t.Fatal(err)
+	}
+	if InspectInputs(data, manifestFor(Build273)).SourceInputsMode != "generated-candidate" ||
+		InspectInputs(data, DefaultManifest()).SourceInputsMode != "on-donor" {
+		t.Fatal("cache discovery must distinguish the two builds")
 	}
 }
 

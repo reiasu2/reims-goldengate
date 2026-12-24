@@ -102,6 +102,15 @@ func (r Runtime) prepareOpenCore(ctx context.Context, req ImportRequest, stage s
 		if err := copyFile(ctx, req.OpenCorePath, source); err != nil {
 			return "", "", err
 		}
+		if req.TargetBuild == goldengate.Build273 {
+			inspection, err := r.extractOpenCoreEFI(ctx, source, stage)
+			if err != nil {
+				return "", "", err
+			}
+			if err := validateEFI(inspection); err != nil {
+				return "", "", err
+			}
+		}
 		return boot, "", r.convertDisk(ctx, source, boot, true)
 	}
 	return boot, efi, r.packOpenCoreEFI(ctx, stage, efi, boot, false)

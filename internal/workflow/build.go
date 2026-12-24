@@ -16,7 +16,7 @@ import (
 	"github.com/reims-go/reims-goldengate/internal/reimsenv"
 )
 
-func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (result goldengate.BuildResult, err error) {
+func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs, manifest goldengate.Manifest) (result goldengate.BuildResult, err error) {
 	identity, err := localSSHIdentity(args.SSHKeyPath)
 	if err != nil {
 		return result, err
@@ -43,7 +43,8 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 		size = int64(*args.DiskSizeGiB)
 	}
 	opts := goldengate.BuildOptions{
-		Name: args.Name, Dir: req.TargetDir, WorkDir: args.WorkDir, CacheDir: cache, DonorVM: args.DonorName,
+		TargetBuild: args.TargetBuild,
+		Name:        args.Name, Dir: req.TargetDir, WorkDir: args.WorkDir, CacheDir: cache, DonorVM: args.DonorName,
 		DownloadIPSW: bool(args.DownloadIPSW), IPSWPath: args.IPSWPath, KDKPath: args.KDKPath,
 		DiskSize: strconv.FormatInt(size, 10) + "G", AllowUnsignedRelease: bool(args.AllowUnsignedRelease),
 		ReleaseManifestPath: args.ReleaseManifestPath, ReleaseSignaturePath: args.ReleaseSignaturePath,
@@ -63,14 +64,14 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 		req.TargetDir = opts.Dir
 	}
 	if opts.KDKPath == "" {
-		opts.KDKPath = goldengate.CachedKDKPath(cache, w.manifest)
+		opts.KDKPath = goldengate.CachedKDKPath(cache, manifest)
 	}
-	for _, asset := range w.manifest.SystemAssets {
+	for _, asset := range manifest.SystemAssets {
 		if asset.ID == "restore-ipsw" && !opts.DownloadIPSW && opts.IPSWPath == "" {
 			opts.IPSWPath = filepath.Join(cache, asset.Name)
 		}
 	}
-	opts.CacheMissingBytes = goldengate.MissingBuildCacheBytes(opts, w.manifest)
+	opts.CacheMissingBytes = goldengate.MissingBuildCacheBytes(opts, manifest)
 	if err := w.validateBuild(opts); err != nil {
 		return result, err
 	}
@@ -78,7 +79,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 	if err != nil {
 		return result, err
 	}
-	inputs, err := goldengate.PrepareInputs(ctx, opts, cache, w.manifest, func(event goldengate.ProgressEvent) {
+	inputs, err := goldengate.PrepareInputs(ctx, opts, cache, manifest, func(event goldengate.ProgressEvent) {
 		w.progress(op, event.Step, event.Percent/5, event.Message)
 	})
 	if err != nil {
@@ -129,7 +130,7 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 			}
 		}
 	}()
-	assemblyErr := w.assembleEFI(donorCtx, op, opts, session.SSH, workspace, archive, efi, cache, inputs, func() error {
+	assemblyErr := w.assembleEFI(donorCtx, op, opts, session.SSH, workspace, archive, efi, cache, manifest, inputs, func() error {
 		w.progress(op, goldengate.StepUpload, 90, "Finalizing the donor disk and EFI")
 		return session.Finish(ctx)
 	})
@@ -151,11 +152,11 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs) (re
 }
 
 func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldengate.BuildOptions, ssh reimsenv.DonorSSH,
-	workspace, archive, efi, cache string, inputs goldengate.PreparedInputs, finish func() error,
+	workspace, archive, efi, cache string, manifest goldengate.Manifest, inputs goldengate.PreparedInputs, finish func() error,
 ) (err error) {
 	files := inputs.Files
 	restoreByHash := make(map[string]string)
-	for _, asset := range w.manifest.SystemAssets {
+	for _, asset := range manifest.SystemAssets {
 		if asset.ID == "restore-ipsw" {
 			restoreByHash[asset.SHA256] = files[asset.ID]
 		}
@@ -175,7 +176,8 @@ func (w *Workflow) assembleEFI(ctx context.Context, op *operation, opts goldenga
 	bridgeCtx, cancelBridge := context.WithCancel(ctx)
 	defer cancelBridge()
 	bridge, err := goldengate.StartLoopbackBridge(bridgeCtx, goldengate.BridgeOptions{
-		DonorCache: inputs.DonorCache, DonorAssets: inputs.DonorAssets,
+		TargetBuild: opts.TargetBuild,
+		DonorCache:  inputs.DonorCache, DonorAssets: inputs.DonorAssets,
 		OperationID: op.id, OnToolProvenance: publishTools,
 		GeneratedCache: generatedCache, Files: files, PSP: inputs.PSP, ReleaseRoot: inputs.ReleaseRoot, ReleaseMetadata: inputs.ReleaseMetadata,
 		FilesBySHA256: restoreByHash, EFIDestPath: archive,

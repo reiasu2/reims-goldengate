@@ -31,6 +31,7 @@ const (
 	kmutilSHA         = "8117f0996bd735792bac41c5a4233e41d12562a7e81170e5ef81e93a352179f9"
 	recipePath        = "tools/kc-binder/recipes/26B131.json"
 	recipeSHA         = "ac80b980fd96604adde228796b6ecf00fc51db2b809a117b4bf5fc6df1464197"
+	KernelUUID273     = "a1aa6c155137356b87959a135d3e8a0a"
 )
 
 type generatedPin struct {
@@ -42,6 +43,24 @@ var generatedPins = map[string]generatedPin{
 	"kernel_repair_efi":     {"acc92dff3821f849e34d244a639a385ff77c20c29fd9b27dfb48b87f42f21d38", "store/artifacts/kernel-repairs-26B131-r44"},
 	"kernel_repair_binding": {"8f87fb25bae662e55c64789a1410438ff84c105ec5e73eed68086f7e046c6c5d", "store/artifacts/kernel-binding-26B131-r44"},
 	"intel_commpage_abi":    {"9e389c17303fd438746e5e15b5c2853292f704b0c10f3cca3775cc9427f54d15", "store/artifacts/commpage-26B131-r42/build/commpage_abi.hpp"},
+}
+
+type kernelRecipe struct {
+	kernelSHA, uuid, path, sha string
+	pins                       map[string]generatedPin
+}
+
+var kernelRecipes = map[string]kernelRecipe{
+	DefaultBuild: {kernelSHA, kernelUUID, recipePath, recipeSHA, generatedPins},
+	Build273: {
+		"7c4084c5069889d7a343e49ccc06a91f862f18055096a90e4c30ae90f7d2f8b7", KernelUUID273,
+		"tools/kc-binder/recipes/26C62.json", "1103fe59331c974684672f9e6058423e8dece4fa5a019f95617ea30fdfac5289",
+		map[string]generatedPin{
+			"kernel_repair_efi":     {"8320136ea61900ff8b060e141333ca7be57834817092287cd07a338adb813ad7", "store/artifacts/repair-efi-26C62"},
+			"kernel_repair_binding": {"894e01dccc7bb1ffee6731c5690718d70d32683129f95d11c34f65751526f729", "store/artifacts/binding-26C62"},
+			"intel_commpage_abi":    {"2283d038e0862091ecd3dfeb9ab7001f6ce5e675879967533fec3e98fafabadd", "store/artifacts/commpage-26C62/build/commpage_abi.hpp"},
+		},
+	},
 }
 
 var generatedFiles = map[string]int64{
@@ -60,27 +79,35 @@ type generatedInputs struct {
 	Donor  map[string]string `json:"donor"`
 }
 
-func generationFixed() map[string]string {
-	manifest := DefaultManifest()
+func generationFixed(build string) map[string]string {
+	manifest := manifestFor(build)
+	recipe := kernelRecipes[build]
+	source := guestSourceInputs + guestFrozenInputs + guestGeneration + guestGeneratedPython + guestFinalPython
+	if build == Build273 {
+		source += guestPort273 + guestRuntime273 + guestToolsPython
+	}
 	fixed := map[string]string{
-		"revision":       shaString(guestSourceInputs + guestFrozenInputs + guestGeneration + guestGeneratedPython + guestFinalPython),
+		"revision":       shaString(source),
 		"patcher_commit": haoPatcherCommit, "target_build": manifest.Build, "target_version": manifest.MacOSVersion,
-		"donor_build": manifest.DonorBuild, "donor_arch": "x86_64", "binder_recipe": recipeSHA,
+		"donor_build": manifest.DonorBuild, "donor_arch": "x86_64", "binder_recipe": recipe.sha,
+	}
+	if build == Build273 {
+		fixed["hao-runtime"] = runtime273SHA
 	}
 	for _, asset := range slices.Concat(manifest.Assets, manifest.SystemAssets) {
 		switch asset.ID {
-		case "hao-patcher", "kdk", "restore-ipsw", "tahoe-installer", pspID, "hao-runtime", "ipsw":
+		case "hao-patcher", "kdk", "restore-ipsw", "tahoe-installer", pspID, "hao-runtime", "ipsw", "e3-port", "compat-locators":
 			fixed[asset.ID] = asset.SHA256
 		}
 	}
-	for row, pin := range generatedPins {
+	for row, pin := range recipe.pins {
 		fixed[row] = pin.Old
 	}
 	return fixed
 }
 
-func (input generatedInputs) validate() error {
-	if input.Schema != 1 || !maps.Equal(input.Fixed, generationFixed()) || len(input.Donor) != len(donorFields) {
+func (input generatedInputs) validate(build string) error {
+	if input.Schema != 1 || !maps.Equal(input.Fixed, generationFixed(build)) || len(input.Donor) != len(donorFields) {
 		return errors.New("invalid generated input schema or fixed pins")
 	}
 	for _, name := range donorFields {
@@ -155,9 +182,10 @@ type generatedProvenance struct {
 	Proof       generatedProof               `json:"proof"`
 }
 
-func (p generatedProvenance) validate(key string) error {
-	if p.Schema != 1 || p.Fingerprint != key || p.Inputs.validate() != nil || fingerprint(p.Inputs) != key ||
-		len(p.Files) != len(generatedFiles)-1 || len(p.Rows) != len(generatedPins) {
+func (p generatedProvenance) validate(key, build string) error {
+	recipe := kernelRecipes[build]
+	if p.Schema != 1 || p.Fingerprint != key || p.Inputs.validate(build) != nil || fingerprint(p.Inputs) != key ||
+		len(p.Files) != len(generatedFiles)-1 || len(p.Rows) != len(recipe.pins) {
 		return errors.New("invalid provenance schema, fingerprint or input fields")
 	}
 	for name, limit := range generatedFiles {
@@ -169,17 +197,17 @@ func (p generatedProvenance) validate(key string) error {
 			return fmt.Errorf("invalid transfer metadata for %s", name)
 		}
 	}
-	for row, pin := range generatedPins {
+	for row, pin := range recipe.pins {
 		actual := p.Rows[row]
 		if actual.generatedPin != pin || !isSHA(actual.New) {
 			return fmt.Errorf("invalid generated row %s", row)
 		}
 	}
 	pr := p.Proof
-	if pr.KernelSHA != kernelSHA || pr.KernelUUID != kernelUUID || pr.BootstrapSHA != pr.MetadataSHA ||
+	if pr.KernelSHA != recipe.kernelSHA || pr.KernelUUID != recipe.uuid || pr.BootstrapSHA != pr.MetadataSHA ||
 		pr.HeaderSHA != p.Files["intel_commpage_abi.hpp"].SHA256 || pr.HeaderSHA != p.Rows["intel_commpage_abi"].New ||
 		pr.GeneratorSHA != p.Inputs.Fixed["revision"] || pr.BindingMode != "exact-reference" || pr.BinderMode != "binder" ||
-		pr.BinderRecipe != recipePath || len(pr.RosettaUUID) != 32 || !isSHA(pr.RosettaUUID+pr.RosettaUUID) || pr.RosettaFamily != "x86_64" {
+		pr.BinderRecipe != recipe.path || len(pr.RosettaUUID) != 32 || !isSHA(pr.RosettaUUID+pr.RosettaUUID) || pr.RosettaFamily != "x86_64" {
 		return errors.New("inconsistent bootstrap, header or binder proof")
 	}
 	for _, digest := range []string{pr.BootstrapSHA, pr.MembersSHA, pr.CaptureSHA, pr.ProfileSHA, pr.MetadataReviewSHA, pr.BinderSHA} {
@@ -249,7 +277,7 @@ func openGeneratedCache(cache string) (*os.Root, error) {
 	return openGeneratedDir(root, generatedDir)
 }
 
-func validateGenerated(ctx context.Context, root *os.Root, key string, deep bool) error {
+func validateGenerated(ctx context.Context, root *os.Root, key, build string, deep bool) error {
 	contents, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return err
@@ -270,7 +298,7 @@ func validateGenerated(ctx context.Context, root *os.Root, key string, deep bool
 	if err := decodeJSON(bytes.NewReader(raw), &p); err != nil {
 		return fmt.Errorf("read generated provenance: %w", err)
 	}
-	if err := p.validate(key); err != nil {
+	if err := p.validate(key, build); err != nil {
 		return err
 	}
 
@@ -312,7 +340,7 @@ func validateGenerated(ctx context.Context, root *os.Root, key string, deep bool
 	return nil
 }
 
-func hasGeneratedCandidate(cache string) bool {
+func hasGeneratedCandidate(cache, build string) bool {
 	base, err := openGeneratedCache(cache)
 	if err != nil {
 		return false
@@ -329,7 +357,7 @@ func hasGeneratedCandidate(cache string) bool {
 		}
 		root, err := openGeneratedDir(base, key)
 		if err == nil {
-			err = validateGenerated(context.Background(), root, key, false)
+			err = validateGenerated(context.Background(), root, key, build, false)
 			root.Close()
 			if err == nil {
 				return true
@@ -364,6 +392,7 @@ func RecoverGeneratedInputs(cache string) error {
 }
 
 type generatedSession struct {
+	build             string
 	mu                sync.Mutex
 	cache             string
 	base              *os.Root
@@ -378,7 +407,7 @@ type generatedSession struct {
 	manual            map[string]fileStamp
 }
 
-func startGeneratedSession(cache string, files map[string]string) (*generatedSession, error) {
+func startGeneratedSession(cache, build string, files map[string]string) (*generatedSession, error) {
 	if err := os.MkdirAll(filepath.Join(cache, generatedDir), 0o700); err != nil {
 		return nil, err
 	}
@@ -392,7 +421,7 @@ func startGeneratedSession(cache string, files map[string]string) (*generatedSes
 			manual[input.Filename] = stamp(info)
 		}
 	}
-	return &generatedSession{cache: cache, base: base, manual: manual}, nil
+	return &generatedSession{cache: cache, build: build, base: base, manual: manual}, nil
 }
 
 func (s *generatedSession) groupValid(ctx context.Context, name string) bool {
@@ -401,7 +430,7 @@ func (s *generatedSession) groupValid(ctx context.Context, name string) bool {
 		return false
 	}
 	defer root.Close()
-	return validateGenerated(ctx, root, name, true) == nil
+	return validateGenerated(ctx, root, name, s.build, true) == nil
 }
 
 func (s *generatedSession) resolve(w http.ResponseWriter, r *http.Request) {
@@ -410,7 +439,7 @@ func (s *generatedSession) resolve(w http.ResponseWriter, r *http.Request) {
 		generatedHTTPError(w, err)
 		return
 	}
-	if err := input.validate(); err != nil {
+	if err := input.validate(s.build); err != nil {
 		generatedHTTPError(w, err)
 		return
 	}
@@ -517,7 +546,7 @@ func (s *generatedSession) upload(w http.ResponseWriter, r *http.Request) {
 	_, paddingErr := io.Copy(tarPadding{}, downloadReader{r.Context(), body})
 	_, bodyErr := io.Copy(io.Discard, downloadReader{r.Context(), body})
 	if err = errors.Join(err, paddingErr, bodyErr); err == nil {
-		err = validateGenerated(r.Context(), root, key, true)
+		err = validateGenerated(r.Context(), root, key, s.build, true)
 	}
 	err = errors.Join(err, root.Close())
 	if err = errors.Join(err, r.Context().Err()); err != nil {
