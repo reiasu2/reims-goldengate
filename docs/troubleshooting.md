@@ -69,7 +69,7 @@ If semi-transparent **Liquid Glass** areas such as the **Dock** or **System Sett
 
 - **Symptom**: Importing a downloaded `.zip` under Reims-Go **Plugins → Installed** is rejected immediately by pre-install safety checks with `Cannot read plugin.json manifest`.
 - **Cause**: You downloaded GitHub's auto-generated `Source code (zip)` archive from the **Tags** page (named `reims-goldengate-<version>.zip` with a hyphen) instead of the packaged release asset. Source archives lack the compiled `bin/reims-goldengate.exe` sidecar and wrap everything inside an extra top-level folder.
-- **Fix**: Open the [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10) page and download the built plugin package **`reims.goldengate-<version>.zip`** (**with a dot**, e.g. `reims.goldengate-0.1.0-alpha.10.zip`) under **Assets**, then import that `.zip` directly without unzipping it.
+- **Fix**: Open the [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11) page and download the built plugin package **`reims.goldengate-<version>.zip`** (**with a dot**, e.g. `reims.goldengate-0.1.0-alpha.11.zip`) under **Assets**, then import that `.zip` directly without unzipping it.
 
 ### 2. Donor VM Missing from Dropdown ("No stopped donor VM found")
 
@@ -137,7 +137,7 @@ If semi-transparent **Liquid Glass** areas such as the **Dock** or **System Sett
   - **Check your KDK**: Make sure the file downloaded from [developer.apple.com/download/all/?q=25G342](https://developer.apple.com/download/all/?q=25G342) is `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` (build `25G342`, `~1.10 GiB`). Re-download and re-select it under **Local Tahoe KDK** if corrupted.
   - **Check the local IPSW.** Select **Inspect IPSW** and confirm that 27.2.1 (`26B131`) or 27.3 (`26C62`) matches the selected target. Replace an incomplete file or switch to automatic download.
   - **Retry to resume**: Automatic downloads use `.part` HTTP `Range` resume and automatically discard hash-mismatched fragments. Check connectivity to Apple CDN / GitHub Releases and click **Build macOS 27 VM** again to resume (if legacy `<pluginDataDir>/cache/source-inputs/` holds a corrupted `Universal-Binaries.dmg`, delete that file).
-  - **First-time source download.** If an older plugin reports a SHA-256 mismatch for `hao-patcher`, upgrade to `0.1.0-alpha.10` and retry. The upstream rename to `lythka/hao` changed the archive root and digest for the same commit. For `GG_TOOL_SOURCE`, check the Git error. The plugin retries recognized transfer interruptions once over HTTP/1.1. If the retry fails, check GitHub connectivity and proxy settings before starting again.
+  - **First-time source download.** If an older plugin reports a SHA-256 mismatch for `hao-patcher`, upgrade to `0.1.0-alpha.11` and retry. The upstream rename to `lythka/hao` changed the archive root and digest for the same commit. For `GG_TOOL_SOURCE`, check the Git error. The plugin retries recognized transfer interruptions once over HTTP/1.1. If the retry fails, check GitHub connectivity and proxy settings before starting again.
 
 ### 7. Error `GG_DISK_IDENTITY`, `GG_FIRMLINK_TOOL`, `GG_BOOTSTRAP_KC`, `GG_FINAL_BIND`, or `GG_KEXT_SIGNATURE`
 
@@ -230,6 +230,6 @@ If the steps above do not resolve your problem, open an issue at [`reiasu2/reims
    - On the progress or error card, click **Copy Diagnostics** (the button changes to **Copied!** once on your clipboard; you can also expand **Technical Details** to inspect it).
    - The diagnostic summary captures the error message and `GG_*` code (when present), last `substep`, per-stage `timings`, and bounded tool output; SSH session log lines automatically redact the **per-session guest bridge bearer token, explicit `sshKeyPath` string, and donor username (`<user>@` and `/Users/<user>/`), omit oversized donor log lines (`> 12 KiB`), and never read SSH private key contents** (since redaction targets those known session fields rather than arbitrary custom text in every error string, give the summary a quick glance before posting publicly).
 2. **Include host & VM environment details**:
-   - `Reims-Go` app version, your installed plugin version (e.g. `0.1.0-alpha.10`), and the active `reims-vgpu` **Runtime** commit shown at the top of the panel;
+   - `Reims-Go` app version, your installed plugin version (e.g. `0.1.0-alpha.11`), and the active `reims-vgpu` **Runtime** commit shown at the top of the panel;
    - Windows version, physical GPU model and graphics driver version, total installed RAM, and available host RAM at the time;
    - Assigned VM CPU cores, Memory, Disk Controller (`NVMe` / `VirtIO` / `AHCI`), Display Resolution (and whether fixed pixels are locked), whether diagnostic serial logging is enabled, and host drive type (NVMe SSD / SATA SSD / HDD) for your work directory (for UI flicker or boot/runtime issues, also attach `<vmDir>/logs/qemu.log` and a short screen recording of the symptom).

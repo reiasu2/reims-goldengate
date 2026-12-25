@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-27.2.1%20%7C%2027.3-3b8cff?style=flat-square&logo=apple&logoColor=white&labelColor=1f2433" alt="macOS 27.2.1 (26B131) / 27.3 (26C62)" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-3b8cff?style=flat-square&labelColor=1f2433" alt="Windows 10 | 11 x64" />
-  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.10-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.10" /></a>
+  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.11-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.11" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b8cff?style=flat-square&labelColor=1f2433" alt="许可证 Apache-2.0" /></a>
 </p>
 
@@ -28,7 +28,7 @@
 
 > [!WARNING]
 > **实验测试版（Alpha）· 仅供尝鲜与测试，不建议用于日常主力环境。**<br>
-> **Alpha.10** 的「从供体构建」和「导入已有磁盘」均支持 macOS 27.2.1（`26B131`，默认）和 27.3（`26C62`，实验性）。
+> 快捷安装支持 macOS 27.3（`26C62`）和 27.2.1（`26B131`）。新版面板从零安装时默认选 27.3，命令行默认值不变。
 >
 > 插件自动制备的 27.3 系统盘已启动到设置助手的语言选择页，vGPU 输出 1920×1080 画面，键盘有响应。另一块 27.3 实验盘进入过桌面，应用兼容性仍待验证。27.2.1 已知有「系统设置」侧边栏部分图标缺失、少数应用不稳定的问题。
 
@@ -48,11 +48,10 @@
 
 ## 快速开始
 
-1. **安装预览版**。前往 [v0.1.0-alpha.10](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10) 下载 **`reims.goldengate-0.1.0-alpha.10.zip`**。保留 ZIP 原样，在 Reims-Go「插件 → 已安装」中导入并批准 L3 权限。发布页中的源码压缩包不含已编译的插件。
-2. **准备供体和 KDK**：把 Tahoe（`25G342`）虚拟机配好免密环境后**正常关机**，并在本地放好下载的 KDK 文件。
-3. **选择版本并构建**。在「从供体构建」页选择「构建系统版本」、供体虚拟机、SSH 用户名与本地 KDK，开启自动下载或选用匹配的本地 IPSW。27.3 只使用内置配方，只需 27.3 固件。点击 **开始构建 macOS 27** 后保持窗口开启。
-4. **启动与清理**：装完后**务必在插件面板里点「锁定启动」**开机，不要在 Reims-Go 主列表直接启动；确认能正常进桌面后，在面板底部一键清理构建缓存。
-已有系统盘时，直接在「导入已有磁盘」页选择盘内系统版本，并提供配套的 EFI 目录或 OpenCore 镜像。导入不会升级系统。27.3 的引导中须有已绑定到 26C62 内核的 x86_64 版 `HaoExec.kext`。
+1. **安装插件**。在 Reims-Go「插件 → 已安装」中直接导入本预览版 ZIP。已安装 27 的用户点击「我的虚拟机」旁的「添加虚拟机」可重新打开安装入口。
+2. **有系统盘**。点「选择系统盘」，选择已关机虚拟机的独立磁盘，确认版本和目标目录后点「一键导入」。插件会查找同目录的引导和固件，并复制出一台独立虚拟机。无需 26、SSH、KDK 或 IPSW。
+3. **没有系统盘**。点「从零安装」，选一台已配置免密 SSH 和 sudo 的停机 Tahoe 26.7.3 虚拟机，提供匹配的 KDK。默认自动下载 IPSW，也可以关闭开关选择本地文件。
+4. **启动**。完成后点「锁定启动」。确认可用后，可在首页清理制盘缓存。
 👉 **需要复制即用的免密 SSH 配置和详细步骤指引？请直接阅读 [新手教程](./docs/guide.zh-CN.md)。**
 
 ```mermaid
@@ -60,10 +59,16 @@ flowchart LR
     Start["打开 Golden Gate (macOS 27)"] --> Mode{"已有 macOS 27 磁盘？"}
     Mode -- "从零构建" --> Prep["关机 Tahoe 25G342 + 本地 KDK"]
     Prep --> Build["选择 27.2.1 或 27.3 → 开始构建"]
-    Mode -- "导入已有磁盘" --> Import["选择系统版本、磁盘和配套引导 → 导入"]
+    Mode -- "选择系统盘" --> Import["检查版本和配套引导 → 一键导入"]
     Build --> Launch["在插件面板点击「锁定启动」"]
     Import --> Launch
 ```
+
+## macOS 27.3 浏览器
+
+新制的 26C62 系统盘包含 Safari 修复。快捷导入会沿用磁盘配套的引导文件。升级插件不会改写已有虚拟机。
+
+如果 Chrome 报错 6，请先完全退出 Chrome。在 macOS 中解压 [Chrome-27.3.zip](https://github.com/reiasu2/reims-goldengate/releases/download/v0.1.0-alpha.11/Chrome-27.3.zip)，双击 `Install-Chrome.command`。以后从个人「应用程序」里的 **Chrome 27.3** 启动，也可以把它拖到程序坞。它使用原有 Chrome 和个人配置。
 
 ## 顺手防卡顿
 

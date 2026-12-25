@@ -33,10 +33,12 @@ type PickRequest struct {
 	Title       string `json:"title"`
 	Filter      string `json:"filter"`
 	InitialPath string `json:"initialPath"`
+	ImportDisk  bool   `json:"importDisk,omitempty"`
 }
 
 type PickResult struct {
-	Path     string `json:"path,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Canceled bool   `json:"canceled"`
+	Path     string       `json:"path,omitempty"`
+	Name     string       `json:"name,omitempty"`
+	Canceled bool         `json:"canceled"`
+	Import   *ImportFiles `json:"import,omitempty"`
 }

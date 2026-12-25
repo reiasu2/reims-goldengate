@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) 完整技术参考与命令行手册
 
-本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.10` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
+本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.11` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
 
 ---
 
@@ -23,7 +23,7 @@
 
 ### 2. 固定系统目标与实验性局限
 
-- **供体构建与导入**均可选择 macOS 27.2.1（`targetBuild=26B131`，默认）或 27.3（`targetBuild=26C62`，实验性）。若省略构建号，CLI 和 RPC 优先读取 `ipswPath` 指向的本地固件。未传本地固件时默认使用 `26B131`，自动下载 27.3 时请显式指定 `26C62`。构建号与本地固件不一致时会报错。
+- **供体构建与导入**均可选择 macOS 27.2.1（`targetBuild=26B131`，CLI 默认）或 27.3（`targetBuild=26C62`，实验性）。若省略构建号，CLI 和 RPC 优先读取 `ipswPath` 指向的本地固件。未传本地固件时默认使用 `26B131`，自动下载 27.3 时请显式指定 `26C62`。构建号与本地固件不一致时会报错。
 - **导入**需要已制好的 x86_64 系统盘及配套引导。插件登记所选版本，不读取盘内系统版本，也不会原地升级。
 - 导入 27.3 时会从 EFI 目录或 OpenCore 镜像中检查 `HaoExec.kext` 的内核绑定。需要使用已绑定到 `26C62` 内核的 x86_64 版本（HAOI v3）。27.2.1 的引导和刚编译、尚未绑定的驱动都无法通过这一步。
 - **27.3 验证范围**。插件使用独立的 Intel Tahoe `25G342` 供体副本完成制盘。新虚拟机使用 Reims 运行时 `65fd933`、NVMe、4 个虚拟 CPU 和 6 GiB 内存。执行 `launch-vm` 后进入设置助手的语言选择页，vGPU 输出 1920×1080 画面，键盘有响应。另一块 27.3 实验盘进入过桌面，当时在本机未复现 Dock 闪烁。应用兼容性仍待验证。
@@ -91,7 +91,7 @@
 
 > [!IMPORTANT]
 > **空缓存 IPSW 下载与 `import` 注入/固件差异说明**
-> 1. **自动下载 IPSW 默认关闭**。若缓存中尚无目标版本的固件，请提供本地 `ipswPath`，或在面板开启下载、在 CLI 指定 `downloadIPSW=true`。两种来源互斥。27.3 只支持内置配方，传入 `releaseManifestPath` 会报错。
+> 1. **IPSW 下载**。面板从零安装时默认选择 27.3 并预选下载。CLI 和 RPC 的 `downloadIPSW` 默认关闭。自动下载与 `ipswPath` 互斥。27.3 仅支持内置配方。
 > 2. **`import` 的 `injectReimsGPU` 双输入支持与 `efiDir` 层级约定**：`efiDir` 必须指向**包含 `EFI` 子目录的上一级目录**（其下须存在 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist`，`import` 另要求 `EFI/OC/Kexts/HaoExec.kext`；切勿直接传 `EFI` 子目录本身，否则会多拼一层 `EFI/` 导致查找失败；`repair-opencore` 共用同一父目录层级约定）。只要当前激活的 `reims-vgpu` 运行时已具备预编译 Reims GPU kext，导入模式既支持从 `efiDir` 注入驱动，也支持从**可提取 EFI 的 `OpenCore` 镜像**（`openCorePath`）提取并重建注入。
 > 3. **GUI 面板与直连 CLI 的 `import` OVMF 规则差异**：直连 CLI 后端导入 `openCorePath` 时，可从显式 `ovmfDir` 或镜像同目录读取 `OVMF_CODE.fd` / `OVMF_VARS.fd`（开启 `injectReimsGPU` 重建且镜像同目录固件不全时可回退使用运行时固件）；而当前 GUI 面板只要选择了 **OpenCore 引导镜像** 且未同时选择 **EFI 目录** 配合开启 **注入 Reims GPU 驱动（kext）**（需运行时 kext 就绪）重建，字段即变为 **配套 OVMF 目录（必选）** 并要求显式指定（其余情况下显示为 **配套 OVMF 目录（可选）**）。
 
@@ -250,7 +250,7 @@ HTTP 下载支持 `.part` 文件与 `Range` 断点续传。Git 源码拉取单�
 | 命令 ID | 清单标题（中文 / 英文） | 模式 | 参数、默认值与返回字段 |
 | :--- | :--- | :--- | :--- |
 | `status` | Golden Gate 状态 / Golden Gate status | 同步 | 可选 `dataRoot`、`targetBuild`。返回运行时兼容性、`displayFixedModeSupported`、`prebuiltKextsReady`、输入预检 7 字段、`spaceBudget`（含 `sameVolumeUsesZeroCopy: true`）、`cacheSummary`、`host`、`donors`、`lockedVMs`（含显示、日志与启动菜单状态及停机可改标志）及当前进程 `activeOperation`。 |
-| `pick-path` | 选择文件或目录 / Choose a file or directory | 同步 | 必填 `kind`（`file` 或 `dir`）；可选 `title`、`filter`、`initialPath`（默认 `""`）。打开原生 Windows 对话框，返回 `path`、`name`、`canceled`。 |
+| `pick-path` | 选择文件或目录 / Choose a file or directory | 同步 | 必填 `kind`（`file` 或 `dir`）；可选 `title`、`filter`、`initialPath`（默认 `""`）。打开原生 Windows 对话框，返回 `path`、`name`、`canceled`。 选系统盘时传 `kind=file` 和 `importDisk=true`，成功后返回 `import` 对象。`build`、`openCorePath`、`efiDir`、`ovmfDir` 仅在识别到时提供，最终导入仍需完整校验。 |
 | `inspect-ipsw` | 检查 IPSW / Inspect IPSW | 同步 | 必填 `ipswPath`。读取 `Restore.plist` 或 `BuildManifest.plist`，返回 `name`、`sizeBytes`、`version`、`build`、`supported`（能识别该版本和构建号）、`canBuild`（支持供体构建）和 `reason`。独立 CLI 可加 `verify=true` 校验文件大小和完整 SHA-256，成功后返回 `sha256`。 |
 | `build` | 构建 Golden Gate 虚拟机 / Build Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、默认 `false` 的 `showBootMenu`、`diskController`）。必填 `name`、`donorName`（大小写不敏感且不可与 `name` 相同）；可选 `sshUser`、`sshKeyPath`、`downloadIPSW`（默认 `false`）、`ipswPath`（与 `downloadIPSW=true` 互斥，均省略时读规范缓存）、`kdkPath`（省略读规范缓存）、`releaseManifestPath`（仅 27.2.1）、`releaseSigPath`、`allowUnsignedRelease`（默认 `false`）、`diskSizeGiB`（整数 `>= 80`，**CLI 省略默认 `80`，GUI 面板默认 `128`**）、`workDir`（省略默认 `<pluginDataDir>`）。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`、`zeroCopyTakeover`）。 |
 | `import` | 导入 Golden Gate 虚拟机 / Import Golden Gate VM | 异步 RPC / 同步 `wait=true` | 含共用参数（含 `fixedDisplayMode`、`logsEnabled`、省略时保留导入 EFI 原菜单设置的 `showBootMenu`、`diskController`）。必填 `name`、`diskPath`（`qcow2`/`img`/`vmdk`/`raw`）；`openCorePath`（`qcow2`/`img`/`raw`）与 `efiDir` **至少提供一项**（`efiDir` 须为包含 `EFI/` 子目录的**上一级目录**，其下含 `EFI/BOOT/BOOTx64.efi`、`EFI/OC/OpenCore.efi`、`EFI/OC/config.plist` 与 `EFI/OC/Kexts/HaoExec.kext`）；可选 `ovmfDir`、`ipswPath`。`injectReimsGPU`（默认 `false`）在运行时预编译 kext 就绪时，**既支持 `efiDir` 也支持可提取 EFI 的 `openCorePath`**。返回回执封套 `{"operationId", "status", "operation"}`（`operation.result` 含 `fixedDisplayMode`、`logsEnabled`、`showBootMenu`，且外部磁盘固定复制 `zeroCopyTakeover: false`）。 |
@@ -270,12 +270,12 @@ HTTP 下载支持 `.part` 文件与 `Range` 断点续传。Git 源码拉取单�
 
 **在 Windows PowerShell 中执行**（请将示例路径与名称替换为实际值；下例 `efiDir=E:\VM Files` 为包含 `EFI` 子目录的上一级目录，对应 `E:\VM Files\EFI\BOOT\BOOTx64.efi`、`E:\VM Files\EFI\OC\OpenCore.efi`、`E:\VM Files\EFI\OC\config.plist` 与 `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`）：
 
-以下示例使用插件 `0.1.0-alpha.10` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
+以下示例使用插件 `0.1.0-alpha.11` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.10\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.11\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status targetBuild=26C62
 # 可选，校验本地固件的完整摘要

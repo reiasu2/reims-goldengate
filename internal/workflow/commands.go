@@ -257,7 +257,12 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 		if args.Kind != "file" && args.Kind != "dir" {
 			return nil, invalidArguments(errors.New("pick-path kind must be file or dir"))
 		}
-		return w.pick(ctx, args)
+		picked, err := w.pick(ctx, args)
+		if err != nil || picked.Canceled || !args.ImportDisk || args.Kind != "file" {
+			return picked, err
+		}
+		picked.Import, err = reimsenv.DetectImportFiles(picked.Path)
+		return picked, err
 	case "inspect-ipsw":
 		var args struct {
 			IPSWPath string  `json:"ipswPath"`

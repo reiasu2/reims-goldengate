@@ -596,6 +596,17 @@ func TestImport273HaoExec(t *testing.T) {
 			args := map[string]interface{}{"name": tc.name, "diskPath": disk, "openCorePath": image, "injectReimsGPU": tc.inject}
 			if tc.name == "image" {
 				args["ipswPath"] = ipswFixture(t, input, "27.3", "26C62")
+			} else if tc.name == "gpu" {
+				put(t, filepath.Join(input, ".reims-go-macos"), "27.3\n")
+				w.pick = func(context.Context, reimsenv.PickRequest) (reimsenv.PickResult, error) {
+					return reimsenv.PickResult{Path: disk}, nil
+				}
+				picked := invoke(t, w, "pick-path", map[string]interface{}{"kind": "file", "importDisk": true}).(reimsenv.PickResult)
+				files := picked.Import
+				if files == nil || files.Build != "26C62" || files.OpenCorePath != image || files.OVMFDir != input {
+					t.Fatalf("unrecognized import files: %+v", files)
+				}
+				args["diskPath"], args["openCorePath"], args["ovmfDir"], args["targetBuild"] = picked.Path, files.OpenCorePath, files.OVMFDir, files.Build
 			} else {
 				args["targetBuild"] = "26C62"
 			}
@@ -611,6 +622,9 @@ func TestImport273HaoExec(t *testing.T) {
 				return
 			}
 			imported := waitOperation(t, w, op.OperationID, "done").Result
+			if raw, err := os.ReadFile(disk); err != nil || !bytes.Equal(raw, qcowFixture()) || imported.ZeroCopyTakeover {
+				t.Fatalf("import must preserve the user's original disk: %v", err)
+			}
 			if imported.Build != "26C62" || (imported.EFIPath != "") != tc.inject {
 				t.Fatalf("27.3 import result = %+v", imported)
 			}
@@ -1001,6 +1015,40 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestImportDiskSuggestions(t *testing.T) {
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "disk.qcow2")
+	put(t, disk, string(qcowFixture()))
+	check := func(want reimsenv.ImportFiles) {
+		t.Helper()
+		got, err := reimsenv.DetectImportFiles(disk)
+		if err != nil || *got != want {
+			t.Fatalf("got %+v, %v, want %+v", got, err, want)
+		}
+	}
+	check(reimsenv.ImportFiles{})
+	image := filepath.Join(dir, "opencore.qcow2")
+	put(t, image, string(qcowFixture()))
+	put(t, filepath.Join(dir, "OVMF_CODE.fd"), "code")
+	put(t, filepath.Join(dir, ".reims-go-custom-opencore.json"), `{"kind":"goldengate-26B131","locked_opencore":true,"build":"26B131"}`)
+	check(reimsenv.ImportFiles{Build: "26B131", OpenCorePath: image})
+	put(t, filepath.Join(dir, "EFI", "OC", "config.plist"), efiConfig)
+	check(reimsenv.ImportFiles{Build: "26B131", EFIDir: dir})
+	put(t, filepath.Join(dir, ".reims-go-macos"), "27.3")
+	check(reimsenv.ImportFiles{EFIDir: dir})
+	put(t, filepath.Join(dir, "OVMF_VARS.fd"), "vars")
+	check(reimsenv.ImportFiles{OVMFDir: dir, OpenCorePath: image})
+	if _, err := reimsenv.DetectImportFiles(image); err == nil {
+		t.Fatal("accepted the boot image as a system disk")
+	}
+	layer := qcowFixture()
+	layer[15] = 80
+	put(t, disk, string(layer))
+	if _, err := reimsenv.DetectImportFiles(disk); err == nil {
+		t.Fatal("accepted a disk with a backing file")
 	}
 }
 

@@ -41,7 +41,8 @@ func TestAlpha7ImportDiskTakeover(t *testing.T) {
 		{"absolute-disk", "absolute", "copy", true, false},
 		{"old-create", "unsupported", "copy", true, false},
 		{"across-volumes", "", "copy", true, true},
-		{"external-import", "", "copy", false, false},
+		{"external-import", "", "80G", false, false},
+		{"external-copy-fallback", "absolute", "copy", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "sharing-conflict" && runtime.GOOS != "windows" {
@@ -149,7 +150,8 @@ func TestAlpha7ImportDiskTakeover(t *testing.T) {
 				}).(OperationResult)
 				result = *raw.Operation.Result
 			}
-			takeover := tc.wantMode != "copy"
+			// External imports use the placeholder only for their private staging copy.
+			takeover := tc.owned && tc.wantMode != "copy"
 			if result.ZeroCopyTakeover != takeover || result.FixedDisplayMode != tc.owned ||
 				result.LogsEnabled != (tc.owned && tc.name != "old-create") {
 				t.Fatalf("import result = %+v", result)
@@ -167,6 +169,11 @@ func TestAlpha7ImportDiskTakeover(t *testing.T) {
 			original, err := os.ReadFile(disk)
 			if takeover && !errors.Is(err, os.ErrNotExist) || !takeover && (err != nil || !bytes.Equal(original, image)) {
 				t.Fatalf("source disk changed unexpectedly: %v", err)
+			}
+			if !tc.owned {
+				if info, err := os.Stat(disk); err != nil || !os.SameFile(before, info) {
+					t.Fatalf("external source disk was replaced: %v", err)
+				}
 			}
 			meta, err := (reimsenv.VM{Dir: target, Name: tc.name}).LockMeta()
 			if err != nil || !meta.Locked || meta.FixedDisplayMode != result.FixedDisplayMode {

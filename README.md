@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-27.2.1%20%7C%2027.3-3b8cff?style=flat-square&logo=apple&logoColor=white&labelColor=1f2433" alt="macOS 27.2.1 (26B131) / 27.3 (26C62)" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-3b8cff?style=flat-square&labelColor=1f2433" alt="Windows 10 | 11 x64" />
-  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.10-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.10" /></a>
+  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.11-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.11" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b8cff?style=flat-square&labelColor=1f2433" alt="License Apache-2.0" /></a>
 </p>
 
@@ -28,7 +28,7 @@
 
 > [!WARNING]
 > **Experimental Alpha · For testing and tinkering. Avoid using it as your main setup.**<br>
-> **Alpha.10** supports donor builds and disk imports for macOS 27.2.1 (`26B131`, default) and 27.3 (`26C62`, experimental).
+> Quick installation supports macOS 27.3 (`26C62`) and 27.2.1 (`26B131`). New builds in the panel start with 27.3 selected. CLI defaults are unchanged.
 >
 > The 27.3 disk built by the plugin reached the language screen in Setup Assistant. The vGPU displayed 1920×1080 frames and keyboard input worked. A separate 27.3 test disk reached the desktop. App compatibility still needs testing. On 27.2.1, some System Settings icons may be missing and a few apps may be unstable.
 
@@ -48,11 +48,10 @@
 
 ## Quick Start
 
-1. **Install the preview.** Download **`reims.goldengate-0.1.0-alpha.10.zip`** from [v0.1.0-alpha.10](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10). In Reims-Go, import the unopened ZIP under **Plugins → Installed** and approve L3 permissions. The release also lists source archives, which do not contain the built plugin.
-2. **Prepare the donor and KDK.** Set up passwordless access on your Tahoe (`25G342`) VM and **shut it down cleanly**. Keep the downloaded KDK file on your PC.
-3. **Choose the target version.** Under **Build from Donor**, select **macOS version to build**, the donor VM, SSH username and local KDK. Enable automatic download or choose the matching IPSW. For 27.3, use the built-in recipe and only the 27.3 IPSW. Click **Build macOS 27 VM** and keep the panel open.
-4. **Launch and clean up.** Start the VM with **Launch Safely** in the plugin panel and avoid starting it from the main Reims-Go VM list. Once you reach the desktop, clear the build cache at the bottom of the panel.
-If you already have a system disk, choose **Import Existing Disk**, select its macOS version and supply the matching EFI directory or OpenCore image. Import leaves the installed OS unchanged. For 27.3 the boot files must include an x86_64 `HaoExec.kext` bound to the 26C62 kernel.
+1. **Install the plugin.** Import the preview ZIP directly under **Plugins → Installed** in Reims-Go. If you already have a VM, click **Add VM** to see the installation choices.
+2. **Have a disk?** Click **Choose Disk** and select the standalone system disk of a shut-down VM. Confirm the detected version and destination, then click **Import**. The plugin looks for matching boot files and firmware and creates an independent copy. No donor, SSH, KDK or IPSW is required.
+3. **Need a disk?** Click **Build a Disk**, select a stopped Tahoe 26.7.3 VM configured for passwordless SSH and sudo, and supply its KDK. Automatic IPSW download is preselected. Disable it to use a local file.
+4. **Start your VM.** Click **Launch Safely**. After verifying the VM, you can clear build caches from the home page.
 👉 **For copy-paste passwordless SSH setup and a step-by-step walkthrough, see the [Beginner Guide](./docs/guide.md).**
 
 ```mermaid
@@ -60,10 +59,16 @@ flowchart LR
     Start["Open Golden Gate (macOS 27)"] --> Mode{"Already have a macOS 27 disk?"}
     Mode -- "Build from scratch" --> Prep["Powered-off Tahoe 25G342 + local KDK"]
     Prep --> Build["Select 27.2.1 or 27.3 → Build"]
-    Mode -- "Import Existing Disk" --> Import["Select version, disk and matching boot files → Import"]
+    Mode -- "Choose Disk" --> Import["Check the detected version and boot files → Import"]
     Build --> Launch["Click Launch Safely in the plugin panel"]
     Import --> Launch
 ```
+
+## Browsers on macOS 27.3
+
+New 26C62 builds include the Safari fix. Quick Import keeps the boot files supplied with the disk. Updating the plugin leaves existing VMs unchanged.
+
+If Chrome shows error 6, quit Chrome completely. In macOS, unzip [Chrome-27.3.zip](https://github.com/reiasu2/reims-goldengate/releases/download/v0.1.0-alpha.11/Chrome-27.3.zip) and run `Install-Chrome.command`. Open **Chrome 27.3** in your user Applications folder from then on. It launches the installed Chrome with your usual profile. You can drag the launcher to the Dock.
 
 ## Quick Smoothness Tips
 

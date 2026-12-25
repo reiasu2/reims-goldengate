@@ -23,6 +23,92 @@ import (
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
 )
 
+// ImportFiles contains suggestions from the selected disk's directory. Import
+// still validates the staged disk and boot files before registering a VM.
+type ImportFiles struct {
+	Build        string `json:"build,omitempty"`
+	OpenCorePath string `json:"openCorePath,omitempty"`
+	EFIDir       string `json:"efiDir,omitempty"`
+	OVMFDir      string `json:"ovmfDir,omitempty"`
+}
+
+func DetectImportFiles(disk string) (*ImportFiles, error) {
+	if _, err := diskFormat(disk, false); err != nil {
+		return nil, err
+	}
+	dir := filepath.Dir(disk)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	// Only probe fixed sibling paths. Never follow file paths from VM metadata.
+	present := func(name string) bool {
+		f, err := openRuntimeRelativeFile(root, name)
+		if err != nil {
+			return false
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		return err == nil && info.Size() > 0
+	}
+	var files ImportFiles
+	if present(firmwareFiles[0]) && present(firmwareFiles[1]) {
+		files.OVMFDir = dir
+	}
+	bootNames := []string{openCoreImage, "opencore.img", "opencore.raw"}
+	basename := strings.ToLower(filepath.Base(disk))
+	if slices.Contains(bootNames, basename) || basename == openCoreBackup {
+		return nil, errors.New("select the macOS system disk instead of the OpenCore boot image")
+	}
+	for _, name := range bootNames {
+		if present(name) {
+			files.OpenCorePath = filepath.Join(dir, name)
+			break
+		}
+	}
+	if files.OpenCorePath == "" || files.OVMFDir == "" {
+		for _, parent := range []string{openCoreEFI, "."} {
+			if present(filepath.Join(parent, "EFI", "OC", "config.plist")) {
+				files.EFIDir = filepath.Join(dir, parent)
+				files.OpenCorePath = ""
+				break
+			}
+		}
+	}
+	readMarker := func(name string) []byte {
+		f, err := openRuntimeRelativeFile(root, name)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		const limit = 16 << 10
+		data, err := io.ReadAll(io.LimitReader(f, limit+1))
+		if err != nil || len(data) > limit {
+			return nil
+		}
+		return data
+	}
+	version := strings.TrimSpace(string(readMarker(".reims-go-macos")))
+	if data := readMarker(customOpenCoreFile); len(data) != 0 {
+		var meta CustomOpenCoreMeta
+		if json.Unmarshal(data, &meta) != nil || !meta.IsGoldenGate() || meta.Kind != "goldengate-"+meta.Build {
+			return &files, nil
+		}
+		if v, ok := goldengate.VersionForBuild(meta.Build); ok && (version == "" || version == v) {
+			files.Build = meta.Build
+		}
+		return &files, nil
+	}
+	for _, build := range []string{goldengate.Build273, goldengate.DefaultBuild} {
+		if v, _ := goldengate.VersionForBuild(build); v == version {
+			files.Build = build
+			break
+		}
+	}
+	return &files, nil
+}
+
 type ImportRequest struct {
 	Name, TargetDir, DiskPath, OpenCorePath, EFIDir, OVMFDir, IPSWPath string
 	TargetBuild                                                        string
@@ -129,7 +215,8 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	if err != nil {
 		return result, err
 	}
-	if !req.OwnedBuiltDisk && req.DonorName == "" {
+	stagedCopy := !req.OwnedBuiltDisk && req.DonorName == ""
+	if stagedCopy {
 		subdir := filepath.Join(stage, "source")
 		if err := os.Mkdir(subdir, 0o700); err != nil {
 			return result, err
@@ -177,11 +264,15 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	}
 	var staged stagedVM
 	var takeoverErr error
-	zeroCopy := false
-	if req.OwnedBuiltDisk && req.BuiltDiskSizeGiB > 0 && image.Format == "qcow2" &&
-		image.Size%(1<<30) == 0 && image.Size>>30 == uint64(req.BuiltDiskSizeGiB) && goldengate.SameVolume(disk, stage) {
+	// A regular import already copied the user's disk into this staging directory.
+	// Only that copy or a disk built by this operation may replace the placeholder.
+	takenOver := false
+	sizeGiB := image.Size >> 30
+	ownedBuild := req.OwnedBuiltDisk && req.BuiltDiskSizeGiB > 0 && sizeGiB == uint64(req.BuiltDiskSizeGiB)
+	if (stagedCopy || ownedBuild) && image.Format == "qcow2" && sizeGiB > 0 &&
+		image.Size%(1<<30) == 0 && goldengate.SameVolume(disk, stage) {
 		placeholder := filepath.Join(stage, "placeholder.qcow2")
-		_, takeoverErr = r.Tool(ctx, "", r.QemuImg, "create", "-f", "qcow2", placeholder, fmt.Sprintf("%dG", req.BuiltDiskSizeGiB))
+		_, takeoverErr = r.Tool(ctx, "", r.QemuImg, "create", "-f", "qcow2", placeholder, fmt.Sprintf("%dG", sizeGiB))
 		if takeoverErr == nil {
 			staged, takeoverErr = isolated.stageImportVM(ctx, req, vmDir, controller,
 				append(args, "--disk", placeholder, "--disk-mode", "copy"))
@@ -202,8 +293,8 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 				_ = source.Close()
 			}
 		}
-		zeroCopy = takeoverErr == nil
-		if !zeroCopy {
+		takenOver = takeoverErr == nil
+		if !takenOver {
 			if ctx.Err() != nil {
 				return result, errors.Join(ctx.Err(), takeoverErr)
 			}
@@ -212,7 +303,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 			}
 		}
 	}
-	if !zeroCopy {
+	if !takenOver {
 		if req.OwnedBuiltDisk {
 			if err := goldengate.CheckDonorCopySpace(parent, disk); err != nil {
 				return result, errors.Join(takeoverErr, err)
@@ -277,7 +368,7 @@ func (r Runtime) Import(ctx context.Context, req ImportRequest) (result goldenga
 	detail.Graphics = graphics
 	result = goldengate.BuildResult{
 		VMHardware: detail.VMHardware, DiskControllerFallback: fallback, ReimsGPUInjected: req.InjectReimsGPU,
-		FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: detail.LogsEnabled, ZeroCopyTakeover: zeroCopy,
+		FixedDisplayMode: meta.FixedDisplayMode, LogsEnabled: detail.LogsEnabled, ZeroCopyTakeover: takenOver && ownedBuild,
 		ShowBootMenu: meta.ShowBootMenu, Build: build,
 		Name: req.Name, Dir: comparablePath(target), DiskPath: comparablePath(filepath.Join(target, staged.diskName)),
 		OpenCorePath: comparablePath(filepath.Join(target, staged.bootName)), EFIPath: savedEFI,

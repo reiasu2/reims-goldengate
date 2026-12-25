@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) Beginner Guide
 
-This guide covers **Golden Gate 0.1.0-alpha.10** on Windows. Choose macOS **27.2.1 (`26B131`)** by default or try **27.3 (`26C62`)** as an experimental target. Both can be built from a donor or imported with matching boot files.
+Use Golden Gate on Windows to build or import macOS 27. The new build panel selects 27.3 (`26C62`) by default. It also supports 27.2.1 (`26B131`).
 
 > [!NOTE]
 > **Already have a prebuilt macOS 27 disk image and boot files?** You do not need a Tahoe donor VM or a KDK—finish [Step 1](#step-1-install-and-enable-the-plugin) and jump straight to [Appendix: Import an Existing Disk](#appendix-already-have-a-macos-27-disk-and-efi-use-import-existing-disk) at the bottom.
@@ -17,7 +17,7 @@ This guide covers **Golden Gate 0.1.0-alpha.10** on Windows. Choose macOS **27.2
 
 - **Windows host**: 64-bit Windows 10 or 11, a Vulkan-capable discrete GPU (NVIDIA RTX recommended), and stock **Reims-Go** (`pluginApi ^1.2.0`, `uiApi ^2.1.0`, `bridgeApi ^1.0.0`) with an active macOS-capable `reims-vgpu` runtime and prebuilt GPU kexts ready.
 - **Memory headroom**: Keep allocated VM RAM around half of your Windows host's **currently available physical RAM** (the panel automatically suggests a conservative value based on available RAM) to avoid host paging and lag.
-- **Donor VM** (for **Build from Donor** only): An existing x86-64 **macOS 26 Tahoe (`26.7.3`, build `25G342`)** VM installed in Reims-Go.
+- **Donor VM** (for **Build a Disk** only): An existing x86-64 **macOS 26 Tahoe (`26.7.3`, build `25G342`)** VM installed in Reims-Go.
 - **Windows CLI tools**: `ssh` (built into Windows 10/11) and `git` available on `PATH`.
 
 **Run in Windows PowerShell** to verify `ssh` and `git`:
@@ -54,10 +54,10 @@ Check free space on your **Windows host** drive(s) against this table:
 
 ## Step 1: Install and Enable the Plugin
 
-For macOS 27.3, check that you have plugin version `0.1.0-alpha.10`. If **Plugins → Market** or the alpha channel offers an earlier version, use the preview ZIP below.
+For macOS 27.3, check that you have plugin version `0.1.0-alpha.11`. If **Plugins → Market** or the alpha channel offers an earlier version, use the preview ZIP below.
 
 - **Option A (Recommended · Local `.zip` Import from GitHub Releases)**:
-  1. Under **Assets** on the [GitHub preview release](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10), download **`reims.goldengate-0.1.0-alpha.10.zip`**. Keep the ZIP intact.
+  1. Under **Assets** on the [GitHub preview release](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11), download **`reims.goldengate-0.1.0-alpha.11.zip`**. Keep the ZIP intact.
   2. Open **Plugins → Installed** in Reims-Go, click **Import plugin** at the top right, pick the downloaded `.zip`, and click **Proceed with install**.
   3. Click **Enable**, check the approval box to approve **L3 native executable** execution, and click **Confirm enable**.
 
@@ -151,22 +151,22 @@ The panel can download the selected restore image from Apple. For a local file, 
 
 ## Step 4. Choose a macOS version and start the build
 
-Open **Golden Gate (macOS 27)** in the Reims-Go sidebar and stay on the default **Build from Donor** tab (if you just shut down the donor, click **Refresh** at the top right first).
+Open **Golden Gate (macOS 27)** and click **Build a Disk**. Click **Add VM** first if a VM is already installed. Refresh the status after shutting down your donor.
 
 ### 1. Select the target and inputs
 
-1. **macOS version to build.** Keep 27.2.1 or select 27.3 (`26C62`). Version 27.3 uses the built-in recipe only. Leave the custom release manifest blank.
+1. **macOS version to build.** Keep 27.3 (`26C62`) for the built-in recipe or choose 27.2.1.
 2. **Donor VM**: Select the powered-off Tahoe `25G342` VM from the dropdown.
-3. **SSH User (Optional Override)**: Leave blank if the saved username hint below the box already matches; otherwise enter the macOS short username `whoami` printed on the first line of the Step 2.3 precheck. If you use a custom unencrypted key file, click **Browse** under **Local SSH Private Key Path (Optional)** to pick the paired private key; leave blank for the default `id_ed25519`.
+3. **SSH connection.** The panel uses the saved donor username when available. Otherwise enter the short username from `whoami`. Select a private key only if you use a custom identity.
 4. **Local Tahoe KDK**: Click **Browse** and select `Kernel_Debug_Kit_26.7.3_build_25G342.dmg` from Step 3 (if a cached KDK is already detected, leave it blank to reuse it).
-5. **Choose the IPSW source.** Turn on **Download macOS 27 IPSW Automatically** or leave it off and select the matching local file. Click **Inspect IPSW** to confirm the build number.
+5. **IPSW source.** The panel downloads and verifies the IPSW when you start the build. Turn automatic downloads off to select a local file.
 
 ### 2. Leave Everything Else at Default
 
 - **Target Disk Size**: Defaults to `128` GiB (lower to `80` or `100` GiB if disk space is tight; if your default drive lacks free space, click **Browse** under **Work Directory** to place temp files on a larger drive).
 - **Disk Controller**: Keep **`NVMe (Recommended — balanced compatibility & speed)`**.
 - **Display Resolution**: Keep **`1920 × 1080 (Recommended · Full HD)`**, or pick **`1440 × 900 (Low-load smooth)`** on modest GPUs (avoid 2.5K/4K initially; on HiDPI monitors or resized windows you can also enable **Lock guest display resolution**, and keep **Enable diagnostic serial log** off by default for quiet mode).
-- **Graphics Adapter** & **Inject Reims GPU Kexts**: Leave at default (`Auto-select best GPU`; when prebuilt GPU kexts are ready, **Build from Donor** in the panel checks injection by default, whereas **Import Existing Disk** and the direct CLI default to off when omitted).
+- **Reims GPU drivers.** When the runtime has prebuilt kexts, the panel preselects driver injection for builds and quick imports with detected boot files. Adjust this in hardware settings. The CLI leaves it off unless requested.
 - **Start VM Immediately After Registration**: Keep **off** (default) so you can start cleanly via **Launch Safely** afterward.
 - **Advanced Options (Custom Release Manifest)**: For developer testing only—**everyday users should not expand or touch this section; leave it blank**.
 
@@ -194,7 +194,7 @@ You can invoke the plugin binary directly in the foreground. **Run in Windows Po
 ```powershell
 $root = 'D:\Data\reims-go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.10\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.11\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir build targetBuild=26C62 name=macos-goldengate donorName=Tahoe sshUser=admin `
   downloadIPSW=true 'kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' `
@@ -242,14 +242,15 @@ Once you confirm your macOS 27 VM boots to the desktop and runs well (with no ac
 
 ## Appendix: Already Have a macOS 27 Disk and EFI? Use “Import Existing Disk”
 
-If you already have a built macOS 27 disk image and boot files, skip the donor VM, SSH setup, and KDK completely in 3 steps:
+Shut down the source VM. Click **Choose Disk** and select its standalone `disk.qcow2`. The panel looks for version markers, OpenCore or EFI, and OVMF firmware alongside it. Verify the version and destination, then click **Import**. The copy is independent and requires no donor, SSH, KDK or IPSW.
 
-1. Open **Golden Gate (macOS 27) → Import Existing Disk**. Enter the **VM Name** and select the **Installed macOS version** on the disk. For 27.3 the boot files must include the x86_64 `HaoExec.kext` bound to the 26C62 kernel. Import preserves the installed OS.
-2. Click **Browse** under **System Disk Image (Required)** to select your disk (`.qcow2` / `.img` / `.vmdk` / `.raw`), then supply boot files below (at least one; you may also pick a matching IPSW under **Source IPSW Firmware (Optional)**):
-   - **Option 1 (Recommended · Parent folder containing `EFI`)**: Click **Browse** under **EFI Directory** and select the **parent folder that contains the `EFI` subfolder**—for example, pick `D:\VM\boot` when your files live at `D:\VM\boot\EFI\...` (the selected folder must contain `EFI\BOOT\BOOTx64.efi`, `EFI\OC\OpenCore.efi`, `EFI\OC\config.plist`, and—for import—`EFI\OC\Kexts\HaoExec.kext`; **never select the inner `D:\VM\boot\EFI` folder itself**, or the plugin will look for another nested `EFI` and fail; **EFI Directory** in **Repair Boot** follows this same parent-folder rule). Driver injection defaults to off on import—enable **Inject Reims GPU Kexts** if desired.
+To supply missing files, expand **Boot files and firmware**. You can also click **Select disk and boot files manually** on the home page.
+1. Check the installed version. For 27.3 the boot files must include an x86_64 `HaoExec.kext` bound to the 26C62 kernel.
+2. Choose the matching boot files.
+   - **Option 1 (Recommended · Parent folder containing `EFI`)**: Click **Browse** under **EFI Directory** and select the **parent folder that contains the `EFI` subfolder**—for example, pick `D:\VM\boot` when your files live at `D:\VM\boot\EFI\...` (the selected folder must contain `EFI\BOOT\BOOTx64.efi`, `EFI\OC\OpenCore.efi`, `EFI\OC\config.plist`, and—for import—`EFI\OC\Kexts\HaoExec.kext`; **never select the inner `D:\VM\boot\EFI` folder itself**, or the plugin will look for another nested `EFI` and fail; **EFI Directory** in **Repair Boot** follows this same parent-folder rule).
    - **Option 2 (Existing OpenCore image)**: Pick a `.qcow2` / `.img` / `.raw` file under **OpenCore Image** and select its firmware folder under **Companion OVMF Directory (Required)**.
    - *Tip: Importing with GPU kext injection also supports rebuilding from an extractable OpenCore image, and the GUI panel and direct CLI differ slightly on when a companion OVMF folder is required—see [Technical Reference](./reference.md).*
-3. Keep **Disk Controller** on **`NVMe (Recommended — balanced compatibility & speed)`**, click **Import macOS 27 VM**, and then boot via **Launch Safely** under **Installed Locked Custom OpenCore VMs** *(if auto-start was enabled and reports “VM was created, but auto-start failed”, registration already succeeded—**do not import again**; just click **Launch Safely**)*.
+3. Click **Import**, then **Launch Safely** in **My VMs**. If auto-start fails after registration, retry launching the VM.
 
 ---
 

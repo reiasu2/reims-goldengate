@@ -99,6 +99,75 @@ def port_kernel(top, additions):
         path.write_bytes(encode(edit))
 
 
+def port_webkit(top):
+    path = top / "tools/kernel-foundation/src/sandbox_profile.h"
+    source = path.read_bytes()
+    require(sha(source) == "a48ef3bac61fc7062537f5c67e198e0de7865c69a486f89788a6d7185787f50f",
+            "unexpected sandbox adapter source")
+    start = source.index(b"/* Only discard unsupported filter nodes")
+    index = source.index(b"static inline unsigned sandbox_node_index", start)
+    roots = source.index(b"static inline unsigned sandbox_removed_roots", index)
+    end = source.index(b"/* The MIG bitmap object", roots)
+    # WebKit.Networking on 26C62 has a target-only asr-parser-enter subtree.
+    # Keep every donor operation's decision graph and the auxiliary name data intact.
+    patched = source[:start] + b"""/* Node references are relative to the node table. Never remove a node reachable
+ * from a retained operation, even if it is also used by a target-only operation. */
+""" + source[index:roots] + b"""/* In 26C62 WebKit.Networking, table 6 contains offsets to the final packed
+ * string objects. Check the complete layout and disallow even a possible node
+ * index. Keep refusing other auxiliary layouts. */
+static inline int sandbox_names_only(const unsigned char *p, size_t size, size_t ops, size_t data, unsigned count) {
+    if (p[5] || p[7] || p[8] || sandbox_u16(p + 0xe)) return 0;
+    if (!p[6]) return 1;
+    size_t end = 0;
+    for (unsigned i = p[6]; i; i--) {
+        unsigned unit = sandbox_u16(p + ops - 2 * i);
+        size_t at = data + 8 * (size_t)unit;
+        if (unit < count || at > size || size - at < 3 || (end && at != ((end + 7) & ~(size_t)7))) return 0;
+        unsigned length = sandbox_u16(p + at);
+        if (length < 2 || length > size - at - 2) return 0;
+        end = at + 2 + length;
+        if (p[end - 1]) return 0;
+        for (size_t j = at + 2; j < end - 1; j++) {
+            if (p[j] < 0x20 || p[j] > 0x7e) return 0;
+        }
+    }
+    return end == size;
+}
+
+static inline unsigned sandbox_removed_roots(const unsigned char *p, size_t size, size_t ops, size_t nodes, unsigned count,
+                                             const struct sandbox_op_layout *L, unsigned short *removed) {
+    unsigned total = 0;
+    if (!sandbox_names_only(p, size, ops, nodes + 8 * (size_t)count, count)) return 0;
+    /* Only follow edges of already proven orphans. An incoming edge from any
+     * remaining node, including a cycle, keeps the filter subject to validation. */
+    for (unsigned d = 0; d < L->drop_count + 2 * total && total < 256; d++) {
+        unsigned edge = d - L->drop_count;
+        unsigned root = d < L->drop_count ? sandbox_u16(p + ops + 2 * L->drop[d])
+            : sandbox_u16(p + nodes + 8 * (size_t)removed[edge / 2] + 4 + 2 * (edge & 1));
+        if (root >= count || sandbox_node_index(root, removed, total) == ~0u) continue;
+        const unsigned char *node = p + nodes + 8 * (size_t)root;
+        if (node[0] != 0 || (node[1] & 0x7f) <= L->filter_max) continue;
+        if (sandbox_u16(node + 4) >= count || sandbox_u16(node + 6) >= count) continue;
+        int referenced = 0;
+        for (unsigned op = 0; op < L->target_ops && !referenced; op++)
+            referenced = sandbox_donor_op(L, op) != ~0u && sandbox_u16(p + ops + 2 * op) == root;
+        for (unsigned n = 0; n < count && !referenced; n++) {
+            const unsigned char *other = p + nodes + 8 * (size_t)n;
+            if (other[0] == 0 && (sandbox_u16(other + 4) == root || sandbox_u16(other + 6) == root))
+                referenced = sandbox_node_index(n, removed, total) != ~0u;
+        }
+        if (!referenced) removed[total++] = (unsigned short)root;
+    }
+    return total;
+}
+
+""" + source[end:]
+    patched = patched.replace(b"sandbox_removed_roots(p, ops,", b"sandbox_removed_roots(p, size, ops,")
+    require(sha(patched) == "d1ca3671ff7d4b7b3acbba47ce6d868db6bc3885c57a0bcdcb129687ab53b619",
+            "WebKit adapter mismatch")
+    path.write_bytes(patched)
+
+
 def port_userspace(top, additions, locators):
     system = top / "patches/golden-gate-userspace/src"
     swift = ("\n".join(additions["cryptex/seal/cachefix/data/" + SWIFT]) + "\n").encode()
@@ -199,6 +268,7 @@ def main(top, patch, locators):
             "wrong hao 63b057b compatibility data")
     additions = added_data(patch.read_bytes())
     port_kernel(top, additions)
+    port_webkit(top)
     port_userspace(top, additions, data)
     assembly(top)
 

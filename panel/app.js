@@ -17,7 +17,7 @@
   const HIGH_RESOLUTIONS = ['2560x1440', '2560x1600', '3840x2160'];
   const RESOLUTION_OPTIONS = ['1280x800', '1440x900', '1920x1080', '2560x1440', '2560x1600', '3840x2160'];
   const CACHE_SCOPES = ['downloads', 'partial', 'generated', 'staleWorkspaces'];
-  const PLUGIN_VERSION = '0.1.0-alpha.10';
+  const PLUGIN_VERSION = '0.1.0-alpha.11';
   const PSP_DOWNLOAD_URL = 'https://github.com/dortania/PatcherSupportPkg/releases/download/2.0.5/Universal-Binaries.dmg';
   const GUIDE_DOC_URLS = {
     'zh-CN': {
@@ -111,7 +111,7 @@
       guideStep1P3: ' KDK。',
       guideStep2Title: '选择系统版本并开始构建',
       guideStep2Body: '选择 macOS 版本、供体虚拟机、SSH 用户名和本地 Tahoe KDK，开启自动下载 IPSW 或选择匹配的本地固件，然后点击「开始构建 macOS 27」。',
-      guideStep2P1: '先选系统版本（默认 27.2.1，可选实验性 27.3），再选 ',
+      guideStep2P1: '确认系统版本（默认 27.3，也可选 27.2.1），再选 ',
       guideStep2F1: '供体虚拟机',
       guideStep2Sep1: '、',
       guideStep2F2: 'SSH 用户名',
@@ -132,10 +132,10 @@
       guideStep4F2: '缓存与临时文件',
       guideStep4P3: ' 清理构建缓存（自动下载的大文件合计约 ',
       guideStep4P4: '，具体以卡片估算为准）。',
-      guideImportNoteP1: '已有现成 macOS 27 磁盘？直接切到 ',
-      guideImportNoteLead: '导入已有磁盘',
-      guideImportNoteP2: '（选系统盘 + 包含 ',
-      guideImportNoteP3: ' 子目录的上一级目录），无需供体和 KDK。',
+      guideImportNoteP1: '已有 macOS 27 磁盘？返回首页，点 ',
+      guideImportNoteLead: '选择系统盘',
+      guideImportNoteP2: '，插件会查找 OpenCore 或 ',
+      guideImportNoteP3: '。无需供体和 KDK。',
       guidePackageNoteP1: '升级或下载插件包时，请从 GitHub ',
       guidePackageNoteReleases: 'Releases',
       guidePackageNoteP2: ' 页面下载 ',
@@ -184,8 +184,8 @@
       guideFootnote: '提示：当前为实验测试版，macOS 27 混合环境存在已知小瑕疵（如「系统设置」侧边栏部分图标缺失），仅供尝鲜与测试。',
       statusTargetSpec: '目标规格',
       statusTargetSpecValue: 'macOS {version} ({build}) · 供体 {donorBuild} · 磁盘 ≥ {minDisk} GiB · 空间 ≥ {minFree} GiB',
-      lockedVMsTitle: '已安装的锁定自定义 OpenCore 虚拟机',
-      lockedVMsHint: '在主仓支持锁定保护前，请通过此处安全启动，可防止自定义 OpenCore 引导镜像被覆盖。',
+      lockedVMsTitle: '我的虚拟机',
+      lockedVMsHint: '锁定启动会检查自定义引导，并在需要时同步 GPU 驱动。',
       launchSafely: '锁定启动',
       launching: '正在启动…',
       vmStateRunning: '运行中',
@@ -219,8 +219,33 @@
       repairInjectGPU: '注入当前运行时 Reims GPU 驱动',
       repairSucceeded: '已修复虚拟机 {name} 的锁定 OpenCore 引导。',
       repairFailed: '修复虚拟机 {name} 引导失败：{err}',
-      tabBuild: '从供体构建',
-      tabImport: '导入已有磁盘',
+      homeRisk: 'macOS 27 · 实验版',
+      homeRiskBody: '支持 27.3 和 27.2.1。请使用可信的系统盘和与它配套的引导文件。',
+      installTitle: '安装 macOS 27',
+      addVM: '添加虚拟机',
+      hideInstall: '收起安装选项',
+      quickImportTitle: '已有系统盘',
+      quickImportDesc: '选择磁盘，自动查找配套引导和固件。无需 macOS 26。',
+      freshTitle: '还没有系统盘',
+      freshDesc: '通过已关机的 Tahoe 26.7.3 虚拟机和 KDK 制盘。',
+      chooseDisk: '选择系统盘',
+      tabBuild: '从零安装',
+      tabImport: '手动选择磁盘与引导',
+      backHome: '返回',
+      pickVersion: '请选择磁盘版本',
+      bootOptions: '引导与固件',
+      bootMissing: '请补充 OpenCore 或 EFI',
+      firmwareMissing: '请选择配套的 OVMF 目录',
+      autoVersion: '已根据同目录的版本标记选择，请确认。',
+      diskPickError: '无法识别系统盘。{err}',
+      quickSubmit: '一键导入 macOS {version}',
+      usingKDK: '已找到缓存，可直接使用。',
+      sshTitle: 'SSH 连接',
+      sshRequired: '请输入供体的 SSH 用户名',
+      moreBuild: '更多构建选项',
+      moreBuildHint: '工作目录、缓存与修补材料',
+      budgetShort: '同盘需 {same} GiB，另留 {missing} 下载空间。',
+      budgetBase: '工作目录和目标在同一盘时需 {same} GiB。',
       sectionBasics: '基本信息与目标目录',
       fieldName: '虚拟机名称',
       fieldNameHint: '1–64 个字母、数字、点、下划线或连字符，不能以句点结尾。',
@@ -231,7 +256,7 @@
       fieldTargetDirDefault: '默认保存在 Reims 虚拟机目录中',
       sectionBuildInputs: '供体与系统镜像',
       fieldBuildTarget: '构建系统版本',
-      fieldBuildTargetDesc: '默认构建 27.2.1。请选择与目标版本匹配的 IPSW，或开启自动下载。',
+      fieldBuildTargetDesc: '使用匹配的 IPSW，或由插件自动下载。',
       target273: '27.3 (26C62) · 实验性',
       target273Note: '实测 27.3 一键制盘后可启动至设置助手，vGPU 显示和键盘输入正常。另一块实验盘已进入桌面。应用兼容性尚未全面测试。',
       build273Inputs: '请准备已安装 Xcode Command Line Tools 的 Tahoe {donorBuild} 供体和同版本 KDK。插件自动获取 CPython 和 PSP，在供体的隔离快照中生成 27.3 修补材料，无需旧版 IPSW。暂不支持自定义发布清单。',
@@ -239,19 +264,19 @@
       build273Duration: '约 79 分钟',
       build273TimeSub: '单次实测，不含首次下载',
       donorEmptyTitle: '未找到停机的供体虚拟机',
-      donorEmptyDesc: '请先准备一台处于停机状态的 macOS 供体虚拟机，或直接切换到“导入已有磁盘”模式。',
-      switchToImport: '切换导入磁盘',
+      donorEmptyDesc: '从零安装需要已关机的 Tahoe 26.7.3（25G342）。有成品盘可直接导入。',
+      switchToImport: '选择系统盘',
       fieldDonor: '供体虚拟机',
-      fieldDonorDesc: '用于离线装配 macOS 27 系统盘的停机供体（推荐供体版本 {donorBuild}）。',
-      fieldSSHUser: 'SSH 用户名（可选覆盖）',
-      fieldSSHUserDescDefault: '留空将使用供体已保存的默认 SSH 用户名。',
+      fieldDonorDesc: '需要已关机的 Tahoe 26.7.3（{donorBuild}）。',
+      fieldSSHUser: 'SSH 用户名',
+      fieldSSHUserDescDefault: '使用供体上已配置免密 SSH 和 sudo 的账户。',
       fieldSSHUserDescSaved: '留空将使用供体已保存用户名：{user}',
       errSSHUserInvalid: 'SSH 用户名仅支持字母、数字、点、下划线或连字符。',
       fieldSSHKeyPath: '本机 SSH 私钥路径（可选）',
       fieldSSHKeyPathDesc: '留空则使用 OpenSSH 默认密钥或 ssh-agent；仅传入本地文件路径，不会读取私钥内容。',
       fieldSSHKeyPathPlaceholder: 'C:\\Users\\<user>\\.ssh\\id_ed25519',
       fieldDownloadIPSW: '自动下载 macOS 27 IPSW',
-      fieldDownloadIPSWDesc: '开启后自动下载并校验 macOS {version}（{build}）的 IPSW。',
+      fieldDownloadIPSWDesc: '构建时下载并校验 {version}（{build}）。有本地固件可关闭。',
       fieldIPSW: '本地 IPSW 固件',
       fieldIPSWDesc: '选择 macOS {version}（{build}）恢复固件，或留空使用已缓存文件。',
       inspectIPSW: '检查 IPSW',
@@ -265,7 +290,7 @@
       fieldKDKDesc: '需本地提供 Tahoe {donorBuild} KDK（Kernel_Debug_Kit_26.7.3_build_25G342.dmg，可从 Apple Developer Downloads 获取），或提前预置在插件缓存目录中；构建流程不会自动下载 KDK。',
       kdkCachedLabel: '已检测到缓存 KDK（留空即可直接使用，或浏览选择本地 DMG 覆盖）：',
       kdkCachePathLabel: '预期缓存路径（可放入此处后点刷新，或直接在下方选择本地 DMG）：',
-      errKDKRequired: '未检测到缓存 KDK，请选择本地 Tahoe {donorBuild} KDK (.dmg) 文件。',
+      errKDKRequired: '请选择 {donorBuild} 对应的 KDK 镜像。',
       sourceInputsManualTitle: '已验证手工 r44 源材料',
       sourceInputsManualBody: '已验证完整手工原版 r44 材料，构建时将直接复用，跳过供体现场生成。',
       sourceInputsGeneratedTitle: '本机生成缓存已就绪',
@@ -291,7 +316,7 @@
       errReleaseSigRequired: '已选择自定义 Release Manifest，请提供签名文件或开启“允许未签名 Manifest”。',
       fieldAllowUnsigned: '允许未签名 Manifest',
       fieldAllowUnsignedDesc: '仅用于本地开发调试，跳过 Manifest 签名校验。',
-      sectionStorage: '存储与工作目录',
+      sectionStorage: '存储空间',
       fieldDiskSize: '目标磁盘大小',
       fieldDiskSizeHint: '最小 {min} GiB，推荐 128 GiB 或 256 GiB。',
       errDiskSizeInvalid: '磁盘大小不能小于 {min} GiB。',
@@ -559,7 +584,7 @@
       guideStep1P3: ' KDK.',
       guideStep2Title: 'Choose a version and build',
       guideStep2Body: 'Select the macOS version, donor VM, SSH user and local Tahoe KDK. Download the IPSW automatically or choose a matching local file, then click Build macOS 27 VM.',
-      guideStep2P1: 'Choose 27.2.1 (default) or 27.3 (experimental). Pick ',
+      guideStep2P1: 'Keep 27.3 (experimental) or select 27.2.1. Pick ',
       guideStep2F1: 'Donor VM',
       guideStep2Sep1: ', enter ',
       guideStep2F2: 'SSH User',
@@ -580,10 +605,10 @@
       guideStep4F2: 'Cache & Temp Storage',
       guideStep4P3: ' (~',
       guideStep4P4: ' for the main downloads, see the cache estimate).',
-      guideImportNoteP1: 'Already have a macOS 27 disk? Switch straight to ',
-      guideImportNoteLead: 'Import Existing Disk',
-      guideImportNoteP2: ' (pick the system disk + parent folder containing ',
-      guideImportNoteP3: '); no donor or KDK needed.',
+      guideImportNoteP1: 'Have a macOS 27 disk? Go back and click ',
+      guideImportNoteLead: 'Choose Disk',
+      guideImportNoteP2: ' to find OpenCore or ',
+      guideImportNoteP3: '. No donor or KDK needed.',
       guidePackageNoteP1: 'When downloading or upgrading the plugin, open GitHub ',
       guidePackageNoteReleases: 'Releases',
       guidePackageNoteP2: ' and download ',
@@ -632,8 +657,8 @@
       guideFootnote: 'Note: Experimental alpha — macOS 27 hybrid guest has known quirks (e.g., missing System Settings sidebar icons). For testing only.',
       statusTargetSpec: 'Target Spec',
       statusTargetSpecValue: 'macOS {version} ({build}) · Donor {donorBuild} · Disk ≥ {minDisk} GiB · Free ≥ {minFree} GiB',
-      lockedVMsTitle: 'Installed Locked Custom OpenCore VMs',
-      lockedVMsHint: 'Launch from here until the main app supports lock protection, so your custom OpenCore image is not overwritten.',
+      lockedVMsTitle: 'My VMs',
+      lockedVMsHint: 'Locked launch checks OpenCore and syncs the GPU driver if needed.',
       launchSafely: 'Launch Safely',
       launching: 'Starting…',
       vmStateRunning: 'Running',
@@ -667,8 +692,33 @@
       repairInjectGPU: 'Inject current runtime Reims GPU kexts',
       repairSucceeded: 'Repaired locked OpenCore boot for VM {name}.',
       repairFailed: 'Failed to repair boot for VM {name}: {err}',
-      tabBuild: 'Build from Donor',
-      tabImport: 'Import Existing Disk',
+      homeRisk: 'macOS 27 · Experimental',
+      homeRiskBody: 'Supports 27.3 and 27.2.1. Use a trusted system disk and its matching boot files.',
+      installTitle: 'Install macOS 27',
+      addVM: 'Add VM',
+      hideInstall: 'Hide installation options',
+      quickImportTitle: 'I have a system disk',
+      quickImportDesc: 'Choose a disk to find its boot files and firmware. No macOS 26 VM needed.',
+      freshTitle: 'I need a new disk',
+      freshDesc: 'Build with a stopped Tahoe 26.7.3 VM and its KDK.',
+      chooseDisk: 'Choose Disk',
+      tabBuild: 'Build a Disk',
+      tabImport: 'Select disk and boot files manually',
+      backHome: 'Back',
+      pickVersion: 'Select the installed version',
+      bootOptions: 'Boot files and firmware',
+      bootMissing: 'Choose OpenCore or EFI',
+      firmwareMissing: 'Choose the matching OVMF folder',
+      autoVersion: 'Check the version read from the files next to the disk.',
+      diskPickError: 'Could not identify the system disk. {err}',
+      quickSubmit: 'Import macOS {version}',
+      usingKDK: 'Ready to use the cached KDK.',
+      sshTitle: 'SSH connection',
+      sshRequired: 'Enter the donor SSH username',
+      moreBuild: 'More build options',
+      moreBuildHint: 'Workspace, cache and repair files',
+      budgetShort: 'Allow {same} GiB on one drive plus {missing} for downloads.',
+      budgetBase: 'Allow {same} GiB if the workspace and target share a drive.',
       sectionBasics: 'Basics & Target Directory',
       fieldName: 'VM Name',
       fieldNameHint: '1–64 letters, numbers, dots, underscores, or hyphens; cannot end with a dot.',
@@ -679,7 +729,7 @@
       fieldTargetDirDefault: 'Uses default Reims VM directory',
       sectionBuildInputs: 'Donor & System Image',
       fieldBuildTarget: 'macOS version to build',
-      fieldBuildTargetDesc: 'Defaults to 27.2.1. Choose a matching IPSW or enable automatic downloads.',
+      fieldBuildTargetDesc: 'Choose a matching IPSW or let the plugin download it.',
       target273: '27.3 (26C62) · Experimental',
       target273Note: 'A 27.3 disk built by the plugin reached Setup Assistant with working vGPU output and keyboard input. A separate test disk reached the desktop. App compatibility testing is still limited.',
       build273Inputs: 'Use a Tahoe {donorBuild} donor with Xcode Command Line Tools and a matching KDK. The plugin fetches CPython and PSP and builds 27.3 repairs in an isolated donor snapshot. No older IPSW is needed. Custom release manifests are unavailable for 27.3.',
@@ -687,12 +737,12 @@
       build273Duration: '~79 min',
       build273TimeSub: 'One test, excluding downloads',
       donorEmptyTitle: 'No stopped donor VM found',
-      donorEmptyDesc: 'Keep an existing macOS donor VM powered off to build from it, or switch directly to “Import Existing Disk”.',
-      switchToImport: 'Switch to Import',
+      donorEmptyDesc: 'Building needs a stopped Tahoe 26.7.3 (25G342) VM. You can also import an existing disk.',
+      switchToImport: 'Choose Disk',
       fieldDonor: 'Donor VM',
-      fieldDonorDesc: 'Stopped donor VM used to assemble macOS 27 (recommended donor {donorBuild}).',
-      fieldSSHUser: 'SSH User (Optional Override)',
-      fieldSSHUserDescDefault: 'Leave blank to use the donor VM’s saved SSH username.',
+      fieldDonorDesc: 'Requires a stopped Tahoe 26.7.3 ({donorBuild}) VM.',
+      fieldSSHUser: 'SSH username',
+      fieldSSHUserDescDefault: 'Use a donor account configured for passwordless SSH and sudo.',
       fieldSSHUserDescSaved: 'Leave blank to use saved donor username: {user}',
       errSSHUserInvalid: 'SSH username may only contain letters, digits, dots, underscores, or hyphens.',
       fieldSSHKeyPath: 'Local SSH Private Key Path (Optional)',
@@ -713,7 +763,7 @@
       fieldKDKDesc: 'Provide a local Tahoe {donorBuild} KDK (Kernel_Debug_Kit_26.7.3_build_25G342.dmg from Apple Developer Downloads), or pre-place it in the plugin cache directory; KDK is not downloaded automatically.',
       kdkCachedLabel: 'Cached KDK detected (leave blank to reuse it, or browse for a local DMG to override):',
       kdkCachePathLabel: 'Expected cache path (place the DMG here and refresh, or pick a local DMG below):',
-      errKDKRequired: 'No cached KDK found. Please select a local Tahoe {donorBuild} KDK (.dmg) file.',
+      errKDKRequired: 'Choose the KDK disk image for {donorBuild}.',
       sourceInputsManualTitle: 'Verified manual r44 source inputs',
       sourceInputsManualBody: 'Verified complete manual r44 source inputs. The build will reuse them directly and skip on-donor generation.',
       sourceInputsGeneratedTitle: 'Local generated cache ready',
@@ -739,7 +789,7 @@
       errReleaseSigRequired: 'Custom Release Manifest requires a signature file unless “Allow Unsigned Manifest” is enabled.',
       fieldAllowUnsigned: 'Allow Unsigned Manifest',
       fieldAllowUnsignedDesc: 'For local testing only; skips manifest signature verification.',
-      sectionStorage: 'Storage & Work Directory',
+      sectionStorage: 'Storage',
       fieldDiskSize: 'Target Disk Size',
       fieldDiskSizeHint: 'Minimum {min} GiB; 128 GiB or 256 GiB recommended.',
       errDiskSizeInvalid: 'Disk size must be at least {min} GiB.',
@@ -1323,7 +1373,10 @@
     const isRunning = isActiveOperationStatus(opStatus);
 
     const nameError = validateVMName(state.name, { mode: state.mode, donorName: state.donorName });
-    const sshUserError = validateSSHUser(state.sshUser, state.mode);
+    const donor = status?.donors?.find(d => d.name === state.donorName);
+    const sshUserError = state.mode === 'build' && donor && !donor.sshUser && !state.sshUser.trim()
+      ? 'required'
+      : validateSSHUser(state.sshUser, state.mode);
     const hasManifest = Boolean(releaseManifestPath(state));
     const hasSig = Boolean(trimPath(state.releaseSigPath));
     const releaseSigError = (state.mode === 'build' && hasManifest && !state.allowUnsignedRelease && !hasSig)
@@ -1368,7 +1421,7 @@
           && gpuInjectOk;
       } else {
         const gpuInjectOk = !state.importInjectGPU || (hasImportBoot && kextsReady);
-        canSubmit = hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk;
+        canSubmit = state.importBuild !== '' && hasImportDisk && hasImportBoot && !importOvmfError && gpuInjectOk;
       }
     }
 
@@ -1588,6 +1641,13 @@
       status: null,
       statusLoading: true,
       statusError: '',
+      setupOpen: false,
+      addingVM: false,
+      buildVisited: false,
+      autoBootFiles: false,
+      pickingDisk: false,
+      diskPickError: '',
+      detectedBuild: '',
       mode: 'build',
       name: 'macos-goldengate',
       targetDir: '',
@@ -2051,8 +2111,10 @@
     }
 
     function setMode(nextMode) {
-      if (isOperationActive(state.operation)) return;
+      if (isOperationActive(state.operation) || state.pickingDisk) return;
       if (nextMode !== 'build' && nextMode !== 'import') return;
+      state.setupOpen = true;
+      state.diskPickError = '';
       state.mode = nextMode;
       if (state.operation && !isOperationActive(state.operation)) {
         opPollSeq += 1;
@@ -2061,6 +2123,44 @@
         state.startRetryError = '';
       }
       notify();
+    }
+
+    async function chooseSystemDisk() {
+      if (state.pickingDisk || isOperationActive(state.operation)) return;
+      state.pickingDisk = true;
+      state.diskPickError = '';
+      notify();
+      let picked;
+      try {
+        picked = await bridge.call('command.invoke', {
+          command: 'pick-path',
+          args: { kind: 'file', importDisk: true, title: t('pickDiskTitle'), filter: FILE_FILTERS.disk, initialPath: trimPath(state.diskPath) },
+        });
+      } catch (err) {
+        state.diskPickError = err.message;
+      } finally {
+        state.pickingDisk = false;
+      }
+      if (destroyed) return;
+      if (!picked || picked.canceled || !picked.path || isOperationActive(state.operation)) {
+        notify();
+        return;
+      }
+      const files = picked.import;
+      state.autoBootFiles = true;
+      state.diskPath = picked.path;
+      state.detectedBuild = files.build || '';
+      state.importBuild = state.detectedBuild;
+      state.openCorePath = files.openCorePath || '';
+      state.efiDir = files.efiDir || '';
+      state.ovmfDir = files.ovmfDir || '';
+      state.importTouched = true;
+      state.importInjectGPU = Boolean(state.status.prebuiltKextsReady && (state.efiDir || state.openCorePath));
+      state.ipswPath = '';
+      invalidateIpswInspection();
+      const boot = el('import-details');
+      if (boot) boot.open = !state.efiDir && !(state.openCorePath && state.ovmfDir);
+      setMode('import');
     }
 
     function invalidateIpswInspection() {
@@ -2092,6 +2192,12 @@
       } else if (field === 'workDir') {
         state.workDir = next;
       } else if (field === 'diskPath') {
+        if (state.diskPath !== next && state.autoBootFiles) {
+          state.openCorePath = state.efiDir = state.ovmfDir = '';
+          state.importInjectGPU = false;
+          state.importBuild = state.detectedBuild = '';
+          state.autoBootFiles = false;
+        }
         state.importTouched = true;
         state.diskPath = next;
       } else if (field === 'openCorePath') {
@@ -2163,6 +2269,7 @@
     }
 
     async function submit() {
+      if (state.pickingDisk) return null;
       if (state.mode === 'import') {
         state.importTouched = true;
       }
@@ -3247,10 +3354,34 @@
       on('btn-unsupported-refresh', 'click', () => { void refreshStatus(); });
       on('btn-donor-refresh', 'click', () => { void refreshStatus(); });
       on('btn-source-inputs-refresh', 'click', () => { void refreshStatus(); });
-      on('btn-switch-import', 'click', () => setMode('import'));
-
-      on('tab-build', 'click', () => setMode('build'));
-      on('tab-import', 'click', () => setMode('import'));
+      on('btn-quick-import', 'click', chooseSystemDisk);
+      on('btn-add-vm', 'click', () => {
+        state.addingVM = !state.addingVM;
+        state.diskPickError = '';
+        notify();
+        if (state.addingVM) scrollElementIntoView(el('install-start'));
+      });
+      on('btn-switch-import', 'click', chooseSystemDisk);
+      on('btn-home', 'click', () => {
+        if (isOperationActive(state.operation) || state.pickingDisk) return;
+        state.setupOpen = false;
+        state.diskPickError = '';
+        clearOperation();
+      });
+      on('tab-build', 'click', () => {
+        if (!state.buildVisited) {
+          state.buildVisited = true;
+          state.targetBuild = '26C62';
+          state.downloadIPSW = !trimPath(state.ipswPath);
+          void refreshStatus();
+        }
+        setMode('build');
+      });
+      on('tab-import', 'click', () => {
+        const boot = el('import-details');
+        if (boot) boot.open = true;
+        setMode('import');
+      });
 
       on('btn-cancel-op', 'click', () => { void cancel(); });
       on('btn-copy-diag', 'click', () => { void copyDiagnosticSummary(); });
@@ -3274,13 +3405,18 @@
         });
       }
       on('guide-open-kdk', 'click', () => { void openGuideDoc('kdk'); });
+      on('btn-get-kdk', 'click', () => { void openGuideDoc('kdk'); });
       on('guide-open-releases', 'click', () => { void openGuideDoc('releases'); });
       on('guide-link-docs', 'click', () => { void openGuideDoc('guide'); });
       on('guide-link-troubleshoot', 'click', () => { void openGuideDoc('troubleshooting'); });
       on('btn-canceled-back', 'click', () => clearOperation());
       on('btn-interrupted-back', 'click', () => clearOperation());
       on('btn-error-back', 'click', () => clearOperation());
-      on('btn-result-new', 'click', () => clearOperation());
+      on('btn-result-new', 'click', () => {
+        state.setupOpen = false;
+        state.addingVM = true;
+        clearOperation();
+      });
       on('btn-result-launch', 'click', () => { void retryStart(); });
       on('btn-retry-start', 'click', () => { void retryStart(); });
 
@@ -3496,7 +3632,10 @@
         notify();
       });
       on('input-import-disk', 'input', (e) => { setPath('diskPath', e.target.value); });
-      on('btn-pick-import-disk', 'click', () => { void pickPath('diskPath', 'file', 'pickDiskTitle', FILE_FILTERS.disk); });
+      on('btn-pick-import-disk', 'click', () => {
+        if (state.autoBootFiles) void chooseSystemDisk();
+        else void pickPath('diskPath', 'file', 'pickDiskTitle', FILE_FILTERS.disk);
+      });
       on('btn-clear-import-disk', 'click', () => { setPath('diskPath', ''); });
 
       on('input-opencore', 'input', (e) => { setPath('openCorePath', e.target.value); });
@@ -3636,6 +3775,9 @@
       const minFree = (st && st.minFreeSpaceGiB > 0) ? st.minFreeSpaceGiB : 120;
       const donors = Array.isArray(st && st.donors) ? st.donors : [];
       const lockedVMs = Array.isArray(st && st.lockedVMs) ? st.lockedVMs : [];
+      const home = !state.setupOpen && !state.operation;
+      const building = !home && state.mode === 'build';
+      const noDonor = building && donors.length === 0 && !state.operation;
       const host = (st && st.host) || { logicalCPUs: 8, totalRAMGB: 16, gpus: [] };
       const locked = v.isRunning;
       const filePh = t('pathPlaceholderFile');
@@ -3728,9 +3870,12 @@
         missingNote,
       });
 
-      setText(el('risk-summary'), t('riskSummary', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
+      const overview = home || noDonor || (state.mode === 'import' && !state.importBuild);
+      setText(el('risk-summary'), overview ? t('homeRisk') : t('riskSummary', { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
       const riskKey = experimental ? 'target273Note' : state.mode === 'import' ? 'fieldImportBuildDesc' : 'riskBody';
-      setText(el('risk-body'), t(riskKey, { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
+      setText(el('risk-body'), t(overview ? 'homeRiskBody' : riskKey, { version: targetVersion, build: targetBuild, donorBuild, minDisk, minFree }));
+      setHidden(el('kv-target-spec'), overview);
+      setHidden(el('space-time-expectation'), !building || noDonor);
       setText(el('kv-target-spec'), t(state.mode === 'import' ? 'targetLabel' : 'statusTargetSpecValue', {
         version: targetVersion,
         build: targetBuild,
@@ -3740,6 +3885,9 @@
       }));
       setText(el('space-time-expectation'), budgetNoteText);
       setText(el('space-budget-note'), budgetNoteText);
+      setText(el('budget-summary'), t(budget.cacheMissingBytes ? 'budgetShort' : 'budgetBase', {
+        same: budget.sameGiB, missing: formatBytes(budget.cacheMissingBytes),
+      }));
 
       const refreshBtn = el('btn-refresh');
       if (refreshBtn) {
@@ -3760,6 +3908,21 @@
       setText(el('status-unsupported-reason'), (st && st.reason) || '');
 
       const showStatusCard = !state.statusLoading && !state.statusError && Boolean(st);
+      const addVM = el('btn-add-vm');
+      if (addVM) {
+        setHidden(addVM, !st?.supported);
+        addVM.setAttribute('aria-expanded', String(state.addingVM));
+        setText(addVM, t(state.addingVM ? 'hideInstall' : 'addVM'));
+      }
+      setHidden(el('install-start'), !home || !showStatusCard || !st.supported || (lockedVMs.length > 0 && !state.addingVM));
+      setHidden(el('guide-details'), !building);
+      setHidden(el('btn-home'), home || locked);
+      setHidden(el('disk-pick-error'), !state.diskPickError);
+      setText(el('disk-pick-error'), state.diskPickError ? t('diskPickError', { err: state.diskPickError }) : '');
+      setHidden(el('gg-form'), home || !st?.supported || noDonor || locked || Boolean(state.operation?.result));
+      setHidden(el('empty-donor-notice'), !noDonor || !showStatusCard || !st.supported);
+      const shell = el('app');
+      if (shell) shell.dataset.page = home ? 'home' : building ? 'build' : 'import';
 
       // 4-up KPI cards (matching Reims-Go HostView .tiles)
       const kpiRuntimeIcon = el('kpi-runtime-icon');
@@ -3877,7 +4040,7 @@
       }
 
       // Locked VMs card
-      const showLockedVMs = showStatusCard && lockedVMs.length > 0;
+      const showLockedVMs = home && showStatusCard && lockedVMs.length > 0;
       setHidden(el('locked-vms-card'), !showLockedVMs);
       if (showLockedVMs) {
         const list = el('locked-vms-list');
@@ -3922,7 +4085,9 @@
             if (vm.build) {
               const buildBadge = doc.createElement('span');
               buildBadge.className = 'gg-badge gg-badge-muted gg-mono-sm';
-              buildBadge.textContent = t('vmBuildTag', { build: vm.build });
+              buildBadge.textContent = ['26C62', '26B131'].includes(vm.build)
+                ? t('targetLabel', targetOS(state, vm.build))
+                : t('vmBuildTag', { build: vm.build });
               titleRow.appendChild(buildBadge);
             }
 
@@ -4579,6 +4744,7 @@
           return Boolean(hasData && state.cacheSelectedScopes[s]);
         });
         const hasAnyCache = totalBytes > 0 || totalCount > 0;
+        setHidden(el('cache-card'), !hasAnyCache && !cacheBusy && !state.cacheFeedback);
 
         const cleanSelectedBtn = el('btn-cache-clean-selected');
         if (cleanSelectedBtn) {
@@ -4635,18 +4801,9 @@
         }
       }
 
-      // Tabs
-      const tabBuild = el('tab-build');
-      const tabImport = el('tab-import');
-      if (tabBuild) {
-        tabBuild.classList.toggle('is-active', state.mode === 'build');
-        tabBuild.setAttribute('aria-selected', String(state.mode === 'build'));
-        tabBuild.disabled = locked || state.startingVM;
-      }
-      if (tabImport) {
-        tabImport.classList.toggle('is-active', state.mode === 'import');
-        tabImport.setAttribute('aria-selected', String(state.mode === 'import'));
-        tabImport.disabled = locked || state.startingVM;
+      for (const id of ['btn-quick-import', 'btn-switch-import', 'tab-build', 'tab-import', 'btn-home', 'btn-add-vm']) {
+        const button = el(id);
+        if (button) button.disabled = locked || state.pickingDisk || isLockedVMActionBusy();
       }
 
       // Operation panels
@@ -4952,9 +5109,7 @@
         buildTarget.value = state.targetBuild;
         buildTarget.disabled = locked;
       }
-      setText(el('desc-build-target'), t(experimental ? 'target273Note' : 'fieldBuildTargetDesc'));
-      const showEmptyDonor = Boolean(st && !state.statusLoading && !state.statusError && st.supported && donors.length === 0);
-      setHidden(el('empty-donor-notice'), !showEmptyDonor);
+      setText(el('desc-build-target'), t('fieldBuildTargetDesc'));
       setHidden(el('row-donor'), donors.length === 0);
 
       // Default Build source-inputs status notice (non-blocking; visible only in default Build mode without releaseManifestPath)
@@ -4966,7 +5121,7 @@
       const sourceInputsDir = (st && typeof st.sourceInputsDir === 'string') ? st.sourceInputsDir.trim() : '';
       const cachedPSPReady = Boolean(st && st.cachedPSPReady === true);
       const sourceInputsMode = v.sourceInputsMode;
-      const showSourceInputsNotice = showStatusCard && v.showSourceInputsNotice;
+      const showSourceInputsNotice = showStatusCard && v.showSourceInputsNotice && donors.length > 0;
       const sourceNoticeWrap = el('source-inputs-notice');
       const sourceNoticeCard = el('source-inputs-card');
       const sourceErrWrap = el('source-inputs-error-wrap');
@@ -5093,6 +5248,9 @@
       setText(el('desc-donor'), t('fieldDonorDesc', { donorBuild }));
 
       const selectedDonor = donors.find((d) => d.name === state.donorName);
+      const sshDetails = el('ssh-details');
+      if (sshDetails && v.sshUserError) sshDetails.open = true;
+      setText(el('ssh-summary'), state.sshUser.trim() || selectedDonor?.sshUser || t('sshRequired'));
       setText(
         el('desc-ssh-user'),
         selectedDonor && selectedDonor.sshUser
@@ -5106,7 +5264,7 @@
         sshInput.disabled = locked;
       }
       setHidden(el('err-ssh-user'), !v.sshUserError);
-      setText(el('err-ssh-user'), v.sshUserError ? t('errSSHUserInvalid') : '');
+      setText(el('err-ssh-user'), v.sshUserError ? t(v.sshUserError === 'required' ? 'sshRequired' : 'errSSHUserInvalid') : '');
 
       syncPathInput(
         'build-ssh-key-path',
@@ -5188,7 +5346,9 @@
           setText(el('kdk-cache-path'), cachedKDKPath);
         }
       }
-      const showKdkRequiredErr = showStatusCard && state.mode === 'build' && v.kdkRequired;
+      const showKdkRequiredErr = showStatusCard && donors.length > 0 && v.kdkRequired;
+      setHidden(el('btn-get-kdk'), !showKdkRequiredErr);
+      setHidden(el('kdk-using-cache'), !cachedKDKPresent || Boolean(trimPath(state.kdkPath)));
       setHidden(el('err-kdk'), !showKdkRequiredErr);
       setText(el('err-kdk'), showKdkRequiredErr ? t('errKDKRequired', { donorBuild }) : '');
       syncPathInput('input-kdk', 'btn-clear-kdk', 'btn-pick-kdk', state.kdkPath, filePh, locked);
@@ -5246,9 +5406,16 @@
         importBuild.value = state.importBuild;
         importBuild.disabled = locked;
       }
-      setText(el('desc-import-build'), t(state.importBuild === '26C62' ? 'target273Note' : 'fieldImportBuildDesc'));
+      setText(el('desc-import-build'), t(state.detectedBuild && state.importBuild === state.detectedBuild
+        ? 'autoVersion' : state.importBuild === '26C62' ? 'target273Note' : 'fieldImportBuildDesc'));
+      const missingBoot = !trimPath(state.efiDir) && !trimPath(state.openCorePath);
+      const bootSummary = missingBoot ? t('bootMissing') : v.importOvmfError ? t('firmwareMissing')
+        : [state.openCorePath && 'OpenCore', state.efiDir && 'EFI', state.ovmfDir && 'OVMF'].filter(Boolean).join(' + ');
+      setText(el('import-boot-summary'), bootSummary);
+      const bootDetails = el('import-details');
+      if (bootDetails && (v.importBootError || v.importOvmfError || (state.mode === 'import' && (v.ipswMismatch || state.ipswError)))) bootDetails.open = true;
       setText(el('desc-import-disk'), t('fieldImportDiskDesc'));
-      syncPathInput('input-import-disk', 'btn-clear-import-disk', 'btn-pick-import-disk', state.diskPath, filePh, locked);
+      syncPathInput('input-import-disk', 'btn-clear-import-disk', 'btn-pick-import-disk', state.diskPath, filePh, locked || state.pickingDisk);
       setHidden(el('err-import-disk'), !v.importDiskError);
       setText(el('err-import-disk'), v.importDiskError ? t('errImportDiskRequired') : '');
 
@@ -5468,8 +5635,9 @@
 
       // Footer & Submit
       const submitBtn = el('btn-submit');
-      if (submitBtn) submitBtn.disabled = !v.canSubmit;
-      setText(el('btn-submit-label'), t(state.mode === 'build' ? 'submitBuild' : 'submitImport'));
+      if (submitBtn) submitBtn.disabled = !v.canSubmit || state.pickingDisk;
+      setText(el('btn-submit-label'), state.mode === 'import' && state.importBuild
+        ? t('quickSubmit', { version: targetVersion }) : t(state.mode === 'build' ? 'submitBuild' : 'submitImport'));
       let footerHintText = '';
       let footerHintIsError = false;
       if (v.isRunning) {
@@ -5480,6 +5648,8 @@
         footerHintText = t('statusLoading');
       } else if (!v.supported) {
         footerHintText = t('footerUnsupported');
+      } else if (state.mode === 'import' && !state.importBuild) {
+        footerHintText = t('pickVersion');
       } else if (v.kdkRequired) {
         footerHintText = t('footerKDKRequired', { donorBuild });
       } else if (!v.canSubmit) {

@@ -93,6 +93,20 @@ jobs:
           & $cli plugin doctor $stage
           & $cli plugin pack --out $zip $stage
           & $cli plugin doctor --json $zip
+          @'
+          import os, zipfile
+          from pathlib import Path
+          path = Path("tools/Install-Chrome.command")
+          script = path.read_text(encoding="utf-8").encode("utf-8")
+          target = Path(os.environ["RUNNER_TEMP"]) / "Chrome-27.3.zip"
+          entry = zipfile.ZipInfo(path.name)
+          entry.create_system = 3
+          entry.external_attr = 0o100755 << 16
+          with zipfile.ZipFile(target, "w") as z:
+              z.writestr(entry, script)
+          with zipfile.ZipFile(target) as z:
+              assert z.read(path.name) == script and z.getinfo(path.name).external_attr >> 16 == 0o100755
+          '@ | python -
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $base.zip" | Set-Content -Encoding ascii $sha
           "zip=$zip" >> $env:GITHUB_OUTPUT
@@ -110,8 +124,8 @@ jobs:
           $exists = ($LASTEXITCODE -eq 0)
           $PSNativeCommandUseErrorActionPreference = $true
           if ($exists) {
-            gh release upload "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" --clobber
+            gh release upload "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" "$env:RUNNER_TEMP\Chrome-27.3.zip" --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" --verify-tag --generate-notes --prerelease
+            gh release create "$env:GITHUB_REF_NAME" "$env:PACKAGE_ZIP" "$env:PACKAGE_SHA" "$env:RUNNER_TEMP\Chrome-27.3.zip" --verify-tag --generate-notes --prerelease
           }
 

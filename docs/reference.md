@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) Technical & CLI Reference
 
-This reference manual is written for advanced users, CLI operators, and plugin contributors. It documents the full host contract, donor isolation design, three-mode input rules and pinned SHA-256 manifests, exact disk space formulas, cache cleanup boundaries, all 14 commands, `status` precheck fields, locked OpenCore internals, and source build/packaging workflows for `reims.goldengate` `0.1.0-alpha.10`.
+This reference manual is written for advanced users, CLI operators, and plugin contributors. It documents the full host contract, donor isolation design, three-mode input rules and pinned SHA-256 manifests, exact disk space formulas, cache cleanup boundaries, all 14 commands, `status` precheck fields, locked OpenCore internals, and source build/packaging workflows for `reims.goldengate` `0.1.0-alpha.11`.
 
 ---
 
@@ -23,7 +23,7 @@ This reference manual is written for advanced users, CLI operators, and plugin c
 
 ### 2. Pinned OS Targets & Experimental Scope
 
-- **Build and import** accept `targetBuild=26B131` for macOS 27.2.1 (default) or `targetBuild=26C62` for macOS 27.3 (experimental). When you omit the build, the CLI and RPC use the local `ipswPath` metadata if provided. Otherwise they default to `26B131`. Specify `26C62` for an automatic 27.3 download. A mismatch between the requested build and local IPSW fails validation.
+- **Build and import** accept `targetBuild=26B131` for macOS 27.2.1 (CLI default) or `targetBuild=26C62` for macOS 27.3 (experimental). When you omit the build, the CLI and RPC use the local `ipswPath` metadata if provided. Otherwise they default to `26B131`. Specify `26C62` for an automatic 27.3 download. A mismatch between the requested build and local IPSW fails validation.
 - **Import** requires a prepared x86_64 disk and matching boot files. The plugin records the selected build without inspecting or upgrading the operating system inside the disk.
 - For 27.3 the importer checks the x86_64 `HaoExec.kext` in the EFI directory or OpenCore image. Its HAOI v3 identity must be bound to the `26C62` kernel. A 27.2.1 boot image or an unbound build of the kext will fail this check.
 - **27.3 test coverage.** The plugin built a disk using a separate Intel Tahoe `25G342` donor. With Reims runtime `65fd933`, NVMe, 4 vCPUs and 6 GiB of RAM, `launch-vm` reached the language screen in Setup Assistant. The vGPU displayed 1920×1080 frames and the guest responded to keyboard input. Another experimental 27.3 disk reached the desktop, where a local check did not reproduce Dock flicker. Application compatibility remains unverified.
@@ -91,7 +91,7 @@ This reference manual is written for advanced users, CLI operators, and plugin c
 
 > [!IMPORTANT]
 > **Empty-Cache IPSW Downloads & `import` GPU Injection / OVMF Differences**
-> 1. **Automatic IPSW download is off by default.** If the selected IPSW is missing from the cache, choose a local `ipswPath` or enable automatic download with `downloadIPSW=true`. These options are mutually exclusive. The 27.3 build accepts the built-in recipe only and rejects `releaseManifestPath`.
+> 1. **IPSW downloads.** The panel preselects macOS 27.3 and automatic downloads for a fresh build. CLI and RPC leave `downloadIPSW` off by default. Use either automatic downloads or `ipswPath`. Version 27.3 requires the built-in recipe.
 > 2. **Dual boot-source support for `import` `injectReimsGPU` & `efiDir` parent-directory rule**: `efiDir` must point to the **parent directory containing the `EFI` subdirectory** (housing `EFI/BOOT/BOOTx64.efi`, `EFI/OC/OpenCore.efi`, and `EFI/OC/config.plist`, plus `EFI/OC/Kexts/HaoExec.kext` on `import`—never pass the inner `EFI` folder itself, or an extra `EFI/` level will fail lookup; `repair-opencore` shares this same parent-directory convention). When the active `reims-vgpu` runtime has prebuilt Reims GPU kexts ready, `import` supports injecting Reims GPU kexts from **either** `efiDir` **or** an **extractable `OpenCore` image** (`openCorePath`).
 > 3. **GUI panel vs. direct CLI companion OVMF rule**: When importing an `openCorePath` image via the direct CLI backend, `OVMF_CODE.fd` / `OVMF_VARS.fd` can be read from an explicit `ovmfDir` or the directory beside `openCorePath` (and falls back to runtime firmware if rebuilding for `injectReimsGPU` without full companion firmware beside the image). By contrast, whenever **OpenCore Image** is selected in the current GUI panel without also selecting **EFI Directory** + **Inject Reims GPU Kexts** (with runtime kexts ready), the field switches to **Companion OVMF Directory (Required)** and must be set (otherwise it reads **Companion OVMF Directory (Optional)**).
 
@@ -250,7 +250,7 @@ Shared `build` and `import` parameters:
 | Command ID | Manifest Title (`zh-CN` / `en-US`) | Mode | Arguments, Defaults & Return Fields |
 | :--- | :--- | :--- | :--- |
 | `status` | Golden Gate 状态 / Golden Gate status | Sync | Optional `dataRoot` and `targetBuild`. Returns runtime compatibility, `displayFixedModeSupported`, `prebuiltKextsReady`, the 7 input precheck fields, `spaceBudget` (`sameVolumeUsesZeroCopy: true`), `cacheSummary`, `host`, `donors`, `lockedVMs` (with display, logging, and boot-menu settings plus stopped-VM eligibility flags), and current-process `activeOperation`. |
-| `pick-path` | 选择文件或目录 / Choose a file or directory | Sync | Required `kind` (`file` or `dir`); optional `title`, `filter`, `initialPath` (default `""`). Opens a native Windows dialog and returns `path`, `name`, `canceled`. |
+| `pick-path` | 选择文件或目录 / Choose a file or directory | Sync | Required `kind` (`file` or `dir`); optional `title`, `filter`, `initialPath` (default `""`). Opens a native Windows dialog and returns `path`, `name`, `canceled`. For a system disk use `kind=file` and `importDisk=true`. On success `import` contains any detected `build`, `openCorePath`, `efiDir` and `ovmfDir`. Import still validates the selected files. |
 | `inspect-ipsw` | 检查 IPSW / Inspect IPSW | Sync | Required `ipswPath`. Reads `Restore.plist` or `BuildManifest.plist`. Returns `name`, `sizeBytes`, `version`, `build`, `supported` (recognized version and build), `canBuild` (donor build available), and `reason`. Pass `verify=true` to the standalone CLI to check the entire file against the pinned size and SHA-256 and return `sha256`. |
 | `build` | 构建 Golden Gate 虚拟机 / Build Golden Gate VM | Async RPC / Sync `wait=true` | Includes shared args (including `fixedDisplayMode`, `logsEnabled`, `showBootMenu` defaulting to `false`, `diskController`). Required `name`, `donorName` (case-insensitively distinct from `name`); optional `sshUser`, `sshKeyPath`, `downloadIPSW` (default `false`), `ipswPath` (mutually exclusive with `downloadIPSW=true`; uses canonical cache when both omitted), `kdkPath` (uses canonical cache when omitted), `releaseManifestPath` (27.2.1 only), `releaseSigPath`, `allowUnsignedRelease` (default `false`), `diskSizeGiB` (integer `>= 80`; **defaults to `80` when omitted in CLI, `128` in GUI panel**), `workDir` (defaults to `<pluginDataDir>`). Returns receipt envelope `{"operationId", "status", "operation"}` (`operation.result` includes `fixedDisplayMode`, `logsEnabled`, `showBootMenu`, `zeroCopyTakeover`). |
 | `import` | 导入 Golden Gate 虚拟机 / Import Golden Gate VM | Async RPC / Sync `wait=true` | Includes shared args (including `fixedDisplayMode`, `logsEnabled`, optional `showBootMenu` preserving imported EFI `ShowPicker`/`Timeout` when omitted, `diskController`). Required `name`, `diskPath` (`qcow2`/`img`/`vmdk`/`raw`); **at least one** of `openCorePath` (`qcow2`/`img`/`raw`) or `efiDir` (`efiDir` must be the **parent directory** containing `EFI/`, with `EFI/BOOT/BOOTx64.efi`, `EFI/OC/OpenCore.efi`, `EFI/OC/config.plist`, and `EFI/OC/Kexts/HaoExec.kext`); optional `ovmfDir`, `ipswPath`. `injectReimsGPU` (default `false`) supports **both `efiDir` and extractable `openCorePath` images** when runtime prebuilt kexts are ready. Returns receipt envelope `{"operationId", "status", "operation"}` (`operation.result` includes `fixedDisplayMode`, `logsEnabled`, `showBootMenu`, and `zeroCopyTakeover: false` since external disks always copy). |
@@ -270,12 +270,12 @@ Shared `build` and `import` parameters:
 
 **Run in Windows PowerShell** (replace sample paths and names with your own; below, `efiDir=E:\VM Files` is the parent directory containing `EFI`, mapping to `E:\VM Files\EFI\BOOT\BOOTx64.efi`, `E:\VM Files\EFI\OC\OpenCore.efi`, `E:\VM Files\EFI\OC\config.plist`, and `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`):
 
-The examples use plugin `0.1.0-alpha.10` and macOS 27.3. Adjust the installed plugin path if needed. Choose either build or import. For macOS 27.2.1 use `targetBuild=26B131` and the matching IPSW or boot files.
+The examples use plugin `0.1.0-alpha.11` and macOS 27.3. Adjust the installed plugin path if needed. Choose either build or import. For macOS 27.2.1 use `targetBuild=26B131` and the matching IPSW or boot files.
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.10\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.11\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status targetBuild=26C62
 # Optional full check of a local IPSW

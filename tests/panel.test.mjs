@@ -590,7 +590,7 @@ test('27.3 donor builds refresh inputs, keep legacy manifests separate and send 
   });
   const doc = createMinimalDoc([
     'select-build-target', 'desc-build-target', 'kpi-target-val', 'btn-submit', 'desc-download-ipsw',
-    'toggle-download-ipsw', 'advanced-details', 'source-inputs-body', 'space-budget-note',
+    'toggle-download-ipsw', 'advanced-details', 'source-inputs-body', 'space-budget-note', 'risk-body',
     'ipsw-inspect-result', 'ipsw-inspect-title', 'guide-download-size',
     'guide-time-label', 'guide-time-value', 'guide-time-sub',
   ]);
@@ -610,7 +610,8 @@ test('27.3 donor builds refresh inputs, keep legacy manifests separate and send 
   assert.equal(submit.disabled, false);
   assert.equal(ctrl.getState().status.targetBuild, '26C62');
   assert.equal(doc.getElementById('advanced-details').classList.contains('is-hidden'), true);
-  assert.match(doc.getElementById('desc-build-target').textContent, /一键制盘.*设置助手.*vGPU.*键盘.*另一块实验盘.*桌面.*应用兼容性尚未全面测试/);
+  ctrl.setMode('build');
+  assert.match(doc.getElementById('risk-body').textContent, /一键制盘.*设置助手.*vGPU.*键盘.*另一块实验盘.*桌面.*应用兼容性尚未全面测试/);
   assert.match(doc.getElementById('source-inputs-body').textContent, /25G342.*KDK.*27\.3/);
   assert.match(doc.getElementById('desc-download-ipsw').textContent, /27\.3.*26C62/);
   assert.match(doc.getElementById('space-budget-note').textContent, /25\.97 GB.*45 GB.*缓存.*79 分 18 秒/);
@@ -626,7 +627,7 @@ test('27.3 donor builds refresh inputs, keep legacy manifests separate and send 
   assert.equal(builds[0].allowUnsignedRelease, false);
   ctrl.clearOperation();
   host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US' } });
-  assert.match(doc.getElementById('desc-build-target').textContent, /built by the plugin.*Setup Assistant.*vGPU.*keyboard.*separate test disk.*desktop.*testing is still limited/);
+  assert.match(doc.getElementById('risk-body').textContent, /built by the plugin.*Setup Assistant.*vGPU.*keyboard.*separate test disk.*desktop.*testing is still limited/);
   assert.equal(doc.getElementById('guide-time-label').textContent, 'Cached Build');
   assert.match(doc.getElementById('space-budget-note').textContent, /79 min 18 s.*cached/);
   const auto = doc.getElementById('toggle-download-ipsw');
@@ -1936,9 +1937,127 @@ test('experimental alpha notice, Tahoe tokens, sticky footer, and collapsible ha
   const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
   await ctrl.init();
 
+  assert.equal(doc.getElementById('risk-summary').textContent, panel.translate('zh-CN', 'homeRisk'));
+  ctrl.setMode('build');
   assert.equal(doc.getElementById('risk-summary').textContent, zhSummary);
   assert.equal(doc.getElementById('hardware-summary').textContent, '8 核 · 16 GB · 1920×1080 · GPU 驱动');
 
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('home picks a standalone disk without a donor or KDK and only imports after confirmation', async () => {
+  const complete = { path: 'C:/VM/disk.qcow2', import: { build: '26C62', openCorePath: 'C:/VM/opencore.qcow2', ovmfDir: 'C:/VM' } };
+  const picks = [{ canceled: true }, complete, { path: 'C:/other.raw', import: {} }, complete];
+  const requests = [];
+  const host = createMockHost({
+    hello: () => ({ locale: 'zh-CN' }),
+    'events.subscribe': () => ({}),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus({ donors: [], cachedKDKPresent: false, lockedVMs: [{ name: 'daily', build: '26C62', state: 'stopped' }] });
+      if (command === 'pick-path') {
+        assert.equal(args.importDisk, true);
+        return picks.shift();
+      }
+      assert.equal(command, 'import');
+      requests.push(args);
+      return { name: args.name, build: args.targetBuild };
+    },
+  });
+  const doc = createMinimalDoc(['install-start', 'btn-quick-import', 'btn-home', 'app', 'tab-build', 'btn-add-vm',
+    'gg-form', 'empty-donor-notice', 'btn-submit', 'import-details', 'locked-vms-card', 'select-import-build',
+    'err-kdk', 'source-inputs-notice', 'btn-pick-import-disk', 'btn-switch-import', 'panel-result']);
+  const el = id => doc.getElementById(id);
+  const hidden = id => el(id).classList.contains('is-hidden');
+  const click = async id => {
+    el(id).dispatchEvent('click');
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(hidden('gg-form'), true);
+  assert.equal(hidden('locked-vms-card'), false);
+  assert.equal(hidden('empty-donor-notice'), true);
+  assert.equal(hidden('err-kdk'), true);
+  assert.equal(hidden('install-start'), true);
+  await click('btn-add-vm');
+  assert.equal(hidden('install-start'), false);
+  await click('btn-quick-import');
+  assert.equal(hidden('gg-form'), true, 'cancel keeps the landing page');
+  await click('tab-build');
+  assert.equal(hidden('empty-donor-notice'), false);
+  assert.equal(hidden('gg-form'), true);
+  assert.equal(hidden('source-inputs-notice'), true);
+  await click('btn-switch-import');
+  assert.equal(hidden('empty-donor-notice'), true);
+  assert.equal(hidden('gg-form'), false);
+  assert.equal(el('select-import-build').value, '26C62');
+  assert.equal(el('import-details').open, false);
+  assert.equal(el('btn-submit').disabled, false);
+  await click('btn-pick-import-disk');
+  assert.equal(el('select-import-build').value, '');
+  assert.equal(ctrl.state.openCorePath, '');
+  assert.equal(ctrl.state.ovmfDir, '');
+  assert.equal(el('import-details').open, true);
+  assert.equal(el('btn-submit').disabled, true);
+  await click('btn-pick-import-disk');
+  assert.equal(requests.length, 0);
+  await click('btn-submit');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].targetBuild, '26C62');
+  assert.equal(requests[0].diskPath, complete.path);
+  assert.equal(requests[0].openCorePath, complete.import.openCorePath);
+  assert.equal(requests[0].ovmfDir, 'C:/VM');
+  assert.equal(requests[0].injectReimsGPU, true);
+  assert.equal(requests[0].ipswPath, '');
+  for (const field of ['donorName', 'sshUser', 'kdkPath', 'downloadIPSW']) assert.equal(field in requests[0], false);
+  await click('btn-home');
+  assert.equal(hidden('locked-vms-card'), false);
+  assert.equal(hidden('gg-form'), true);
+  ctrl.destroy();
+  host.bridge.destroy();
+});
+
+test('fresh install starts with 27.3 and automatic IPSW, requires a usable SSH user, and keeps a selected 27.2.1 build', async () => {
+  const builds = [];
+  const host = createMockHost({
+    hello: () => ({ locale: 'zh-CN' }),
+    'events.subscribe': () => ({}),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'status') return sampleStatus({ donors: [{ name: 'Tahoe', sshUser: '' }] });
+      if (command === 'build') {
+        builds.push(args);
+        return { name: args.name, build: args.targetBuild };
+      }
+      throw new Error(command);
+    },
+  });
+  const doc = createMinimalDoc(['tab-build', 'btn-home', 'btn-submit', 'select-build-target', 'input-ssh-user',
+    'ssh-details', 'toggle-download-ipsw', 'install-start', 'gg-form', 'input-kdk']);
+  const el = id => doc.getElementById(id);
+  const step = () => new Promise(resolve => setImmediate(resolve));
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  await ctrl.init();
+  assert.equal(el('install-start').classList.contains('is-hidden'), false);
+  el('tab-build').dispatchEvent('click');
+  await step();
+  assert.equal(el('select-build-target').value, '26C62');
+  assert.equal(el('toggle-download-ipsw').checked, true);
+  assert.equal(el('ssh-details').open, true);
+  assert.equal(el('btn-submit').disabled, true);
+  el('input-ssh-user').value = 'tester';
+  el('input-ssh-user').dispatchEvent('input');
+  assert.equal(el('btn-submit').disabled, false);
+  el('select-build-target').value = '26B131';
+  el('select-build-target').dispatchEvent('change');
+  await step();
+  el('btn-home').dispatchEvent('click');
+  el('tab-build').dispatchEvent('click');
+  assert.equal(builds.length, 0);
+  await ctrl.submit();
+  assert.equal(builds[0].targetBuild, '26B131');
+  assert.equal(builds[0].sshUser, 'tester');
+  assert.equal(builds[0].downloadIPSW, true);
   ctrl.destroy();
   host.bridge.destroy();
 });
@@ -2144,7 +2263,7 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideStep2F5').textContent, '开始构建 macOS 27');
   assert.ok(byKey.get('guideStep3Body').textContent.includes('自动睡眠'));
   assert.equal(byKey.get('guideStep4F1').textContent, '锁定启动');
-  assert.equal(byKey.get('guideImportNoteLead').textContent, '导入已有磁盘');
+  assert.equal(byKey.get('guideImportNoteLead').textContent, '选择系统盘');
   assert.ok(byKey.get('guideSshStep3CalloutBody').textContent.includes('⌘V'));
   assert.equal(byKey.get('guideLinkDocs').textContent, '完整新手教程');
   assert.equal(byKey.get('guideLinkTroubleshoot').textContent, '卡顿优化与排障');
@@ -2193,7 +2312,7 @@ test('collapsible quick start guide (#guide-details) renders bilingual zh-CN and
   assert.equal(byKey.get('guideStep2F5').textContent, 'Build macOS 27 VM');
   assert.ok(byKey.get('guideStep3Body').textContent.includes('sleep'));
   assert.equal(byKey.get('guideStep4F1').textContent, 'Launch Safely');
-  assert.equal(byKey.get('guideImportNoteLead').textContent, 'Import Existing Disk');
+  assert.equal(byKey.get('guideImportNoteLead').textContent, 'Choose Disk');
   assert.ok(byKey.get('guideSshStep3CalloutBody').textContent.includes('⌘V'));
   assert.equal(byKey.get('guideLinkDocs').textContent, 'Full Beginner Guide');
   assert.equal(byKey.get('guideLinkTroubleshoot').textContent, 'Performance & Troubleshooting');
@@ -4556,7 +4675,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   assert.equal(uiCopyCalls.length, 1);
   assert.equal(uiCopyCalls[0].text, diagRes.text);
   assert.equal(fallbackCopiedText, '', 'must prefer ui.copy over fallback clipboard');
-  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.10'), 'diagnostics must include plugin version');
+  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.11'), 'diagnostics must include plugin version');
   assert.ok(uiCopyCalls[0].text.includes('Sealing Cryptex & linking Preboot KC'));
   assert.ok(uiCopyCalls[0].text.includes('14m 22s'));
   assert.ok(uiCopyCalls[0].text.includes('diskController=nvme'));
@@ -4582,7 +4701,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   const fallbackRes = await ctrl.copyDiagnosticSummary();
   assert.equal(fallbackRes.ok, true);
   assert.equal(fallbackCopiedText, fallbackRes.text, 'must fall back to clipboard when ui.copy rejects');
-  assert.ok(fallbackRes.text.includes('0.1.0-alpha.10'));
+  assert.ok(fallbackRes.text.includes('0.1.0-alpha.11'));
   assert.ok(fallbackRes.text.includes('graphics=reims-vgpu'));
   assert.ok(fallbackRes.text.includes('gpu=NVIDIA GeForce RTX 4080'));
   assert.equal(fallbackRes.text.includes('Sealing Cryptex'), false, 'cleared substep must not appear in summary');
@@ -5826,7 +5945,7 @@ test('alpha.7: zero-copy same-volume spaceBudget formula (80->152, 128->200, 256
   ctrl.setLogsEnabled(true);
   const diag = await ctrl.copyDiagnosticSummary();
   assert.equal(diag.ok, true);
-  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.10'));
+  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.11'));
   assert.ok(diag.text.includes('fixedDisplayMode=true'));
   assert.ok(diag.text.includes('logsEnabled=false'));
   assert.ok(diag.text.includes('zeroCopyTakeover=true'));
@@ -6050,6 +6169,7 @@ test('alpha.7 R1 #4: vmware-svga VM marks fixedDisplayMode as preference-only in
     'desc-fixed-display-mode',
     'hint-fixed-display-svga',
     'toggle-inject-gpu',
+    'btn-home',
     'locked-vms-card',
     'locked-vms-list',
     'panel-result',
@@ -6088,8 +6208,9 @@ test('alpha.7 R1 #4: vmware-svga VM marks fixedDisplayMode as preference-only in
   // Bilingual en-US check
   host.dispatchFromHost({ type: 'reims:event', event: 'locale.changed', data: { locale: 'en-US', dir: 'ltr' } });
   assert.ok(svgaHint.textContent.includes('Only takes effect in Reims vGPU mode'));
-  assert.ok(doc.getElementById('locked-vms-list').querySelector('[data-vm-display-mode-badge="svga-vm"]').textContent.includes('Reims vGPU only'));
   assert.ok(doc.getElementById('result-config').querySelector('[data-result-display-mode="fixed-svga-pref"]').textContent.includes('Reims vGPU only'));
+  doc.getElementById('btn-home').dispatchEvent('click');
+  assert.ok(doc.getElementById('locked-vms-list').querySelector('[data-vm-display-mode-badge="svga-vm"]').textContent.includes('Reims vGPU only'));
 
   ctrl.destroy();
   host.bridge.destroy();

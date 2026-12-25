@@ -69,7 +69,7 @@
 
 - **现象**：在 Reims-Go「插件 → 已安装」点击「导入插件」时，被预安装安全检查直接拦截并报错 `Cannot read plugin.json manifest`。
 - **原因**：从 GitHub 的 **Tags** 页面下载了自动打包的源码压缩包 `Source code (zip)`（文件名形如 `reims-goldengate-<version>.zip`，带连字符），其中既不包含编译好的 `bin/reims-goldengate.exe` sidecar，还在最外层多套了一层目录。
-- **怎么修**：前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.10) 页面，在对应版本的 **Assets** 下下载构建好的插件包 **`reims.goldengate-<version>.zip`**（**文件名带点号**，例如 `reims.goldengate-0.1.0-alpha.10.zip`），保持 `.zip` 不解压直接导入安装即可。
+- **怎么修**：前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11) 页面，在对应版本的 **Assets** 下下载构建好的插件包 **`reims.goldengate-<version>.zip`**（**文件名带点号**，例如 `reims.goldengate-0.1.0-alpha.11.zip`），保持 `.zip` 不解压直接导入安装即可。
 
 ### 2. 下拉框找不到供体虚拟机（显示「未找到停机的供体虚拟机」）
 
@@ -137,7 +137,7 @@
   - **核对 KDK**：确认在 [developer.apple.com/download/all/?q=25G342](https://developer.apple.com/download/all/?q=25G342) 下载的文件名严格为 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（构建号 `25G342`，约 `1.10 GiB`），若损坏请重新下载并在 **本地 Tahoe KDK** 重新选中。
   - **核对本地 IPSW**。点击「检查 IPSW」，确认版本与构建号为 27.2.1（`26B131`）或 27.3（`26C62`），且与所选目标一致。文件不完整时请重新选择或开启自动下载。
   - **断点续传重试**：自动下载支持 `.part` HTTP `Range` 断点续传，且会自动删除校验失败的损坏分片。确认网络可正常访问 Apple CDN / GitHub Releases 后，直接再次点击 **开始构建 macOS 27** 即可续传（若旧手工目录 `<pluginDataDir>/cache/source-inputs/` 中曾放过损坏的 `Universal-Binaries.dmg`，请将其移除）。
-  - **首次获取源代码**。若旧插件在 `hao-patcher` 处报 SHA-256 不匹配，升级至 `0.1.0-alpha.10` 后重试。上游改名为 `lythka/hao`，同一提交的归档顶层目录和整包摘要随之改变。若报 `GG_TOOL_SOURCE`，请查看具体 Git 错误。插件会针对识别到的传输中断使用 HTTP/1.1 重试一次。仍失败时检查 GitHub 网络连接和代理设置后再构建。
+  - **首次获取源代码**。若旧插件在 `hao-patcher` 处报 SHA-256 不匹配，升级至 `0.1.0-alpha.11` 后重试。上游改名为 `lythka/hao`，同一提交的归档顶层目录和整包摘要随之改变。若报 `GG_TOOL_SOURCE`，请查看具体 Git 错误。插件会针对识别到的传输中断使用 HTTP/1.1 重试一次。仍失败时检查 GitHub 网络连接和代理设置后再构建。
 
 ### 7. 报错 `GG_DISK_IDENTITY`、`GG_FIRMLINK_TOOL`、`GG_BOOTSTRAP_KC`、`GG_FINAL_BIND` 或 `GG_KEXT_SIGNATURE`
 
@@ -230,6 +230,6 @@
    - 在进度卡片或报错界面直接点击 **复制诊断摘要**（按钮变成 **已复制诊断摘要** 即已写入剪贴板；也可点开 **查看技术详情** 核对）。
    - 诊断摘要包含错误原文与 `GG_*` 错误码（若有）、最后停住的子步骤（`substep`）、各阶段耗时（`timings`）与有界工具输出；SSH 会话日志流已对**当次桥接 Bearer Token、显式传入的 `sshKeyPath` 路径、供体用户名（`<user>@` 与 `/Users/<user>/`）做自动脱敏并省略超过 `12 KiB` 的超长行，且绝不读取任何 SSH 私钥文件内容**（由于该清洗针对已知会话字段而非任意报错文本中的全部自定义路径或凭据，公开发布前仍建议快速浏览一遍）。
 2. **补充宿主机与虚拟机环境简况**：
-   - `Reims-Go` 客户端版本、你实际安装的插件版本（如 `0.1.0-alpha.10`）以及面板顶部显示的 `reims-vgpu` **运行时** commit；
+   - `Reims-Go` 客户端版本、你实际安装的插件版本（如 `0.1.0-alpha.11`）以及面板顶部显示的 `reims-vgpu` **运行时** commit；
    - Windows 版本、物理显卡型号及驱动版本、宿主机总内存与当时可用内存；
    - 虚拟机分配的 CPU 核心数、内存容量、磁盘控制器（`NVMe` / `VirtIO` / `AHCI`）、显示分辨率（及是否锁定固定像素）、是否开启诊断串口日志，以及工作目录所在磁盘类型（NVMe SSD / SATA SSD / HDD）；如反馈 UI 闪烁或启动/运行时异常，请一并附上 `<vmDir>/logs/qemu.log` 与现象录屏。
