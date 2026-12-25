@@ -30,6 +30,8 @@
 > **Experimental Alpha · For testing and tinkering. Avoid using it as your main setup.**<br>
 > Quick installation supports macOS 27.3 (`26C62`) and 27.2.1 (`26B131`). New builds in the panel start with 27.3 selected. CLI defaults are unchanged.
 >
+> **iCloud sign-in on macOS 27.3 (`26C62`)** may fail with an unknown error. macOS may repeatedly ask you to verify your Apple Account.
+>
 > The 27.3 disk built by the plugin reached the language screen in Setup Assistant. The vGPU displayed 1920×1080 frames and keyboard input worked. A separate 27.3 test disk reached the desktop. App compatibility still needs testing. On 27.2.1, some System Settings icons may be missing and a few apps may be unstable.
 
 ## Key Features
