@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-27.2.1%20%7C%2027.3-3b8cff?style=flat-square&logo=apple&logoColor=white&labelColor=1f2433" alt="macOS 27.2.1 (26B131) / 27.3 (26C62)" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-3b8cff?style=flat-square&labelColor=1f2433" alt="Windows 10 | 11 x64" />
-  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.12"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.12-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.12" /></a>
+  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.13"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.13-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.13" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b8cff?style=flat-square&labelColor=1f2433" alt="License Apache-2.0" /></a>
 </p>
 
@@ -70,7 +70,7 @@ flowchart LR
 
 New 26C62 builds include the Safari fix. Quick Import keeps the boot files supplied with the disk. Updating the plugin leaves existing VMs unchanged.
 
-If Chrome shows error 6, quit Chrome completely. In macOS, unzip [Chrome-27.3.zip](https://github.com/reiasu2/reims-goldengate/releases/download/v0.1.0-alpha.12/Chrome-27.3.zip) and run `Install-Chrome.command`. Open **Chrome 27.3** in your user Applications folder from then on. It launches the installed Chrome with your usual profile. You can drag the launcher to the Dock.
+If Chrome shows error 6, quit Chrome completely. In macOS, unzip [Chrome-27.3.zip](https://github.com/reiasu2/reims-goldengate/releases/download/v0.1.0-alpha.13/Chrome-27.3.zip) and run `Install-Chrome.command`. Open **Chrome 27.3** in your user Applications folder from then on. It launches the installed Chrome with your usual profile. You can drag the launcher to the Dock.
 
 ## Quick Smoothness Tips
 

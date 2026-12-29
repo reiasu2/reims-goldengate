@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) 完整技术参考与命令行手册
 
-本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.12` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
+本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.13` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
 
 ---
 
@@ -271,12 +271,12 @@ HTTP 下载支持 `.part` 文件与 `Range` 断点续传。Git 源码拉取单�
 
 **在 Windows PowerShell 中执行**（请将示例路径与名称替换为实际值；下例 `efiDir=E:\VM Files` 为包含 `EFI` 子目录的上一级目录，对应 `E:\VM Files\EFI\BOOT\BOOTx64.efi`、`E:\VM Files\EFI\OC\OpenCore.efi`、`E:\VM Files\EFI\OC\config.plist` 与 `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`）：
 
-以下示例使用插件 `0.1.0-alpha.12` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
+以下示例使用插件 `0.1.0-alpha.13` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.12\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.13\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status targetBuild=26C62
 # 可选，校验本地固件的完整摘要

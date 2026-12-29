@@ -54,10 +54,10 @@ Check free space on your **Windows host** drive(s) against this table:
 
 ## Step 1: Install and Enable the Plugin
 
-For macOS 27.3, check that you have plugin version `0.1.0-alpha.12`. If **Plugins → Market** or the alpha channel offers an earlier version, use the preview ZIP below.
+For macOS 27.3, check that you have plugin version `0.1.0-alpha.13`. If **Plugins → Market** or the alpha channel offers an earlier version, use the preview ZIP below.
 
 - **Option A (Recommended · Local `.zip` Import from GitHub Releases)**:
-  1. Under **Assets** on the [GitHub preview release](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.12), download **`reims.goldengate-0.1.0-alpha.12.zip`**. Keep the ZIP intact.
+  1. Under **Assets** on the [GitHub preview release](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.13), download **`reims.goldengate-0.1.0-alpha.13.zip`**. Keep the ZIP intact.
   2. Open **Plugins → Installed** in Reims-Go, click **Import plugin** at the top right, pick the downloaded `.zip`, and click **Proceed with install**.
   3. Click **Enable**, check the approval box to approve **L3 native executable** execution, and click **Confirm enable**.
 
@@ -194,7 +194,7 @@ You can invoke the plugin binary directly in the foreground. **Run in Windows Po
 ```powershell
 $root = 'D:\Data\reims-go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.12\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.13\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir build targetBuild=26C62 name=macos-goldengate donorName=Tahoe sshUser=admin `
   downloadIPSW=true 'kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' `

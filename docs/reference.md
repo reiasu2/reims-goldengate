@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) Technical & CLI Reference
 
-This reference manual is written for advanced users, CLI operators, and plugin contributors. It documents the full host contract, donor isolation design, three-mode input rules and pinned SHA-256 manifests, exact disk space formulas, cache cleanup boundaries, all 14 commands, `status` precheck fields, locked OpenCore internals, and source build/packaging workflows for `reims.goldengate` `0.1.0-alpha.12`.
+This reference manual is written for advanced users, CLI operators, and plugin contributors. It documents the full host contract, donor isolation design, three-mode input rules and pinned SHA-256 manifests, exact disk space formulas, cache cleanup boundaries, all 14 commands, `status` precheck fields, locked OpenCore internals, and source build/packaging workflows for `reims.goldengate` `0.1.0-alpha.13`.
 
 ---
 
@@ -271,12 +271,12 @@ Shared `build` and `import` parameters:
 
 **Run in Windows PowerShell** (replace sample paths and names with your own; below, `efiDir=E:\VM Files` is the parent directory containing `EFI`, mapping to `E:\VM Files\EFI\BOOT\BOOTx64.efi`, `E:\VM Files\EFI\OC\OpenCore.efi`, `E:\VM Files\EFI\OC\config.plist`, and `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`):
 
-The examples use plugin `0.1.0-alpha.12` and macOS 27.3. Adjust the installed plugin path if needed. Choose either build or import. For macOS 27.2.1 use `targetBuild=26B131` and the matching IPSW or boot files.
+The examples use plugin `0.1.0-alpha.13` and macOS 27.3. Adjust the installed plugin path if needed. Choose either build or import. For macOS 27.2.1 use `targetBuild=26B131` and the matching IPSW or boot files.
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.12\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.13\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status targetBuild=26C62
 # Optional full check of a local IPSW

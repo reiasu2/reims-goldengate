@@ -54,10 +54,10 @@ ssh -V; git --version
 
 ## 第一步：安装并启用插件
 
-如果想试用 27.3，请确认插件版本为 `0.1.0-alpha.12`。若「插件 → 市场」或 `alpha` 频道仍提供旧版本，可直接使用下方的预览版 ZIP。
+如果想试用 27.3，请确认插件版本为 `0.1.0-alpha.13`。若「插件 → 市场」或 `alpha` 频道仍提供旧版本，可直接使用下方的预览版 ZIP。
 
 - **方式 A（通用推荐 · 从 GitHub Releases 本地导入 `.zip`）**：
-  1. 在 [GitHub 预览版](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.12) 的 **Assets** 下下载 **`reims.goldengate-0.1.0-alpha.12.zip`**，保留 ZIP 原样。
+  1. 在 [GitHub 预览版](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.13) 的 **Assets** 下下载 **`reims.goldengate-0.1.0-alpha.13.zip`**，保留 ZIP 原样。
   2. 打开 Reims-Go 左侧「插件 → 已安装」，点击右上角 **导入插件**，选中刚下载的 `.zip` 包并点击 **确认导入安装**。
   3. 点击 **启用**，在权限确认弹窗中勾选批准 **L3 原生可执行程序**执行并点击 **确认启用**。
 
@@ -194,7 +194,7 @@ xcode-select --install
 ```powershell
 $root = 'D:\Data\reims-go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.12\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.13\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir build targetBuild=26C62 name=macos-goldengate donorName=Tahoe sshUser=admin `
   downloadIPSW=true 'kdkPath=D:\Downloads\Kernel_Debug_Kit_26.7.3_build_25G342.dmg' `

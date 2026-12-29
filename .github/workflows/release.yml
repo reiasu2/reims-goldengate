@@ -10,7 +10,8 @@ on:
         type: string
 
 env:
-  REIMS_GO_REF: ${{ inputs.reims_go_ref || vars.REIMS_GO_REF || 'main' }}
+  # Reims-Go v0.3.1 builds with the plugin's Go 1.26 toolchain.
+  REIMS_GO_REF: ${{ inputs.reims_go_ref || vars.REIMS_GO_REF || 'c2d8e3899be3cdebf4249dd5642fcdf4218301e2' }}
 
 permissions:
   contents: write
