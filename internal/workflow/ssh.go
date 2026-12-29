@@ -63,6 +63,7 @@ func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, scri
 		return fmt.Errorf("GG_DONOR_ACCESS: timed out waiting for donor Remote Login: %w", err)
 	}
 	args := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
 		"-o", "UserKnownHostsFile=known_hosts", "-o", "ProxyJump=none", "-o", "ProxyCommand=none"}
 	if ssh.IdentityFile != "" {
 		args = append(args, "-i", ssh.IdentityFile, "-o", "IdentitiesOnly=yes")
@@ -84,7 +85,7 @@ func assembleOverSSH(ctx context.Context, ssh reimsenv.DonorSSH, workspace, scri
 	if err != nil {
 		code := "assemble Golden Gate in donor"
 		if status, ok := errors.AsType[*exec.ExitError](err); ok && status.ExitCode() == 255 {
-			code = "GG_DONOR_ACCESS: SSH session failed. Check Remote Login and key authentication for the selected donor account"
+			code = "GG_DONOR_ACCESS: SSH session failed. Check that the donor is responding, Remote Login is on and key authentication works"
 		}
 		if strings.Contains(strings.ToLower(detail), "no space left on device") {
 			code = "GG_SPACE: " + code

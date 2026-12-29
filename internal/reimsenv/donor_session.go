@@ -114,7 +114,7 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 			return "", nil, nil, nil, err
 		}
 	}
-	var occupied [6]bool // ich9-ahci provides six SATA ports.
+	var systemNVMe string
 	var hasDisk, hasOpenCore, hasVars, hasSSH bool
 	result := make([]string, 0, len(command)+10)
 	for i := 1; i < len(command); i++ {
@@ -222,11 +222,22 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 			if id == donorTargetID+"-dev" || id == donorScratchID+"-dev" {
 				return "", nil, nil, nil, fmt.Errorf("donor command already uses device id %s", id)
 			}
-			bus, _ := donorOption(options, "bus")
-			if port, ok := strings.CutPrefix(bus, "sata."); ok {
-				if n, err := strconv.Atoi(port); err == nil && n >= 0 && n < len(occupied) {
-					occupied[n] = true
+			// Keep OpenCore's boot path, but take the system snapshot off AHCI:
+			// under WHPX the donor can lose its SATA disk during assembly.
+			drive, _ := donorOption(options, "drive")
+			if options[0] == "ide-hd" && drive == "disk" {
+				if systemNVMe != "" {
+					return "", nil, nil, nil, errors.New("multiple donor system disk devices")
 				}
+				options[0] = "nvme"
+				options = slices.DeleteFunc(options, func(option string) bool {
+					return strings.HasPrefix(option, "bus=") || strings.HasPrefix(option, "unit=") || strings.HasPrefix(option, "rotation_rate=")
+				})
+				if _, i := donorOption(options, "serial"); i < 0 {
+					options = append(options, "serial=reims-ctl")
+				}
+				systemNVMe = strings.Join(options, ",")
+				continue
 			}
 		case "-netdev":
 			options := splitQEMUOptions(value)
@@ -251,14 +262,9 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 	if opts.SSHHostPort > 0 && !hasSSH {
 		return "", nil, nil, nil, fmt.Errorf("donor command has no user-mode net0 for SSH forwarding")
 	}
-	var ports []int
-	for _, port := range []int{3, 4, 5, 0, 1, 2} {
-		if !occupied[port] {
-			ports = append(ports, port)
-		}
-	}
-	if len(ports) < 2 {
-		return "", nil, nil, nil, errors.New("donor command has insufficient unused SATA ports")
+	// Let QEMU allocate PCI slots only after reims-ctl's fixed-address devices.
+	if systemNVMe != "" {
+		result = append(result, "-device", systemNVMe)
 	}
 	format := opts.TargetDiskFormat
 	if format == "" {
@@ -268,13 +274,14 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 		"-pidfile", filepath.Join(opts.SessionDir, "qemu.pid"),
 		"-qmp", "unix:"+escapeDonorOption(socket)+",server=on,wait=off",
 		"-serial", "file:"+filepath.Join(opts.SessionDir, "serial.log"),
+		"-action", "panic=exit-failure,reboot=shutdown,shutdown=poweroff",
 	)
 	targetCache := "cache=writeback"
 	if format == "qcow2" {
 		targetCache += fmt.Sprintf(",l2-cache-size=%dM", min(max((opts.TargetDiskSizeGiB+7)/8, 12), 32))
 	}
-	result = appendDonorDisk(result, donorTargetID, "REIMS-TARGET", opts.TargetDiskPath, format, targetCache, ports[0])
-	result = appendDonorDisk(result, donorScratchID, "REIMS-SCRATCH", opts.ScratchDiskPath, "qcow2", "cache=unsafe,l2-cache-size=32M", ports[1])
+	result = appendDonorDisk(result, donorTargetID, "REIMS-TARGET", opts.TargetDiskPath, format, targetCache)
+	result = appendDonorDisk(result, donorScratchID, "REIMS-SCRATCH", opts.ScratchDiskPath, "qcow2", "cache=unsafe,l2-cache-size=32M")
 	result = append(result, "-S")
 	if opts.Headless {
 		result = append(result, "-display", "none")
@@ -286,10 +293,10 @@ func BuildDonorSessionCommand(ctlCommandScript string, opts DonorSessionOpts) (q
 	return command[0], result, env, unsetEnv, nil
 }
 
-func appendDonorDisk(args []string, id, serial, path, format, cache string, port int) []string {
+func appendDonorDisk(args []string, id, serial, path, format, cache string) []string {
 	return append(args,
 		"-drive", fmt.Sprintf("id=%s,if=none,format=%s,file=%s,snapshot=off,discard=unmap,%s", id, escapeDonorOption(format), escapeDonorOption(path), cache),
-		"-device", fmt.Sprintf("ide-hd,bus=sata.%d,drive=%s,id=%s-dev,serial=%s", port, id, id, serial),
+		"-device", fmt.Sprintf("nvme,drive=%s,id=%s-dev,serial=%s", id, id, serial),
 	)
 }
 

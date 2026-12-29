@@ -123,6 +123,10 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs, man
 			case <-donorCtx.Done():
 				return
 			case <-tick.C:
+				if err := session.CheckPanic(); err != nil {
+					cancelDonor(err)
+					return
+				}
 				if err := goldengate.CheckDonorHostSpace(workspace); err != nil {
 					cancelDonor(err)
 					return
@@ -136,6 +140,9 @@ func (w *Workflow) build(ctx context.Context, op *operation, args buildArgs, man
 	})
 	if cause := context.Cause(donorCtx); cause != nil && !errors.Is(cause, context.Canceled) {
 		assemblyErr = errors.Join(cause, assemblyErr)
+	} else if assemblyErr != nil && donorCtx.Err() == nil {
+		// SSH may disconnect before the next serial check.
+		assemblyErr = errors.Join(session.CheckPanic(), assemblyErr)
 	}
 	cancelDonor(nil)
 	<-monitorDone

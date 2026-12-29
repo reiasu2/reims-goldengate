@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/reims-go/reims-goldengate/internal/goldengate"
@@ -33,6 +34,7 @@ type Donor struct {
 	Context     context.Context
 	dir, socket string
 	terminate   func()
+	stopping    atomic.Bool
 	exited      chan struct{}
 	exitErr     error
 	release     func()
@@ -151,7 +153,7 @@ func (r Runtime) StartDonor(ctx context.Context, settings Settings, name, sshUse
 		return nil, err
 	}
 	s.terminate, s.exited = sync.OnceFunc(closeJob), make(chan struct{})
-	lifetime, cancel := context.WithCancel(ctx)
+	lifetime, cancel := context.WithCancelCause(ctx)
 	s.Context = lifetime
 	go func() {
 		state, err := process.Wait()
@@ -160,8 +162,17 @@ func (r Runtime) StartDonor(ctx context.Context, settings Settings, name, sshUse
 		}
 		s.exitErr = err
 		s.terminate()
+		// A guest reboot can exit QEMU successfully, but only Finish may
+		// shut down a donor whose disk is ready to import.
+		var cause error
+		if !s.stopping.Load() && lifetime.Err() == nil {
+			cause = s.CheckPanic()
+			if cause == nil {
+				cause = errors.Join(errors.New("GG_DONOR_EXIT: donor QEMU exited before assembly finished. Check the donor for a restart or kernel panic"), err)
+			}
+		}
+		cancel(cause)
 		close(s.exited)
-		cancel()
 	}()
 	ready, stop := context.WithTimeout(lifetime, 25*time.Second)
 	defer stop()
@@ -348,7 +359,33 @@ func (s *Donor) qmp(ctx context.Context, command string, args map[string]string,
 	return session.execute(command, args, out)
 }
 
+// CheckPanic also covers a halted guest whose QEMU process is still alive.
+func (s *Donor) CheckPanic() error {
+	f, err := os.Open(filepath.Join(s.dir, "serial.log"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	const limit = 64 << 10
+	tail, err := io.ReadAll(io.NewSectionReader(f, max(0, info.Size()-limit), limit))
+	if err != nil {
+		return err
+	}
+	if bytes.Contains(tail, []byte("panic(cpu ")) || bytes.Contains(tail, []byte("Could not recover SATA HDD after ")) {
+		return errors.New("GG_DONOR_PANIC: the donor reported a kernel panic or unrecoverable SATA disk failure. Check the donor's panic report")
+	}
+	return nil
+}
+
 func (s *Donor) Finish(ctx context.Context) error {
+	s.stopping.Store(true)
 	if err := s.qmp(ctx, "quit", nil, nil); err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("stop donor QEMU: %w", err)
 	}

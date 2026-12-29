@@ -37,6 +37,10 @@ func ParseCommandScript(script string) (argv []string, setEnv map[string]string,
 			continue
 		}
 		switch words[0] {
+		case "set":
+			if len(words) >= 2 && words[1] == "--" {
+				argv = words[2:]
+			}
 		case "export":
 			if len(words) != 2 {
 				return nil, nil, nil, fmt.Errorf("invalid export in command script")
@@ -72,6 +76,15 @@ func ParseCommandScript(script string) (argv []string, setEnv map[string]string,
 		case "exec":
 			if len(words) < 2 || words[1] == "" {
 				return nil, nil, nil, fmt.Errorf("missing executable after exec in command script")
+			}
+			// Recent reims-ctl scripts keep QEMU's argv in set -- and redirect
+			// exec "$@" to the VM log. The plugin owns its own log handles.
+			if words[1] == "$@" {
+				logRedirect := len(words) == 5 && words[2] == ">>" && words[3] != "" && words[4] == "2>&1"
+				if len(argv) == 0 || argv[0] == "" || len(words) != 2 && !logRedirect {
+					return nil, nil, nil, fmt.Errorf("invalid positional exec in command script")
+				}
+				return argv, setEnv, unsetEnv, nil
 			}
 			return words[1:], setEnv, unsetEnv, nil
 		}

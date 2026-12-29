@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) Technical & CLI Reference
 
-This reference manual is written for advanced users, CLI operators, and plugin contributors. It documents the full host contract, donor isolation design, three-mode input rules and pinned SHA-256 manifests, exact disk space formulas, cache cleanup boundaries, all 14 commands, `status` precheck fields, locked OpenCore internals, and source build/packaging workflows for `reims.goldengate` `0.1.0-alpha.11`.
+This reference manual is written for advanced users, CLI operators, and plugin contributors. It documents the full host contract, donor isolation design, three-mode input rules and pinned SHA-256 manifests, exact disk space formulas, cache cleanup boundaries, all 14 commands, `status` precheck fields, locked OpenCore internals, and source build/packaging workflows for `reims.goldengate` `0.1.0-alpha.12`.
 
 ---
 
@@ -47,10 +47,10 @@ This reference manual is written for advanced users, CLI operators, and plugin c
 
 ### 1. Donor Eligibility & Non-Interactive SSH Protocol
 
-- **Donor requirements** (required for **Build from Donor** only): A cleanly powered-off (`stopped`), non-suspended x86-64 macOS 26 Tahoe (`25G342`) VM with installer media ejected, networking enabled, at least two free ICH9 AHCI SATA ports, no locked custom OpenCore marker, and matching Apple Xcode Command Line Tools installed (manual Python 3.14 installation on the donor is **not** required).
+- **Donor requirements** (required for **Build from Donor** only): A cleanly powered-off (`stopped`), non-suspended x86-64 macOS 26 Tahoe (`25G342`) VM with installer media ejected, networking enabled, no locked custom OpenCore marker, and matching Apple Xcode Command Line Tools installed (manual Python 3.14 installation on the donor is **not** required).
 - **Host SSH invocation**: The host waits up to **5 minutes** for the assigned loopback SSH port to accept connections, then invokes:
   ```text
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ProxyJump=none -o ProxyCommand=none [-i <path> -o IdentitiesOnly=yes] -p <port> -l <user> <host> "/bin/bash -s"
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o UserKnownHostsFile=known_hosts -o ProxyJump=none -o ProxyCommand=none [-i <path> -o IdentitiesOnly=yes] -p <port> -l <user> <host> "/bin/bash -s"
   ```
   Assembly scripts stream over `stdin` with the working directory scoped to the ephemeral session folder. When `sshKeyPath` is provided (must resolve to a local, absolute regular file), `-i <path> -o IdentitiesOnly=yes` is inserted **before** `-p <port> -l <user> <host> "/bin/bash -s"`; the host validates file metadata only and never reads, logs, or persists private key contents.
 - **Guest identity & CLT smoke checks**:
@@ -60,12 +60,13 @@ This reference manual is written for advanced users, CLI operators, and plugin c
 
 ### 2. Dual Temporary Sparse Disks & 256-Bit Random Sector Markers (`scratch.qcow2` + `target.qcow2`)
 
-- Each build session attaches two fresh sparse images on separate empty ICH9 AHCI SATA ports (`REIMS-SCRATCH` and `REIMS-TARGET`):
+- During the build, an AHCI donor's system disk snapshot uses NVMe to avoid SATA dropouts under WHPX. NVMe and VirtIO system disks keep their controllers. The session preserves the OpenCore boot device and vCPU count and leaves the donor's saved configuration unchanged.
+- Each build attaches two sparse images as separate NVMe devices (`REIMS-SCRATCH` and `REIMS-TARGET`). The selected disk controller applies to the final VM.
   - `scratch.qcow2`: **`260 GiB`** virtual-capacity temporary scratch disk (`cache=unsafe,l2-cache-size=32M`), formatted and mounted strictly at `/Volumes/GGScratch`.
   - `target.qcow2`: `diskSizeGiB` (`>= 80 GiB`) virtual-capacity target system disk (`cache=writeback`, with `12–32 MiB` scaled L2 cache).
 - **Zero-write sector identity verification before formatting**:
   - Before starting QEMU, the host stamps each fresh image at a fixed aligned sector offset with a role-specific header and a **unique per-session 256-bit random token**, cross-checking media bindings and sizes against QMP block nodes.
-  - Inside the guest, scripts scan internal whole physical disks (`disk[0-9]+`) **read-only**, verify unique byte-for-byte marker matches for both roles, check ATA serials and `/Volumes/GGScratch` mount collisions, and **explicitly exclude every APFS physical store backing the booted donor System and Data volumes** before formatting `scratch.qcow2` or partitioning `target.qcow2`. Any mismatch, duplicate, or ambiguity aborts immediately with `GG_DISK_IDENTITY` and **zero disk writes**.
+  - Inside the guest, scripts scan internal whole physical disks (`disk[0-9]+`) **read-only**, verify unique byte-for-byte marker matches for both roles, check available disk serials and `/Volumes/GGScratch` mount collisions, and **explicitly exclude every APFS physical store backing the booted donor System and Data volumes** before formatting `scratch.qcow2` or partitioning `target.qcow2`. Any mismatch, duplicate, or ambiguity aborts immediately with `GG_DISK_IDENTITY` and **zero disk writes**.
 - Because standalone CPython, `$work`, `$cache`, `$TOP`, `TMPDIR`, nested APFS staging images, and `stage-kit` all reside on `/Volumes/GGScratch`, **the donor VM's own root disk never needs expansion**; all temporary images live inside the Windows host `workDir` and are unmounted and deleted automatically when the task finishes, fails, or is canceled.
 
 ### 3. One-Shot Read-Only Snapshot & Ephemeral OpenCore (`snapshot=on`)
@@ -270,12 +271,12 @@ Shared `build` and `import` parameters:
 
 **Run in Windows PowerShell** (replace sample paths and names with your own; below, `efiDir=E:\VM Files` is the parent directory containing `EFI`, mapping to `E:\VM Files\EFI\BOOT\BOOTx64.efi`, `E:\VM Files\EFI\OC\OpenCore.efi`, `E:\VM Files\EFI\OC\config.plist`, and `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`):
 
-The examples use plugin `0.1.0-alpha.11` and macOS 27.3. Adjust the installed plugin path if needed. Choose either build or import. For macOS 27.2.1 use `targetBuild=26B131` and the matching IPSW or boot files.
+The examples use plugin `0.1.0-alpha.12` and macOS 27.3. Adjust the installed plugin path if needed. Choose either build or import. For macOS 27.2.1 use `targetBuild=26B131` and the matching IPSW or boot files.
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.11\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.12\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status targetBuild=26C62
 # Optional full check of a local IPSW

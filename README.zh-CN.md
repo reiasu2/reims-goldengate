@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-27.2.1%20%7C%2027.3-3b8cff?style=flat-square&logo=apple&logoColor=white&labelColor=1f2433" alt="macOS 27.2.1 (26B131) / 27.3 (26C62)" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-3b8cff?style=flat-square&labelColor=1f2433" alt="Windows 10 | 11 x64" />
-  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.11-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.11" /></a>
+  <a href="https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.12"><img src="https://img.shields.io/badge/alpha-0.1.0--alpha.12-3b8cff?style=flat-square&labelColor=1f2433" alt="0.1.0-alpha.12" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b8cff?style=flat-square&labelColor=1f2433" alt="许可证 Apache-2.0" /></a>
 </p>
 
@@ -70,7 +70,7 @@ flowchart LR
 
 新制的 26C62 系统盘包含 Safari 修复。快捷导入会沿用磁盘配套的引导文件。升级插件不会改写已有虚拟机。
 
-如果 Chrome 报错 6，请先完全退出 Chrome。在 macOS 中解压 [Chrome-27.3.zip](https://github.com/reiasu2/reims-goldengate/releases/download/v0.1.0-alpha.11/Chrome-27.3.zip)，双击 `Install-Chrome.command`。以后从个人「应用程序」里的 **Chrome 27.3** 启动，也可以把它拖到程序坞。它使用原有 Chrome 和个人配置。
+如果 Chrome 报错 6，请先完全退出 Chrome。在 macOS 中解压 [Chrome-27.3.zip](https://github.com/reiasu2/reims-goldengate/releases/download/v0.1.0-alpha.12/Chrome-27.3.zip)，双击 `Install-Chrome.command`。以后从个人「应用程序」里的 **Chrome 27.3** 启动，也可以把它拖到程序坞。它使用原有 Chrome 和个人配置。
 
 ## 顺手防卡顿
 

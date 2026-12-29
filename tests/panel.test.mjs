@@ -4675,7 +4675,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   assert.equal(uiCopyCalls.length, 1);
   assert.equal(uiCopyCalls[0].text, diagRes.text);
   assert.equal(fallbackCopiedText, '', 'must prefer ui.copy over fallback clipboard');
-  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.11'), 'diagnostics must include plugin version');
+  assert.ok(uiCopyCalls[0].text.includes('0.1.0-alpha.12'), 'diagnostics must include plugin version');
   assert.ok(uiCopyCalls[0].text.includes('Sealing Cryptex & linking Preboot KC'));
   assert.ok(uiCopyCalls[0].text.includes('14m 22s'));
   assert.ok(uiCopyCalls[0].text.includes('diskController=nvme'));
@@ -4701,7 +4701,7 @@ test('alpha.6: progress substep/elapsed/timings, copyDiagnosticSummary via ui.co
   const fallbackRes = await ctrl.copyDiagnosticSummary();
   assert.equal(fallbackRes.ok, true);
   assert.equal(fallbackCopiedText, fallbackRes.text, 'must fall back to clipboard when ui.copy rejects');
-  assert.ok(fallbackRes.text.includes('0.1.0-alpha.11'));
+  assert.ok(fallbackRes.text.includes('0.1.0-alpha.12'));
   assert.ok(fallbackRes.text.includes('graphics=reims-vgpu'));
   assert.ok(fallbackRes.text.includes('gpu=NVIDIA GeForce RTX 4080'));
   assert.equal(fallbackRes.text.includes('Sealing Cryptex'), false, 'cleared substep must not appear in summary');
@@ -5945,7 +5945,7 @@ test('alpha.7: zero-copy same-volume spaceBudget formula (80->152, 128->200, 256
   ctrl.setLogsEnabled(true);
   const diag = await ctrl.copyDiagnosticSummary();
   assert.equal(diag.ok, true);
-  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.11'));
+  assert.ok(diag.text.includes('Golden Gate v0.1.0-alpha.12'));
   assert.ok(diag.text.includes('fixedDisplayMode=true'));
   assert.ok(diag.text.includes('logsEnabled=false'));
   assert.ok(diag.text.includes('zeroCopyTakeover=true'));

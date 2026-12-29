@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -73,31 +74,83 @@ func TestDonorMediaRoundTrip(t *testing.T) {
 	}
 }
 
-func TestDonorCommandAllocatesTwoUnusedSATAPorts(t *testing.T) {
+func TestCommandScriptPositionalArgs(t *testing.T) {
 	const script = `#!/bin/sh
-exec /reims/qemu -drive 'if=pflash,file=/donor/OVMF_CODE.fd,readonly=on' -drive 'if=pflash,file=/donor/OVMF_VARS.fd' \
+set -- '/runtime dir/qemu' \
+  -device 'ide-hd,bus=sata.3,drive=disk,rotation_rate=1'
+'/runtime dir/reims-ctl' __prepare-start donor --written-from 'command=example' "$@" || exit
+unset REIMS_VGPU_WINDOW
+export REIMS_VGPU_LOG=info
+cd '/vm dir' || exit
+exec "$@" >> '/vm dir/logs/qemu.log' 2>&1
+`
+	args, env, unset, err := ParseCommandScript(script)
+	if err != nil || !slices.Equal(args, []string{"/runtime dir/qemu", "-device", "ide-hd,bus=sata.3,drive=disk,rotation_rate=1"}) ||
+		env["REIMS_VGPU_LOG"] != "info" || !slices.Equal(unset, []string{"REIMS_VGPU_WINDOW"}) {
+		t.Fatalf("wrapped command: %q, %v, %v, %v", args, env, unset, err)
+	}
+	for _, bad := range []string{`exec "$@"`, "set -- /qemu\n" + `exec "$@" -snapshot`} {
+		if _, _, _, err := ParseCommandScript(bad); err == nil {
+			t.Errorf("accepted invalid positional command %q", bad)
+		}
+	}
+}
+
+func TestDonorCommandIsolatesBuildDisksOnNVMe(t *testing.T) {
+	const script = `#!/bin/sh
+exec /reims/qemu -smp 8 -drive 'if=pflash,file=/donor/OVMF_CODE.fd,readonly=on' -drive 'if=pflash,file=/donor/OVMF_VARS.fd' \
 -drive 'id=disk,if=none,file=/donor/disk.qcow2' -drive 'id=opencore,if=none,file=/donor/opencore.qcow2,format=raw' \
--device 'ich9-ahci,id=sata' -device 'ide-hd,bus=sata.0' -device 'ide-hd,bus=sata.1' -device 'ide-hd,bus=sata.3' -device 'ide-hd,bus=sata.5'`
+`
+	const sataBoot = `-device 'ich9-ahci,id=sata' -device 'ide-hd,bus=sata.2,drive=opencore,bootindex=1' `
+	const ahci = sataBoot + `-device 'ide-hd,bus=sata.3,drive=disk,rotation_rate=1'`
+	const nvme = `-device 'nvme,drive=opencore,serial=reims-oc,addr=0xb,bootindex=1' -device 'nvme,drive=disk,serial=reims-ctl,addr=0xa'`
+	const virtio = sataBoot + `-device 'virtio-blk-pci,drive=disk,iothread=io0,addr=0x6'`
 	dir := t.TempDir()
 	opts := DonorSessionOpts{SessionDir: dir, TempOVMFVarsPath: filepath.Join(dir, "vars.fd"), TempOpenCorePath: filepath.Join(dir, "donor-opencore.qcow2"),
 		ScratchDiskPath: filepath.Join(dir, "scratch.qcow2"), TargetDiskPath: filepath.Join(dir, "target.qcow2"), Headless: true}
-	_, args, _, _, err := BuildDonorSessionCommand(script, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := strings.Join(args, " ")
-	for _, fragment := range []string{"bus=sata.4,drive=reimsdonortarget,id=reimsdonortarget-dev,serial=REIMS-TARGET",
-		"bus=sata.2,drive=reimsdonorscratch,id=reimsdonorscratch-dev,serial=REIMS-SCRATCH", "/donor/disk.qcow2,snapshot=on", "-S", opts.TempOpenCorePath + ",format=qcow2"} {
-		if !strings.Contains(command, fragment) {
-			t.Errorf("missing %q in %s", fragment, command)
-		}
-	}
-	if strings.Contains(command, "file=/donor/opencore.qcow2") || strings.Contains(command, "file=/donor/OVMF_VARS.fd") {
-		t.Fatal("attached original donor OpenCore or VARS")
+	for _, tc := range []struct{ name, devices, system string }{
+		{"AHCI", ahci, "nvme,drive=disk,serial=reims-ctl"},
+		{"NVMe", nvme, "nvme,drive=disk,serial=reims-ctl,addr=0xa"},
+		{"VirtIO", virtio, "virtio-blk-pci,drive=disk,iothread=io0,addr=0x6"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const nic = "virtio-net-pci,netdev=net0,addr=0x3"
+			_, args, _, _, err := BuildDonorSessionCommand(script+tc.devices+" -device "+nic, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, device := range []string{
+				tc.system, nic,
+				"nvme,drive=reimsdonortarget,id=reimsdonortarget-dev,serial=REIMS-TARGET",
+				"nvme,drive=reimsdonorscratch,id=reimsdonorscratch-dev,serial=REIMS-SCRATCH",
+			} {
+				if !slices.Contains(args, device) {
+					t.Errorf("missing device %q", device)
+				}
+			}
+			command := strings.Join(args, " ")
+			if tc.name == "AHCI" && slices.Index(args, tc.system) < slices.Index(args, nic) {
+				t.Error("auto-assigned NVMe slot can collide with the fixed NIC address")
+			}
+			for _, fragment := range []string{
+				"-smp 8", "/donor/disk.qcow2,snapshot=on", "-S", opts.TempOpenCorePath + ",format=qcow2",
+				"drive=opencore,", "bootindex=1", "-action panic=exit-failure,reboot=shutdown,shutdown=poweroff",
+			} {
+				if !strings.Contains(command, fragment) {
+					t.Errorf("missing %q", fragment)
+				}
+			}
+			if strings.Contains(command, "file=/donor/opencore.qcow2") || strings.Contains(command, "file=/donor/OVMF_VARS.fd") {
+				t.Fatal("attached original donor OpenCore or VARS")
+			}
+			if strings.Contains(command, "sata.3,drive=disk") || tc.name == "NVMe" && strings.Contains(command, "sata.") {
+				t.Errorf("unexpected SATA dependency: %s", command)
+			}
+		})
 	}
 	for _, tc := range []struct{ gib, cache int64 }{{80, 12}, {97, 13}, {128, 16}, {256, 32}, {512, 32}} {
 		opts.TargetDiskSizeGiB = tc.gib
-		_, args, _, _, err := BuildDonorSessionCommand(script, opts)
+		_, args, _, _, err := BuildDonorSessionCommand(script+ahci, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +172,7 @@ exec /reims/qemu -drive 'if=pflash,file=/donor/OVMF_CODE.fd,readonly=on' -drive 
 			}
 		}
 	}
-	if _, _, _, _, err := BuildDonorSessionCommand(script+` -device 'ide-hd,bus=sata.4'`, opts); err == nil || !strings.Contains(err.Error(), "unused SATA ports") {
-		t.Fatalf("one-port donor command did not fail closed: %v", err)
+	if _, _, _, _, err := BuildDonorSessionCommand(script+ahci+` -device 'nvme,drive=other,id=reimsdonortarget-dev,serial=OTHER'`, opts); err == nil || !strings.Contains(err.Error(), "already uses device id") {
+		t.Fatalf("conflicting donor device did not fail closed: %v", err)
 	}
 }

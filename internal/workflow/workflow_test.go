@@ -816,7 +816,7 @@ func TestOpenCoreImageGPUSync(t *testing.T) {
 }
 
 func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
-	for _, scenario := range []string{"done", "show-menu", "cancel", "shutdown", "ssh-error", "failed-media-check", "27.3-runtime"} {
+	for _, scenario := range []string{"done", "show-menu", "cancel", "shutdown", "ssh-error", "donor-panic", "donor-exit", "failed-media-check", "27.3-runtime"} {
 		t.Run(scenario, func(t *testing.T) {
 			w, root, data := fixture(t)
 			donor := filepath.Join(root, "existing", "tahoe")
@@ -843,6 +843,9 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			}
 			if scenario == "failed-media-check" {
 				t.Setenv("GOLDENGATE_FAKE_BAD_DONOR_MEDIA", "yes")
+			}
+			if scenario == "donor-exit" {
+				t.Setenv("GOLDENGATE_FAKE_DONOR_EXIT", "yes")
 			}
 			inputs := filepath.Join(root, "inputs")
 			kdk := filepath.Join(inputs, "donor.dmg")
@@ -879,7 +882,7 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			assembled := make(chan int, 1)
 			identity := filepath.Join(root, "identity with spaces")
 			put(t, identity, "unused by fake SSH")
-			w.assemble = func(ctx context.Context, ssh reimsenv.DonorSSH, _ string, script string, _ func(string)) error {
+			w.assemble = func(ctx context.Context, ssh reimsenv.DonorSSH, workspace string, script string, _ func(string)) error {
 				assembled <- ssh.Port
 				if ssh.Host != "127.0.0.1" || ssh.User != "saved-admin" || ssh.IdentityFile != identity {
 					return fmt.Errorf("incorrect SSH details: %+v", ssh)
@@ -890,6 +893,22 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 					return ctx.Err()
 				case "ssh-error":
 					return errors.New("injected SSH failure")
+				case "donor-panic", "donor-exit":
+					if scenario == "donor-panic" {
+						dirs, err := filepath.Glob(filepath.Join(workspace, "donor-*"))
+						if err != nil || len(dirs) != 1 {
+							return fmt.Errorf("donor session dirs: %v, %v", dirs, err)
+						}
+						if err := os.WriteFile(filepath.Join(dirs[0], "serial.log"), []byte("panic(cpu 3 caller 0xffffff): disk failure\r\n"), 0o600); err != nil {
+							return err
+						}
+					}
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(15 * time.Second):
+						return errors.New("still waiting for donor SSH")
+					}
 				}
 				url, auth := donorBridge(t, script)
 				// The guest uses separate curl invocations, so the bridge should not see pooled test connections.
@@ -964,7 +983,7 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			case "shutdown":
 				w.Close()
 				want = "interrupted"
-			case "ssh-error", "failed-media-check", "27.3-runtime":
+			case "ssh-error", "donor-panic", "donor-exit", "failed-media-check", "27.3-runtime":
 				want = "error"
 			}
 			finished := waitOperation(t, w, op.OperationID, want)
@@ -1000,6 +1019,10 @@ func TestStandaloneBuildAndDonorCleanup(t *testing.T) {
 			}
 			if scenario == "failed-media-check" && !strings.Contains(finished.ErrorDetail, "GG_DISK_IDENTITY") {
 				t.Fatalf("unexpected startup failure: %+v", finished)
+			}
+			if scenario == "donor-panic" && !strings.Contains(finished.ErrorDetail, "GG_DONOR_PANIC") ||
+				scenario == "donor-exit" && !strings.Contains(finished.ErrorDetail, "GG_DONOR_EXIT") {
+				t.Fatalf("missing donor failure: %s", finished.ErrorDetail)
 			}
 			for path, before := range original {
 				raw, err := os.ReadFile(path)
@@ -1591,7 +1614,7 @@ func fakeQMP(conn net.Conn, port string, args []string) bool {
 		if err := write.Encode(map[string]interface{}{"return": response}); err != nil {
 			return false
 		}
-		if cmd.Execute == "quit" {
+		if cmd.Execute == "quit" || cmd.Execute == "cont" && os.Getenv("GOLDENGATE_FAKE_DONOR_EXIT") != "" {
 			return true
 		}
 	}

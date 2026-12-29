@@ -4,7 +4,7 @@
 
 # Golden Gate (macOS 27) 完整技术参考与命令行手册
 
-本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.11` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
+本手册面向进阶用户、命令行使用者与插件开发者，完整记录 `reims.goldengate` `0.1.0-alpha.12` 的宿主契约、供体隔离原理、三模式输入与固定 SHA-256 清单、精确磁盘空间公式、缓存清理边界、全部 14 条命令参考、`status` 预检字段、锁定 OpenCore 机制以及源码构建打包流程。
 
 ---
 
@@ -47,10 +47,10 @@
 
 ### 1. 供体准入与非交互 SSH 协议
 
-- **供体准入条件**（仅「从供体构建」需要）：处于正常停机状态（`stopped`）、无挂起状态（suspend）、已弹出安装介质、启用网卡、保留至少两个空闲 ICH9 AHCI SATA 端口，且自身未标记锁定自定义 OpenCore 的 x86-64 macOS 26 Tahoe（`25G342`）虚拟机；已安装匹配的 Apple Xcode Command Line Tools（**无需**在供体手动安装 Python 3.14）。
+- **供体准入条件**（仅「从供体构建」需要）：处于正常停机状态（`stopped`）、无挂起状态（suspend）、已弹出安装介质、启用网卡，且自身未标记锁定自定义 OpenCore 的 x86-64 macOS 26 Tahoe（`25G342`）虚拟机；已安装匹配的 Apple Xcode Command Line Tools（**无需**在供体手动安装 Python 3.14）。
 - **宿主 SSH 调用参数**：宿主机等候分配的回环 SSH 端口就绪最多 **5 分钟**，随后执行：
   ```text
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=known_hosts -o ProxyJump=none -o ProxyCommand=none [-i <path> -o IdentitiesOnly=yes] -p <port> -l <user> <host> "/bin/bash -s"
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o UserKnownHostsFile=known_hosts -o ProxyJump=none -o ProxyCommand=none [-i <path> -o IdentitiesOnly=yes] -p <port> -l <user> <host> "/bin/bash -s"
   ```
   组装脚本通过 `stdin` 流入，宿主工作目录限定在当次临时会话目录。若显式传入 `sshKeyPath`（须解析为本机绝对常规文件路径），会在 `-p <port> -l <user> <host> "/bin/bash -s"` **之前**插入 `-i <path> -o IdentitiesOnly=yes`；宿主仅校验文件元数据，绝不读取、记录或落盘保存私钥内容。
 - **客体身份与 CLT 冒烟校验**：
@@ -60,12 +60,13 @@
 
 ### 2. 双临时稀疏盘与 256 位随机扇区标记（`scratch.qcow2` + `target.qcow2`）
 
-- 每次构建会话在两个空闲 ICH9 AHCI SATA 端口（`REIMS-SCRATCH` 与 `REIMS-TARGET`）新建两块稀疏镜像：
+- 为避开 WHPX 下的 SATA 掉盘问题，构建期间会把 AHCI 供体的系统盘快照临时挂到 NVMe 上。已有 NVMe 和 VirtIO 系统盘沿用原控制器。OpenCore 引导设备、虚拟 CPU 数量和供体的持久配置保持不变。
+- 每次构建都用两个独立的 NVMe 设备挂载稀疏镜像（`REIMS-SCRATCH` 和 `REIMS-TARGET`）。面板选择的磁盘控制器用于最终虚拟机。
   - `scratch.qcow2`：虚拟容量 **`260 GiB`** 的临时工作稀疏盘（`cache=unsafe,l2-cache-size=32M`），格式化后严格挂载于 `/Volumes/GGScratch`。
   - `target.qcow2`：虚拟容量为 `diskSizeGiB`（`>= 80 GiB`）的新目标系统盘（`cache=writeback`，配 `12–32 MiB` 按容量缩放 L2 缓存）。
 - **格式化前零写入扇区身份校验**：
   - 启动 QEMU 前，宿主在两块新镜像的固定对齐扇区偏移处分别写入角色定长标识头与**每会话唯一的 256 位随机标记**，并通过 QMP 块节点交叉核验媒体绑定与容量。
-  - 进入客体后，脚本先对所有内部物理整盘（`disk[0-9]+`）做**纯只读**逐字节扫描，要求两个角色标记各自唯一命中、ATA 序列号与 `/Volumes/GGScratch` 挂载点无冲突，并**显式排除支撑当前供体启动 System 卷与 Data 卷的全部 APFS physical store**，全部通过后才开始格式化 `scratch.qcow2` 或分区擦写 `target.qcow2`。任何缺失、重复或歧义均在**零磁盘写入**状态下以 `GG_DISK_IDENTITY` 立即终止。
+  - 进入客体后，脚本先对所有内部物理整盘（`disk[0-9]+`）做**纯只读**逐字节扫描，要求两个角色标记各自唯一命中、可读取的磁盘序列号与 `/Volumes/GGScratch` 挂载点无冲突，并**显式排除支撑当前供体启动 System 卷与 Data 卷的全部 APFS physical store**，全部通过后才开始格式化 `scratch.qcow2` 或分区擦写 `target.qcow2`。任何缺失、重复或歧义均在**零磁盘写入**状态下以 `GG_DISK_IDENTITY` 立即终止。
 - 独立版 CPython、`$work`、`$cache`、`$TOP`、`TMPDIR`、嵌套 APFS 暂存镜像与 `stage-kit` 均位于 `/Volumes/GGScratch`，因此**供体自身根盘无需扩容**；所有临时盘均建在 Windows 宿主机 `workDir`，任务结束、失败或取消后自动卸载清理。
 
 ### 3. 一次性只读快照与临时隔离 OpenCore（`snapshot=on`）
@@ -270,12 +271,12 @@ HTTP 下载支持 `.part` 文件与 `Range` 断点续传。Git 源码拉取单�
 
 **在 Windows PowerShell 中执行**（请将示例路径与名称替换为实际值；下例 `efiDir=E:\VM Files` 为包含 `EFI` 子目录的上一级目录，对应 `E:\VM Files\EFI\BOOT\BOOTx64.efi`、`E:\VM Files\EFI\OC\OpenCore.efi`、`E:\VM Files\EFI\OC\config.plist` 与 `E:\VM Files\EFI\OC\Kexts\HaoExec.kext`）：
 
-以下示例使用插件 `0.1.0-alpha.11` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
+以下示例使用插件 `0.1.0-alpha.12` 和 macOS 27.3，请按实际安装位置调整路径。构建和导入任选一种。若使用 27.2.1，将 `targetBuild` 改为 `26B131` 并换用对应固件或引导。
 
 ```powershell
 $root = 'E:\Data\Reims-Go'
 $dir = Join-Path $root 'plugins\data\reims.goldengate'
-$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.11\bin\reims-goldengate.exe'
+$gg = Join-Path $root 'plugins\pkgs\reims.goldengate\0.1.0-alpha.12\bin\reims-goldengate.exe'
 
 & $gg --data-dir $dir status targetBuild=26C62
 # 可选，校验本地固件的完整摘要

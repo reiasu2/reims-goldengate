@@ -69,7 +69,7 @@
 
 - **现象**：在 Reims-Go「插件 → 已安装」点击「导入插件」时，被预安装安全检查直接拦截并报错 `Cannot read plugin.json manifest`。
 - **原因**：从 GitHub 的 **Tags** 页面下载了自动打包的源码压缩包 `Source code (zip)`（文件名形如 `reims-goldengate-<version>.zip`，带连字符），其中既不包含编译好的 `bin/reims-goldengate.exe` sidecar，还在最外层多套了一层目录。
-- **怎么修**：前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.11) 页面，在对应版本的 **Assets** 下下载构建好的插件包 **`reims.goldengate-<version>.zip`**（**文件名带点号**，例如 `reims.goldengate-0.1.0-alpha.11.zip`），保持 `.zip` 不解压直接导入安装即可。
+- **怎么修**：前往 [GitHub Releases](https://github.com/reiasu2/reims-goldengate/releases/tag/v0.1.0-alpha.12) 页面，在对应版本的 **Assets** 下下载构建好的插件包 **`reims.goldengate-<version>.zip`**（**文件名带点号**，例如 `reims.goldengate-0.1.0-alpha.12.zip`），保持 `.zip` 不解压直接导入安装即可。
 
 ### 2. 下拉框找不到供体虚拟机（显示「未找到停机的供体虚拟机」）
 
@@ -81,7 +81,7 @@
 
 ### 3. 报错 `GG_DONOR_ACCESS`（SSH 连不上、密钥被拒或 `sudo` 需要密码）
 
-- **现象**：构建进入 **准备** 阶段后停止，报错详情包含 `GG_DONOR_ACCESS`。
+- **准备**阶段报错通常表示无法建立 SSH 连接。如果在**构建**期间断开，先排查供体是否崩溃或重启。SSH 在连接空闲时每隔 15 秒探测一次，连续无响应会结束连接。
 - **原因**：Windows 宿主机缺少 `ssh` 客户端；供体未开启「远程登录」或等待 SSH 端口超过 5 分钟；**SSH 用户名（可选覆盖）** 与客体实际账号不符；公钥未写入供体 `~/.ssh/authorized_keys` 或目录权限不对；填写的 **本机 SSH 私钥路径（可选）** 无效、或私钥设了口令却未解锁到 `ssh-agent`；或者该 SSH 账号未配免密，导致 `sudo -n true` 需要密码而使免交互检查直接报错退出（不会等待输入密码）。
 - **怎么修**：
   1. 启动 Tahoe 供体虚拟机，打开「**系统设置 → 通用 → 共享 → 远程登录**」，先**在 macOS 供体终端中执行**以下**严格单行**命令（终端会停在 `Paste Windows SSH public key, then press Enter:` 等待输入公钥，避免后续复制命令覆盖剪贴板，也不会吞掉后续行）：
@@ -137,13 +137,13 @@
   - **核对 KDK**：确认在 [developer.apple.com/download/all/?q=25G342](https://developer.apple.com/download/all/?q=25G342) 下载的文件名严格为 `Kernel_Debug_Kit_26.7.3_build_25G342.dmg`（构建号 `25G342`，约 `1.10 GiB`），若损坏请重新下载并在 **本地 Tahoe KDK** 重新选中。
   - **核对本地 IPSW**。点击「检查 IPSW」，确认版本与构建号为 27.2.1（`26B131`）或 27.3（`26C62`），且与所选目标一致。文件不完整时请重新选择或开启自动下载。
   - **断点续传重试**：自动下载支持 `.part` HTTP `Range` 断点续传，且会自动删除校验失败的损坏分片。确认网络可正常访问 Apple CDN / GitHub Releases 后，直接再次点击 **开始构建 macOS 27** 即可续传（若旧手工目录 `<pluginDataDir>/cache/source-inputs/` 中曾放过损坏的 `Universal-Binaries.dmg`，请将其移除）。
-  - **首次获取源代码**。若旧插件在 `hao-patcher` 处报 SHA-256 不匹配，升级至 `0.1.0-alpha.11` 后重试。上游改名为 `lythka/hao`，同一提交的归档顶层目录和整包摘要随之改变。若报 `GG_TOOL_SOURCE`，请查看具体 Git 错误。插件会针对识别到的传输中断使用 HTTP/1.1 重试一次。仍失败时检查 GitHub 网络连接和代理设置后再构建。
+  - **首次获取源代码**。若旧插件在 `hao-patcher` 处报 SHA-256 不匹配，升级至 `0.1.0-alpha.12` 后重试。上游改名为 `lythka/hao`，同一提交的归档顶层目录和整包摘要随之改变。若报 `GG_TOOL_SOURCE`，请查看具体 Git 错误。插件会针对识别到的传输中断使用 HTTP/1.1 重试一次。仍失败时检查 GitHub 网络连接和代理设置后再构建。
 
 ### 7. 报错 `GG_DISK_IDENTITY`、`GG_FIRMLINK_TOOL`、`GG_BOOTSTRAP_KC`、`GG_FINAL_BIND` 或 `GG_KEXT_SIGNATURE`
 
 - **现象**：进入 **准备** 或 **构建** 阶段后中止，技术详情中出现上述内核/磁盘/签名错误码。
 - **原因与处理**：
-  - **`GG_DISK_IDENTITY`**：格式化前每会话 256 位随机扇区标记核验未唯一命中（此时处于**零磁盘写入**状态安全退出）。请确认已停机的供体未额外挂载手工 SATA 盘（须保留至少两个空闲 ICH9 AHCI SATA 端口）、未挂载同名 `/Volumes/GGScratch` 卷、已弹出安装盘，并在构建期间切勿热插拔磁盘。
+  - **`GG_DISK_IDENTITY`**：格式化前每会话 256 位随机扇区标记核验未唯一命中（此时处于**零磁盘写入**状态安全退出）。请确认已停机的供体未挂载同名 `/Volumes/GGScratch` 卷、已弹出安装盘，并在构建期间切勿热插拔磁盘。
   - **`GG_FIRMLINK_TOOL`**：一次性隔离快照供体会话中的 APFS firmlink 工具 `common/fl` 编译/运行失败（常见如 `rc=137` / `amfid` 拒绝），或私有 `2 GiB` APFS System/Data 卷组 `set`/`get` 读写探针未通过（例如供体使用了非标准或开启 Vault 的 OpenCore，导致临时 `donor-opencore.qcow2` 注入的 NVRAM 参数未生效）。**切勿**去搜寻已 `404` 的旧 `lythka/hao-assets` 附件，也**无需**手工关闭供体原盘 SIP；请改用公版 Reims-Go 创建的标准 x86-64 Tahoe `25G342` 停机供体并确认已装好 Xcode Command Line Tools。
   - **`GG_BOOTSTRAP_KC` / `GG_FINAL_BIND` / `GG_KEXT_SIGNATURE`**：引导/目标 `BootKernelExtensions.kc` 链接绑定或 `IntelCommpage.kext` / 导出 EFI 内 kext 签名校验未通过。请确认供体系统卷未经第三方内核补丁篡改、`25G342` KDK 与所选版本的 IPSW 完整无损、宿主机工作盘与目标盘空间充足且未被杀毒/清理软件实时改写暂存文件，清理残留后重试。
 
@@ -200,6 +200,8 @@
 | 错误码 | 触发阶段与含义 | 解决方向 |
 | :--- | :--- | :--- |
 | `GG_DONOR_ACCESS` | Windows 缺少 `ssh`、等候供体 SSH 端口超时（5 分钟）、SSH 返回 `255`、`sshKeyPath` 路径无效/私钥未解锁口令，或免交互 `sudo -n true` 失败。 | 确认本机 `ssh` 可用，在供体开启远程登录、写入无口令公钥与 `/etc/sudoers.d/goldengate`，核对 SSH 用户名后正常关机重试。 |
+| `GG_DONOR_PANIC` | 供体串口日志出现内核崩溃或 SATA 磁盘无法恢复的记录。 | 查看可用的供体崩溃报告。若再次发生，请附上运行时版本、虚拟 CPU 数和最后的构建步骤。 |
+| `GG_DONOR_EXIT` | 构建请求关机前 QEMU 已退出。供体重启也会结束本次会话。 | 检查供体是否崩溃或重启。确认供体能正常启动，关机后再重试。 |
 | `GG_DONOR_IDENTITY` | 供体客体 `uname -m` 或 `sw_vers -buildVersion` 不是 `x86_64/25G342`。 | 改用 x86-64 macOS 26 Tahoe `26.7.3`（构建号 `25G342`）停机虚拟机作为供体。 |
 | `GG_DONOR_CLT` | 供体缺少 Xcode Command Line Tools（`clang`、`clang++`、`ld`、`llvm-objdump`、`macosx` SDK、`codesign`、`git`）或编译签名冒烟探测失败。 | 在供体运行 `xcode-select --install`，用同一 SSH 账号跑通完整预检命令后正常关机重试。 |
 | `GG_DONOR_PYTHON` | 独立版 `CPython 3.14.10` 下载/桥接 SHA-256 校验失败、在 `/Volumes/GGScratch` 解包失败或版本/架构异常。 | 检查访问 GitHub Releases 的网络，清理损坏缓存并确认宿主机工作盘空间与 I/O 正常后重试。 |
@@ -209,7 +211,7 @@
 | `GG_IPSW_HASH` | 固件不可读、与所选构建号不符、下载中断或 SHA-256 校验失败。 | 27.2.1 选 `26B131`，27.3 选 `26C62`。用「检查 IPSW」核对本地固件，或检查 Apple CDN 连接后重试自动下载。 |
 | `GG_PSP_DOWNLOAD` | 从 Dortania 下载 `PatcherSupportPkg 2.0.5`（`Universal-Binaries.dmg`）中途断开或 HTTP 失败。 | 检查 GitHub Releases 网络连通性后直接重试（`.part` 会自动断点续传）。 |
 | `GG_PSP_HASH` | `Universal-Binaries.dmg` 大小（`853,972,480` 字节）或 SHA-256 校验未通过。 | 重试让插件自动重下规范缓存；若旧目录 `cache/source-inputs/` 有损坏副本请手动删除。 |
-| `GG_DISK_IDENTITY` | 格式化/分区前每会话 256 位随机扇区标记、QMP 绑定、客体物理整盘唯一性、`/Volumes/GGScratch` 冲突或排除供体 APFS 启动盘校验失败（零写入退出）。 | 确保停机供体至少留有两个空闲 ICH9 AHCI SATA 端口、弹出多余挂载盘与安装介质，换干净工作目录重试。 |
+| `GG_DISK_IDENTITY` | 格式化/分区前每会话 256 位随机扇区标记、QMP 绑定、客体物理整盘唯一性、`/Volumes/GGScratch` 冲突或排除供体 APFS 启动盘校验失败（零写入退出）。 | 供体停机后弹出多余挂载盘与安装介质，换干净工作目录重试。 |
 | `GG_TOOL_SOURCE` | 宿主机准备固定提交的离线 Git 源码 bundle 或辅助工具源码失败。 | 确认 Windows `PATH` 中 `git` 正常可用、网络与工作目录读写权限正常后重试。 |
 | `GG_TOOL_PIN` | 白名单开源辅助工具的 Mach-O 架构、动态库链接/指定导出符号、`codesign` 或功能探针未通过，或出现非白名单锁差异。 | 确认供体 CLT 版本完整且无外部工具修改临时构建树文件后重试。 |
 | `GG_FIRMLINK_TOOL` | APFS firmlink 工具 `common/fl` 编译/签名/运行失败（常见如 `rc=137` / `amfid` 拒绝），或隔离快照内私有 `2 GiB` APFS System/Data 卷组 `set`/`get` 读写探针失败。 | 切勿寻找已 `404` 的 `hao-assets` 或改供体原盘 SIP；使用标准公版 Reims-Go Tahoe `25G342` 供体（非 Vault 引导）并装好 CLT 后重试。 |
@@ -230,6 +232,6 @@
    - 在进度卡片或报错界面直接点击 **复制诊断摘要**（按钮变成 **已复制诊断摘要** 即已写入剪贴板；也可点开 **查看技术详情** 核对）。
    - 诊断摘要包含错误原文与 `GG_*` 错误码（若有）、最后停住的子步骤（`substep`）、各阶段耗时（`timings`）与有界工具输出；SSH 会话日志流已对**当次桥接 Bearer Token、显式传入的 `sshKeyPath` 路径、供体用户名（`<user>@` 与 `/Users/<user>/`）做自动脱敏并省略超过 `12 KiB` 的超长行，且绝不读取任何 SSH 私钥文件内容**（由于该清洗针对已知会话字段而非任意报错文本中的全部自定义路径或凭据，公开发布前仍建议快速浏览一遍）。
 2. **补充宿主机与虚拟机环境简况**：
-   - `Reims-Go` 客户端版本、你实际安装的插件版本（如 `0.1.0-alpha.11`）以及面板顶部显示的 `reims-vgpu` **运行时** commit；
+   - `Reims-Go` 客户端版本、你实际安装的插件版本（如 `0.1.0-alpha.12`）以及面板顶部显示的 `reims-vgpu` **运行时** commit；
    - Windows 版本、物理显卡型号及驱动版本、宿主机总内存与当时可用内存；
    - 虚拟机分配的 CPU 核心数、内存容量、磁盘控制器（`NVMe` / `VirtIO` / `AHCI`）、显示分辨率（及是否锁定固定像素）、是否开启诊断串口日志，以及工作目录所在磁盘类型（NVMe SSD / SATA SSD / HDD）；如反馈 UI 闪烁或启动/运行时异常，请一并附上 `<vmDir>/logs/qemu.log` 与现象录屏。
