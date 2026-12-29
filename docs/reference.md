@@ -324,6 +324,8 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 
 Use `status targetBuild=26C62` for 27.3 input checks and space estimates. With no `targetBuild`, status follows the active build in the same process or defaults to `26B131`. Cache totals and cleanup span both targets.
 
+`status vmStatesOnly=true` returns only `vmStates`, a map from locked VM names to runtime states. While the panel is visible and a VM is running or paused, it checks this map every 2.5 seconds. A change triggers a full refresh of the VM controls. When the panel becomes visible again, it checks immediately. A failed query leaves the last known state in place.
+
 `status` is strictly read-only across all input materials and plugin cache directories (never creating `<pluginDataDir>/cache/`, booting donors, unpacking archives, starting downloads, or repeatedly re-hashing the 854 MB PSP DMG); the sole host filesystem exception is that when an active runtime is resolved and its runtime temp directory (`rt.TempDir`) does not yet exist, `status` attempts to create `rt.TempDir` (if creating that directory fails, `supported` reports `false` with the error in `reason`):
 
 ### 1. Seven Input Precheck Fields (Legacy Baseline + `alpha.4` Additions)

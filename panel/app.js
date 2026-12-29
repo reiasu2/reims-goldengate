@@ -189,6 +189,7 @@
       launchSafely: '锁定启动',
       launching: '正在启动…',
       vmStateRunning: '运行中',
+      vmStatePaused: '已暂停',
       vmStateStopped: '已停机',
       vmStateSuspended: '已挂起',
       vmBuildTag: '构建 {build}',
@@ -662,6 +663,7 @@
       launchSafely: 'Launch Safely',
       launching: 'Starting…',
       vmStateRunning: 'Running',
+      vmStatePaused: 'Paused',
       vmStateStopped: 'Stopped',
       vmStateSuspended: 'Suspended',
       vmBuildTag: 'Build {build}',
@@ -1761,6 +1763,8 @@
     let statusReqSeq = 0;
     let inFlightPolls = 0;
     let pollTimer = null;
+    let vmTimer = null;
+    let checkingVMs = false;
     let destroyed = false;
     let lastFailureScrollKey = '';
     const unsubs = [];
@@ -1890,8 +1894,9 @@
       } else {
         stopPolling();
         state.canceling = false;
-        if (state.operation.status === 'done' && state.operation.autoStarted && state.operation.result && !state.operation.result.startError) {
-          state.startedVM = true;
+        if (state.operation.status === 'done' && state.operation.result) {
+          state.startRetryError = state.operation.result.startError || '';
+          state.startedVM = state.operation.autoStarted && !state.startRetryError;
         }
       }
       return true;
@@ -1991,14 +1996,65 @@
       return pollResult;
     }
 
+    function hasLiveProcess(vm) {
+      const state = String(vm.state || '').toLowerCase();
+      return state === 'running' || state === 'paused';
+    }
+
+    function syncVMPolling() {
+      if (vmTimer !== null) clearInterval(vmTimer);
+      vmTimer = null;
+      if (!destroyed && state.visible && pollIntervalMs > 0 && state.status?.lockedVMs?.some(hasLiveProcess)) {
+        vmTimer = setInterval(checkVMStates, pollIntervalMs);
+      }
+    }
+
+    async function checkVMStates() {
+      if (vmTimer === null || checkingVMs || state.statusLoading || isLockedVMActionBusy()) return;
+      const timer = vmTimer;
+      const seq = statusReqSeq;
+      const current = () => timer === vmTimer && seq === statusReqSeq && !isLockedVMActionBusy();
+      checkingVMs = true;
+      try {
+        const { vmStates } = await bridge.call('command.invoke', {
+          command: 'status', args: { vmStatesOnly: true },
+        });
+        if (!current() || state.status.lockedVMs.every((vm) => vmStates[vm.name] === vm.state)) return;
+
+        // Re-read suspension and permissions before restoring stopped-VM controls.
+        const st = await readStatus();
+        if (!current() || !st.supported) return;
+        state.status.lockedVMs = st.lockedVMs;
+        reconcileVMs();
+        notify();
+      } catch (err) {
+        // A failed inventory query is not evidence of a shutdown. Retry on the next tick.
+        if (current()) console.warn('Golden Gate VM status check failed', err);
+      } finally {
+        checkingVMs = false;
+      }
+    }
+
+    function reconcileVMs() {
+      const isLive = (name) => state.status?.lockedVMs?.some((vm) => vm.name === name && hasLiveProcess(vm));
+      if (state.launchedVMName && !isLive(state.launchedVMName)) clearLaunchSuccess();
+      const op = state.operation;
+      if (state.startedVM && !isLive(op?.result?.name || op?.vmName)) state.startedVM = false;
+      syncVMPolling();
+    }
+
+    function readStatus() {
+      const args = state.targetBuild === '26C62' ? { targetBuild: state.targetBuild } : {};
+      return bridge.call('command.invoke', { command: 'status', args });
+    }
+
     async function refreshStatus() {
       const reqSeq = ++statusReqSeq;
       state.statusLoading = true;
       state.statusError = '';
       notify();
       try {
-        const args = state.targetBuild === '26C62' ? { targetBuild: state.targetBuild } : {};
-        const st = await bridge.call('command.invoke', { command: 'status', args });
+        const st = await readStatus();
         if (destroyed || reqSeq !== statusReqSeq) return null;
         state.status = st || null;
         state.statusError = '';
@@ -2032,6 +2088,7 @@
         if (st && st.activeOperation) {
           applyActiveOperation(st.activeOperation);
         }
+        reconcileVMs();
 
         return st;
       } catch (err) {
@@ -2071,7 +2128,11 @@
 
       unsubs.push(bridge.on('view.visibilityChanged', (data) => {
         const nextVisible = data ? Boolean(data.visible) : true;
-        state.visible = nextVisible;
+        if (state.visible !== nextVisible) {
+          state.visible = nextVisible;
+          syncVMPolling();
+          if (nextVisible) void checkVMStates();
+        }
         if (nextVisible && isOperationActive(state.operation) && state.operation.accepted !== false) {
           void pollOperationStatus();
           startPolling();
@@ -2512,11 +2573,15 @@
       }
     }
 
-    function clearLockedVMFeedback() {
+    function clearLaunchSuccess() {
       state.launchedVMName = '';
       state.launchedVMRestored = false;
       state.launchedVMGPUSynced = false;
       state.launchedVMFixedDisplayMode = false;
+    }
+
+    function clearLockedVMFeedback() {
+      clearLaunchSuccess();
       state.launchError = '';
       state.launchErrorVMName = '';
       state.syncedGPUVMName = '';
@@ -2560,14 +2625,13 @@
     async function launchVM(vmName) {
       const name = String(vmName || '').trim();
       if (!name || isLockedVMActionBusy()) return null;
-      const resultVMName = (state.operation && state.operation.status === 'done' && state.operation.result)
-        ? (state.operation.result.name || state.operation.vmName)
-        : '';
-      const isResultVM = Boolean(resultVMName && resultVMName === name);
+      const op = state.operation;
+      const isResultVM = () => op === state.operation && op?.status === 'done' && op.result
+        && (op.result.name || op.vmName) === name;
 
       state.launchingVMName = name;
       clearLockedVMFeedback();
-      if (isResultVM) {
+      if (isResultVM()) {
         state.startingVM = true;
         state.startRetryError = '';
       }
@@ -2606,18 +2670,18 @@
               }
             }
           }
-          if (isResultVM) {
+          if (isResultVM()) {
             state.startedVM = true;
             state.startRetryError = '';
           }
+          syncVMPolling();
+          // An inventory requested before this launch can still report the VM as stopped.
+          if (state.statusLoading) await refreshStatus();
         } else {
           const errMsg = (out && out.error) || 'Failed to start VM';
-          state.launchedVMName = '';
-          state.launchedVMRestored = false;
-          state.launchedVMGPUSynced = false;
           state.launchError = errMsg;
           state.launchErrorVMName = name;
-          if (isResultVM) {
+          if (isResultVM()) {
             state.startRetryError = errMsg;
           }
         }
@@ -2625,12 +2689,9 @@
       } catch (err) {
         if (destroyed) return null;
         const errMsg = err && err.message ? err.message : String(err);
-        state.launchedVMName = '';
-        state.launchedVMRestored = false;
-        state.launchedVMGPUSynced = false;
         state.launchError = errMsg;
         state.launchErrorVMName = name;
-        if (isResultVM) {
+        if (isResultVM()) {
           state.startRetryError = errMsg;
         }
         return null;
@@ -2649,7 +2710,7 @@
       if (isOperationActive(state.operation)) return;
       const lockedVMs = Array.isArray(state.status && state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
-      if (target && String(target.state || '').toLowerCase() === 'running') return;
+      if (target && hasLiveProcess(target)) return;
 
       if (state.repairOpenVMName !== name) {
         state.repairOpenVMName = name;
@@ -2773,7 +2834,7 @@
       if (!state.status || !state.status.prebuiltKextsReady) return null;
       const lockedVMs = Array.isArray(state.status.lockedVMs) ? state.status.lockedVMs : [];
       const target = lockedVMs.find((vm) => vm && vm.name === name);
-      if (target && String(target.state || '').toLowerCase() === 'running') return null;
+      if (target && hasLiveProcess(target)) return null;
 
       state.syncingGPUVMName = name;
       clearLockedVMFeedback();
@@ -4067,11 +4128,13 @@
             titleRow.appendChild(title);
 
             const isVMRunning = String(vm.state || '').toLowerCase() === 'running';
+            const live = hasLiveProcess(vm);
             const isVMSuspended = Boolean(vm.suspended === true);
             const canChangeCtrl = canChangeVMDiskController(vm);
             const stateBadge = doc.createElement('span');
             stateBadge.className = isVMRunning ? 'gg-badge gg-badge-ok' : 'gg-badge';
-            stateBadge.textContent = isVMRunning ? t('vmStateRunning') : (vm.state === 'stopped' || !vm.state ? t('vmStateStopped') : vm.state);
+            stateBadge.textContent = live ? t(isVMRunning ? 'vmStateRunning' : 'vmStatePaused')
+              : (vm.state === 'stopped' || !vm.state ? t('vmStateStopped') : vm.state);
             titleRow.appendChild(stateBadge);
 
             if (isVMSuspended) {
@@ -4205,7 +4268,7 @@
             launchBtn.className = 'gg-btn gg-btn-primary gg-btn-sm';
             launchBtn.setAttribute('data-launch-vm', vm.name || '');
             const isLaunchingThis = state.launchingVMName === vm.name;
-            launchBtn.disabled = busyLockedAction || isVMRunning || isRepairOpen;
+            launchBtn.disabled = busyLockedAction || live || isVMSuspended || isRepairOpen;
             launchBtn.textContent = isLaunchingThis ? t('launching') : t('launchSafely');
             ctrl.appendChild(launchBtn);
 
@@ -4213,7 +4276,7 @@
             repairBtn.type = 'button';
             repairBtn.className = 'gg-btn gg-btn-sm';
             repairBtn.setAttribute('data-toggle-repair', vm.name || '');
-            repairBtn.disabled = isVMRunning || busyLockedAction;
+            repairBtn.disabled = live || busyLockedAction;
             repairBtn.textContent = isRepairingThis ? t('repairingBoot') : t('repairBoot');
             ctrl.appendChild(repairBtn);
 
@@ -4221,7 +4284,7 @@
             row.appendChild(ctrl);
             item.appendChild(row);
 
-            if (!isVMRunning) {
+            if (!live) {
               const ctrlBar = doc.createElement('div');
               ctrlBar.className = 'gg-vm-ctrl-bar';
               ctrlBar.setAttribute('data-vm-ctrl-bar', vm.name || '');
@@ -5060,7 +5123,7 @@
           );
         }
 
-        const startErrText = state.startedVM ? '' : (state.startRetryError || res.startError || '');
+        const startErrText = state.startedVM ? '' : state.startRetryError;
         setHidden(el('panel-start-error'), !startErrText);
         if (startErrText) {
           setText(el('start-error-text'), startErrText);
@@ -5731,6 +5794,7 @@
         opPollSeq += 1;
         statusReqSeq += 1;
         stopPolling();
+        syncVMPolling();
         if (diagCopyTimer !== null) {
           clearTimeout(diagCopyTimer);
           diagCopyTimer = null;

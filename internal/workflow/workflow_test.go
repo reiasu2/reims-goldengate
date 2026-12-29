@@ -335,6 +335,26 @@ func TestImportRejectsInvalidTargetBuild(t *testing.T) {
 	}
 }
 
+func TestLockedVMStatesOnly(t *testing.T) {
+	w, root, _ := fixture(t)
+	put(t, filepath.Join(root, "existing", "tahoe", ".reims-go-custom-opencore.json"), `{"locked_opencore":true,"kind":"goldengate-26B131"}`)
+	for _, tc := range []struct{ running, want string }{
+		{"tahoe", "running"},
+		{"network-off", "stopped"},
+	} {
+		t.Setenv("GOLDENGATE_FAKE_RUNNING", tc.running)
+		result := invoke(t, w, "status", map[string]interface{}{"vmStatesOnly": true})
+		raw, err := json.Marshal(result)
+		if err != nil || string(raw) != fmt.Sprintf(`{"vmStates":{"tahoe":%q}}`, tc.want) {
+			t.Fatalf("expected only the locked VM (%s), got %.180s, %v", tc.want, raw, err)
+		}
+	}
+	t.Setenv("GOLDENGATE_FAKE_LIST_ERROR", "list temporarily unavailable")
+	if _, err := w.Invoke(t.Context(), "status", json.RawMessage(`{"vmStatesOnly":true}`)); err == nil || !strings.Contains(err.Error(), "list temporarily unavailable") {
+		t.Fatalf("expected inventory error, got %v", err)
+	}
+}
+
 func TestStandaloneImportStatusAndLaunch(t *testing.T) {
 	w, root, _ := fixture(t)
 	status := invoke(t, w, "status", nil).(statusResult)

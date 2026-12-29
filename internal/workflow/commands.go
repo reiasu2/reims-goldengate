@@ -125,11 +125,15 @@ func (w *Workflow) Invoke(ctx context.Context, command string, raw json.RawMessa
 	switch command {
 	case "status":
 		var args struct {
-			DataRoot    string `json:"dataRoot"`
-			TargetBuild string `json:"targetBuild"`
+			DataRoot     string  `json:"dataRoot"`
+			TargetBuild  string  `json:"targetBuild"`
+			VMStatesOnly boolArg `json:"vmStatesOnly"`
 		}
 		if err := commandArgs(raw, &args); err != nil {
 			return nil, err
+		}
+		if args.VMStatesOnly {
+			return w.lockedVMStates(ctx, args.DataRoot)
 		}
 		if active := w.LocalOperation(""); args.TargetBuild == "" && active != nil && active.Mode == "build" {
 			args.TargetBuild = active.TargetBuild
@@ -433,6 +437,27 @@ func (w *Workflow) resolveRuntime(root string) (reimsenv.Runtime, error) {
 		rt.KextCacheDir = filepath.Join(data, "runtime-kexts")
 	}
 	return rt, err
+}
+
+// Panel polling only needs the inventory, not host probes, image hashes or the build cache.
+func (w *Workflow) lockedVMStates(ctx context.Context, explicit string) (map[string]map[string]string, error) {
+	rt, _, err := w.runtime(explicit)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	list, err := rt.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]string)
+	for _, vm := range list {
+		if meta, err := vm.LockMeta(); err == nil && meta.Locked {
+			states[vm.Name] = vm.State
+		}
+	}
+	return map[string]map[string]string{"vmStates": states}, nil
 }
 
 func (w *Workflow) status(ctx context.Context, explicit string, manifest goldengate.Manifest) (statusResult, []string) {

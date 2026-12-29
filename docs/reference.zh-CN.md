@@ -324,6 +324,8 @@ reims-go plugin run reims.goldengate clear-cache scopes=all
 
 `status targetBuild=26C62` 按 27.3 检查输入与空间预算。省略 `targetBuild` 时优先采用同一进程中正在运行的构建目标，否则使用 `26B131`。缓存汇总与清理覆盖两个目标版本。
 
+`status vmStatesOnly=true` 仅返回 `vmStates`，按锁定虚拟机名称列出运行时报告的状态。面板可见且有虚拟机运行或暂停时，每 2.5 秒查询一次。发现变化后，面板重新读取虚拟机详情并更新可用操作。切回面板时会立即检查，查询失败时保留上次状态。
+
 `status` 对全部输入材料与插件缓存目录保持纯只读无副作用（不创建 `<pluginDataDir>/cache/`、不启动供体、不解包归档、不发起网络请求，也不重复哈希 854 MB 的 PSP DMG）；唯一的宿主机目录副作用例外是：当解析到当前激活运行时且其运行时临时目录（`rt.TempDir`）尚不存在时，`status` 会尝试创建该目录（若创建失败，兼容性检查会将 `supported` 置为 `false` 并在 `reason` 返回对应错误）：
 
 ### 1. 输入材料预检 7 字段（兼容基线 + `alpha.4` 扩展）

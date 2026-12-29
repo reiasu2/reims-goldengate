@@ -1350,6 +1350,187 @@ test('launch-vm safely starts installed lockedVMs and reports errors without ove
   host.bridge.destroy();
 });
 
+function vmClock(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  return async () => {
+    t.mock.timers.tick(2500);
+    await new Promise(setImmediate);
+  };
+}
+
+test('locked VM exit restores controls and clears launch feedback without polling the full status while running', async (t) => {
+  const advance = vmClock(t);
+  let state = 'stopped';
+  let checks = 0;
+  let refreshes = 0;
+  const host = createMockHost({
+    hello: () => ({ locale: 'en-US' }),
+    'events.subscribe': () => ({}),
+    'command.invoke': ({ command, args }) => {
+      if (command === 'launch-vm') {
+        state = 'running';
+        return { started: true, fixedDisplayModeApplied: true };
+      }
+      assert.equal(command, 'status');
+      if (args.vmStatesOnly) {
+        checks++;
+        return { vmStates: { golden: state } };
+      }
+      refreshes++;
+      return sampleStatus({ lockedVMs: [{ name: 'golden', state }] });
+    },
+  });
+  const doc = createMinimalDoc(['locked-vms-list', 'locked-vm-feedback-wrap', 'locked-vm-feedback', 'locked-vm-feedback-text']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc });
+  t.after(() => { ctrl.destroy(); host.bridge.destroy(); });
+  const list = doc.getElementById('locked-vms-list');
+  const launch = () => list.querySelector('[data-launch-vm="golden"]');
+  const feedback = doc.getElementById('locked-vm-feedback-wrap');
+  await ctrl.init();
+  await advance();
+  assert.equal(checks, 0);
+  await ctrl.launchVM('golden');
+  assert.equal(launch().disabled, true);
+  assert.equal(feedback.classList.contains('is-hidden'), false);
+  const button = launch();
+  await advance();
+  assert.equal(launch(), button, 'unchanged VM must not rebuild the controls');
+  state = 'stopped';
+  await advance();
+  assert.equal(ctrl.state.status.lockedVMs[0].state, 'stopped');
+  assert.equal(launch().disabled, false);
+  assert.equal(list.querySelector('[data-toggle-repair="golden"]').disabled, false);
+  assert.equal(feedback.classList.contains('is-hidden'), true);
+  assert.equal(ctrl.state.launchedVMFixedDisplayMode, false);
+  await advance();
+  assert.equal(checks, 2);
+  assert.equal(refreshes, 2);
+});
+
+test('visible panel tracks multiple VMs through pause, resume and shutdown without enabling live VM actions', async (t) => {
+  const advance = vmClock(t);
+  const states = { first: 'running', second: 'running' };
+  let checks = 0;
+  const host = createMockHost({
+    hello: () => ({ locale: 'en-US' }),
+    'events.subscribe': () => ({}),
+    'command.invoke': ({ args }) => {
+      if (args.vmStatesOnly) {
+        checks++;
+        return { vmStates: { ...states } };
+      }
+      return sampleStatus({ lockedVMs: Object.entries(states).map(([name, state]) => ({ name, state })) });
+    },
+  });
+  const doc = createMinimalDoc(['locked-vms-list']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc });
+  t.after(() => { ctrl.destroy(); host.bridge.destroy(); });
+  const list = doc.getElementById('locked-vms-list');
+  const visible = (value) => host.dispatchFromHost({
+    type: 'reims:event', event: 'view.visibilityChanged', data: { visible: value },
+  });
+  await ctrl.init();
+  visible(false);
+  states.first = 'stopped';
+  states.second = 'paused';
+  await advance();
+  assert.equal(checks, 0);
+  visible(true);
+  await new Promise(setImmediate);
+  assert.equal(checks, 1);
+  assert.equal(list.querySelector('[data-launch-vm="first"]').disabled, false);
+  assert.equal(list.querySelector('[data-launch-vm="second"]').disabled, true);
+  assert.equal(list.querySelector('[data-toggle-repair="second"]').disabled, true);
+  states.second = 'running';
+  await advance();
+  assert.equal(ctrl.state.status.lockedVMs[1].state, 'running');
+  states.second = 'stopped';
+  await advance();
+  assert.equal(list.querySelector('[data-launch-vm="second"]').disabled, false);
+  await advance();
+  assert.equal(checks, 3);
+});
+
+test('VM polling tolerates transient errors and discards stale results after refresh or destruction', async (t) => {
+  const advance = vmClock(t);
+  const warn = t.mock.method(console, 'warn', () => {});
+  let finish;
+  let checks = 0;
+  let refreshes = 0;
+  const host = createMockHost({
+    'command.invoke': ({ args }) => {
+      if (args.vmStatesOnly) {
+        if (++checks === 1) throw new Error('inventory busy');
+        return new Promise((resolve) => { finish = () => resolve({ vmStates: { golden: 'stopped' } }); });
+      }
+      refreshes++;
+      return sampleStatus({ lockedVMs: [{ name: 'golden', state: 'running' }] });
+    },
+  });
+  const ctrl = panel.createPanelController({ bridge: host.bridge });
+  t.after(() => { ctrl.destroy(); host.bridge.destroy(); });
+  await ctrl.refreshStatus();
+  await advance();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(ctrl.state.statusError, '');
+  assert.equal(ctrl.state.status.lockedVMs[0].state, 'running');
+  await advance();
+  await advance();
+  assert.equal(checks, 2, 'only one pending query');
+  await ctrl.refreshStatus();
+  finish();
+  await advance();
+  assert.equal(refreshes, 2, 'discard the old query');
+  await advance();
+  assert.equal(checks, 3);
+  ctrl.destroy();
+  finish();
+  await advance();
+  await advance();
+  assert.equal(refreshes, 2);
+  assert.equal(checks, 3);
+});
+
+test('manual refresh after a successful retry clears the result banner without reviving an old start error', async (t) => {
+  let state = 'stopped';
+  let release;
+  const host = createMockHost({
+    'command.invoke': ({ command }) => {
+      if (command === 'launch-vm') {
+        state = 'running';
+        return { started: true };
+      }
+      const snapshot = sampleStatus({ lockedVMs: [{ name: 'golden', state }] });
+      if (ctrl.state.operation && !release) {
+        return new Promise((resolve) => { release = () => resolve(snapshot); });
+      }
+      return snapshot;
+    },
+  });
+  const doc = createMinimalDoc(['result-started-msg', 'panel-start-error', 'btn-result-launch']);
+  const ctrl = panel.createPanelController({ bridge: host.bridge, doc, pollIntervalMs: 0 });
+  t.after(() => { ctrl.destroy(); host.bridge.destroy(); });
+  await ctrl.refreshStatus();
+  ctrl.applyActiveOperation({
+    operationId: 'import-1', mode: 'import', status: 'done', result: { name: 'golden', startError: 'WHPX busy' },
+  });
+  const stale = ctrl.refreshStatus();
+  await new Promise(setImmediate);
+  await ctrl.retryStart();
+  release();
+  await stale;
+  assert.equal(ctrl.state.startedVM, true);
+  assert.equal(ctrl.state.status.lockedVMs[0].state, 'running');
+  assert.equal(ctrl.state.statusLoading, false);
+  state = 'stopped';
+  await ctrl.refreshStatus();
+  assert.equal(ctrl.state.launchedVMName, '');
+  assert.equal(ctrl.state.startedVM, false);
+  assert.equal(doc.getElementById('result-started-msg').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('panel-start-error').classList.contains('is-hidden'), true);
+  assert.equal(doc.getElementById('btn-result-launch').classList.contains('is-hidden'), false);
+});
+
 test('repair-opencore opens only for stopped VMs, picks paths, submits exact args, refreshes status on success, and keeps panel open on error', async () => {
   const repairCalls = [];
   let statusCalls = 0;
