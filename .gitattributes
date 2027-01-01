@@ -1,0 +1,4 @@
+# Keep inline assets byte-identical on Windows and in git archives.
+/panel/app.js text eol=lf
+/panel/styles.css text eol=lf
+/panel/index.html text eol=lf
